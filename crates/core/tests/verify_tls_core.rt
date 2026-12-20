@@ -1,0 +1,155 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Standalone `#![total]` AnTT verification kernel for `rattle_tls_core` (`0 axioms`, `0 holes`).
+//!
+//! Proves 6 RFC 8446 TLS 1.3 security invariants:
+//!   1. Zero application plaintext before `HandshakeComplete` (`can_exchange_app_data`).
+//!   2. Strict legal client & server handshake transitions (cannot skip EE/Cert/CV/Finished).
+//!   3. Strict TLS 1.3 anti-downgrade (`0x0304` only; rejects TLS 1.2 `0x0303`).
+//!   4. Monotonic 64-bit record sequence numbers preventing AEAD nonce reuse (wrapping forbidden).
+//!   5. RFC 8446 §5.1–5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`).
+//!   6. Fatal alert immediate & absorbing session closure (`on_fatal_alert` & `closed_terminal`).
+
+#![total]
+
+pub const ROLE_CLIENT: u8 = 0;
+pub const ROLE_SERVER: u8 = 1;
+pub const C_START: u8 = 0;
+pub const C_WAIT_SH: u8 = 1;
+pub const C_WAIT_EE: u8 = 2;
+pub const C_WAIT_CERT: u8 = 3;
+pub const C_WAIT_CV: u8 = 4;
+pub const C_WAIT_FIN: u8 = 5;
+pub const C_CONNECTED: u8 = 6;
+pub const C_CLOSED: u8 = 7;
+
+pub const S_WAIT_CH: u8 = 0;
+pub const S_WAIT_FIN: u8 = 1;
+pub const S_CONNECTED: u8 = 2;
+pub const S_CLOSED: u8 = 3;
+
+pub const EV_SEND_CH: u8 = 0;
+pub const EV_RECV_SH: u8 = 1;
+pub const EV_RECV_EE: u8 = 2;
+pub const EV_RECV_CERT: u8 = 3;
+pub const EV_RECV_CV: u8 = 4;
+pub const EV_RECV_FIN: u8 = 5;
+pub const EV_RECV_CH: u8 = 6;
+pub const EV_FATAL_ALERT: u8 = 7;
+
+pub const TLS_VERSION_1_3: u16 = 0x0304;
+pub const MAX_RECORD_PLAINTEXT: u32 = 16_384;
+pub const MAX_RECORD_CIPHERTEXT: u32 = 16_640;
+
+pub fn can_exchange_app_data(role: u8, state: u8) -> u8
+    requires valid { (role ≤ 1) × (state ≤ 7) }
+    ensures is_bool { result ≤ 1 }
+    ensures client_exact { (role ≡ 0) → ((result ≡ 1) ↔ (state ≡ 6)) }
+    ensures server_exact { (role ≡ 1) → ((result ≡ 1) ↔ (state ≡ 2)) }
+{
+    if role == ROLE_CLIENT {
+        if state == C_CONNECTED { 1 } else { 0 }
+    } else if state == S_CONNECTED {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn client_fsm_step(state: u8, event: u8) -> u8
+    requires valid { (state ≤ 7) × (event ≤ 7) }
+    ensures bounded { result ≤ 7 }
+    ensures alert_closes { (event ≡ 7) → (result ≡ 7) }
+    ensures closed_terminal { (state ≡ 7) → (result ≡ 7) }
+    ensures no_skip_to_connected { (state < 5) → ¬ (result ≡ 6) }
+    ensures fin_connects { (state ≡ 5) × (event ≡ 5) → (result ≡ 6) }
+{
+    if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }
+    else if state == C_START && event == EV_SEND_CH { C_WAIT_SH }
+    else if state == C_WAIT_SH && event == EV_RECV_SH { C_WAIT_EE }
+    else if state == C_WAIT_EE && event == EV_RECV_EE { C_WAIT_CERT }
+    else if state == C_WAIT_CERT && event == EV_RECV_CERT { C_WAIT_CV }
+    else if state == C_WAIT_CV && event == EV_RECV_CV { C_WAIT_FIN }
+    else if state == C_WAIT_FIN && event == EV_RECV_FIN { C_CONNECTED }
+    else if state == C_CONNECTED && event == EV_RECV_FIN { C_CONNECTED }
+    else { C_CLOSED }
+}
+
+pub fn server_fsm_step(state: u8, event: u8) -> u8
+    requires valid { (state ≤ 3) × (event ≤ 7) }
+    ensures bounded { result ≤ 3 }
+    ensures alert_closes { (event ≡ 7) → (result ≡ 3) }
+    ensures closed_terminal { (state ≡ 3) → (result ≡ 3) }
+    ensures no_skip_ch { (state ≡ 0) × (event ≡ 5) → (result ≡ 3) }
+    ensures fin_connects { (state ≡ 1) × (event ≡ 5) → (result ≡ 2) }
+{
+    if state == S_CLOSED || event == EV_FATAL_ALERT { S_CLOSED }
+    else if state == S_WAIT_CH && event == EV_RECV_CH { S_WAIT_FIN }
+    else if state == S_WAIT_FIN && event == EV_RECV_FIN { S_CONNECTED }
+    else { S_CLOSED }
+}
+
+pub fn check_tls13_version(version: u16) -> u8
+    ensures is_bool { result ≤ 1 }
+    ensures strict_1_3 { (result ≡ 1) ↔ (version ≡ 772) }
+{
+    if version == TLS_VERSION_1_3 { 1 } else { 0 }
+}
+
+pub struct SeqStep { pub next_seq: u64, pub ok: u8 }
+
+const U64_MAX: u64 = 18_446_744_073_709_551_615;
+
+pub fn next_record_seq(seq: u64) -> SeqStep
+    ensures is_bool { result.ok ≤ 1 }
+    ensures monotonic { (seq < 18446744073709551615) → (result.ok ≡ 1) × (result.next_seq ≡ seq + 1) }
+    ensures forbids_wrap { (seq ≡ 18446744073709551615) → (result.ok ≡ 0) × (result.next_seq ≡ seq) }
+{
+    if seq == U64_MAX { SeqStep { next_seq: seq, ok: 0 } }
+    else { SeqStep { next_seq: seq + 1, ok: 1 } }
+}
+
+pub fn validate_record_lengths(plain_len: u32, cipher_len: u32) -> u8
+    ensures is_bool { result ≤ 1 }
+    ensures exact_bounds { (result ≡ 1) ↔ ((plain_len ≤ 16384) × (cipher_len ≤ 16640)) }
+{
+    if plain_len <= MAX_RECORD_PLAINTEXT && cipher_len <= MAX_RECORD_CIPHERTEXT { 1 } else { 0 }
+}
+
+pub fn on_fatal_alert(role: u8) -> u8
+    requires valid { role ≤ 1 }
+    ensures closes_client { (role ≡ 0) → (result ≡ 7) }
+    ensures closes_server { (role ≡ 1) → (result ≡ 3) }
+{
+    if role == ROLE_CLIENT { C_CLOSED } else { S_CLOSED }
+}
+
+fn main() -> u8 {
+    let mut s = C_START;
+    let b0 = can_exchange_app_data(ROLE_CLIENT, s);
+    s = client_fsm_step(s, EV_SEND_CH);
+    s = client_fsm_step(s, EV_RECV_SH);
+    s = client_fsm_step(s, EV_RECV_EE);
+    s = client_fsm_step(s, EV_RECV_CERT);
+    s = client_fsm_step(s, EV_RECV_CV);
+    let b_pre = can_exchange_app_data(ROLE_CLIENT, s);
+    s = client_fsm_step(s, EV_RECV_FIN);
+    let b_ok = can_exchange_app_data(ROLE_CLIENT, s);
+    let s_al = client_fsm_step(s, EV_FATAL_ALERT);
+    let v13 = check_tls13_version(0x0304);
+    let v12 = check_tls13_version(0x0303);
+    let SeqStep { next_seq: ns1, ok: ok1 } = next_record_seq(0);
+    let SeqStep { next_seq: _, ok: okw } = next_record_seq(U64_MAX);
+    let l_ok = validate_record_lengths(16_384, 16_640);
+    let l_ov = validate_record_lengths(16_385, 16_640);
+    let fa = on_fatal_alert(ROLE_SERVER);
+    if b0 == 0 && b_pre == 0 && b_ok == 1 && s_al == C_CLOSED
+        && v13 == 1 && v12 == 0 && ok1 == 1 && ns1 == 1 && okw == 0
+        && l_ok == 1 && l_ov == 0 && fa == S_CLOSED
+    {
+        0
+    } else {
+        1
+    }
+}

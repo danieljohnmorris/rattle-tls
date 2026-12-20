@@ -1,0 +1,186 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle GF(2^255 - 19) field arithmetic (radix 2^51 with `u128` products)
+//! and RFC 7748 X25519 Montgomery ladder ECDH. Zero C, zero `unsafe`.
+
+const M51: u64 = 0x0007_ffff_ffff_ffff;
+
+/// Field element mod `p = 2^255 - 19` in 5×51-bit limbs.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Fe { pub l: [u64; 5] }
+
+pub const FE_ZERO: Fe = Fe { l: [0, 0, 0, 0, 0] };
+pub const FE_ONE: Fe = Fe { l: [1, 0, 0, 0, 0] };
+
+pub fn fe_from_u64(v: u64) -> Fe { Fe { l: [v & M51, v >> 51, 0, 0, 0] } }
+
+pub fn fe_carry(mut f: Fe) -> Fe {
+    let mut c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] += c;
+    c = f.l[1] >> 51; f.l[1] &= M51; f.l[2] += c;
+    c = f.l[2] >> 51; f.l[2] &= M51; f.l[3] += c;
+    c = f.l[3] >> 51; f.l[3] &= M51; f.l[4] += c;
+    c = f.l[4] >> 51; f.l[4] &= M51; f.l[0] += c * 19;
+    c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] += c;
+    f
+}
+
+pub fn fe_add(a: Fe, b: Fe) -> Fe {
+    fe_carry(Fe { l: [a.l[0] + b.l[0], a.l[1] + b.l[1], a.l[2] + b.l[2], a.l[3] + b.l[3], a.l[4] + b.l[4]] })
+}
+
+pub fn fe_sub(a: Fe, b: Fe) -> Fe {
+    // Add 4*p before subtracting so every limb stays strictly non-negative!
+    let p0: u64 = 0x001f_ffff_ffff_ffb4; // 4 * (2^51 - 19)
+    let p1: u64 = 0x001f_ffff_ffff_fffc; // 4 * (2^51 - 1)
+    fe_carry(Fe { l: [
+        a.l[0] + p0 - b.l[0], a.l[1] + p1 - b.l[1], a.l[2] + p1 - b.l[2],
+        a.l[3] + p1 - b.l[3], a.l[4] + p1 - b.l[4],
+    ] })
+}
+
+pub fn fe_neg(a: Fe) -> Fe { fe_sub(FE_ZERO, a) }
+
+pub fn fe_mul(a: Fe, b: Fe) -> Fe {
+    let a0 = a.l[0] as u128; let a1 = a.l[1] as u128; let a2 = a.l[2] as u128; let a3 = a.l[3] as u128; let a4 = a.l[4] as u128;
+    let b0 = b.l[0] as u128; let b1 = b.l[1] as u128; let b2 = b.l[2] as u128; let b3 = b.l[3] as u128; let b4 = b.l[4] as u128;
+    let b1_19 = b1 * 19; let b2_19 = b2 * 19; let b3_19 = b3 * 19; let b4_19 = b4 * 19;
+    let mut t0 = a0 * b0 + a1 * b4_19 + a2 * b3_19 + a3 * b2_19 + a4 * b1_19;
+    let mut t1 = a0 * b1 + a1 * b0 + a2 * b4_19 + a3 * b3_19 + a4 * b2_19;
+    let mut t2 = a0 * b2 + a1 * b1 + a2 * b0 + a3 * b4_19 + a4 * b3_19;
+    let mut t3 = a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * b4_19;
+    let mut t4 = a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0;
+    let m = M51 as u128;
+    t1 += t0 >> 51; t0 &= m;
+    t2 += t1 >> 51; t1 &= m;
+    t3 += t2 >> 51; t2 &= m;
+    t4 += t3 >> 51; t3 &= m;
+    t0 += (t4 >> 51) * 19; t4 &= m;
+    t1 += t0 >> 51; t0 &= m;
+    Fe { l: [t0 as u64, t1 as u64, t2 as u64, t3 as u64, t4 as u64] }
+}
+
+pub fn fe_sq(a: Fe) -> Fe { fe_mul(a, a) }
+
+pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe {
+    let mut i: usize = 0;
+    while i < k { a = fe_sq(a); i += 1; }
+    a
+}
+
+/// Compute `z^(2^252 - 3)` — shared core for both `fe_inv` and Ed25519 square root!
+pub fn fe_pow22523(z: Fe) -> Fe {
+    let z2 = fe_sq(z);
+    let z9 = fe_mul(fe_pow2k(z2, 2), z);
+    let z11 = fe_mul(z9, z2);
+    let z2_5_0 = fe_mul(fe_sq(z11), z9);
+    let z2_10_0 = fe_mul(fe_pow2k(z2_5_0, 5), z2_5_0);
+    let z2_20_0 = fe_mul(fe_pow2k(z2_10_0, 10), z2_10_0);
+    let z2_40_0 = fe_mul(fe_pow2k(z2_20_0, 20), z2_20_0);
+    let z2_50_0 = fe_mul(fe_pow2k(z2_40_0, 10), z2_10_0);
+    let z2_100_0 = fe_mul(fe_pow2k(z2_50_0, 50), z2_50_0);
+    let z2_200_0 = fe_mul(fe_pow2k(z2_100_0, 100), z2_100_0);
+    let z2_250_0 = fe_mul(fe_pow2k(z2_200_0, 50), z2_50_0);
+    fe_mul(fe_pow2k(z2_250_0, 2), z)
+}
+
+/// Multiplicative inverse `z^(p - 2) mod p` (`p - 2 = 2^255 - 21 = 8 * (2^252 - 3) + 3`).
+pub fn fe_inv(z: Fe) -> Fe {
+    let z3 = fe_mul(fe_sq(z), z);
+    fe_mul(fe_pow2k(fe_pow22523(z), 3), z3)
+}
+
+pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
+    let w0 = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    let w1 = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
+    let w2 = u64::from_le_bytes([b[16], b[17], b[18], b[19], b[20], b[21], b[22], b[23]]);
+    let w3 = u64::from_le_bytes([b[24], b[25], b[26], b[27], b[28], b[29], b[30], b[31]]);
+    Fe { l: [
+        w0 & M51,
+        ((w0 >> 51) | (w1 << 13)) & M51,
+        ((w1 >> 38) | (w2 << 26)) & M51,
+        ((w2 >> 25) | (w3 << 39)) & M51,
+        (w3 >> 12) & M51,
+    ] }
+}
+
+pub fn fe_to_bytes(f: Fe) -> [u8; 32] {
+    let mut t = fe_carry(fe_carry(f));
+    // Conditional subtract p = 2^255 - 19 if t >= p
+    let mut q = (t.l[0] + 19) >> 51;
+    q = (t.l[1] + q) >> 51;
+    q = (t.l[2] + q) >> 51;
+    q = (t.l[3] + q) >> 51;
+    q = (t.l[4] + q) >> 51;
+    t.l[0] += 19 * q;
+    let mut c = t.l[0] >> 51; t.l[0] &= M51; t.l[1] += c;
+    c = t.l[1] >> 51; t.l[1] &= M51; t.l[2] += c;
+    c = t.l[2] >> 51; t.l[2] &= M51; t.l[3] += c;
+    c = t.l[3] >> 51; t.l[3] &= M51; t.l[4] += c;
+    t.l[4] &= M51;
+
+    let w0 = t.l[0] | (t.l[1] << 51);
+    let w1 = (t.l[1] >> 13) | (t.l[2] << 38);
+    let w2 = (t.l[2] >> 26) | (t.l[3] << 25);
+    let w3 = (t.l[3] >> 39) | (t.l[4] << 12);
+    let b0 = w0.to_le_bytes(); let b1 = w1.to_le_bytes();
+    let b2 = w2.to_le_bytes(); let b3 = w3.to_le_bytes();
+    let mut out = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 8 { out[i] = b0[i]; out[8 + i] = b1[i]; out[16 + i] = b2[i]; out[24 + i] = b3[i]; i += 1; }
+    out
+}
+
+pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
+    let mask = 0u64.wrapping_sub(swap & 1);
+    let mut i: usize = 0;
+    while i < 5 {
+        let d = (a.l[i] ^ b.l[i]) & mask;
+        a.l[i] ^= d; b.l[i] ^= d;
+        i += 1;
+    }
+}
+
+/// RFC 7748 §5 X25519 scalar multiplication `k * u`.
+pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
+    let mut k = *scalar;
+    k[0] &= 248; k[31] &= 127; k[31] |= 64;
+    let mut ub = *u_bytes;
+    ub[31] &= 127;
+    let x_1 = fe_from_bytes(&ub);
+    let mut x_2 = FE_ONE; let mut z_2 = FE_ZERO;
+    let mut x_3 = x_1; let mut z_3 = FE_ONE;
+    let a24 = fe_from_u64(121_665);
+    let mut swap: u64 = 0;
+    let mut t: i32 = 254;
+    while t >= 0 {
+        let kt = ((k[(t >> 3) as usize] >> (t & 7)) & 1) as u64;
+        swap ^= kt;
+        fe_cswap(&mut x_2, &mut x_3, swap);
+        fe_cswap(&mut z_2, &mut z_3, swap);
+        swap = kt;
+        let a = fe_add(x_2, z_2);
+        let aa = fe_sq(a);
+        let b = fe_sub(x_2, z_2);
+        let bb = fe_sq(b);
+        let e = fe_sub(aa, bb);
+        let c = fe_add(x_3, z_3);
+        let d = fe_sub(x_3, z_3);
+        let da = fe_mul(d, a);
+        let cb = fe_mul(c, b);
+        x_3 = fe_sq(fe_add(da, cb));
+        z_3 = fe_mul(x_1, fe_sq(fe_sub(da, cb)));
+        x_2 = fe_mul(aa, bb);
+        z_2 = fe_mul(e, fe_add(aa, fe_mul(a24, e)));
+        t -= 1;
+    }
+    fe_cswap(&mut x_2, &mut x_3, swap);
+    fe_cswap(&mut z_2, &mut z_3, swap);
+    fe_to_bytes(fe_mul(x_2, fe_inv(z_2)))
+}
+
+pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
+    let mut base = [0u8; 32];
+    base[0] = 9;
+    x25519(secret, &base)
+}

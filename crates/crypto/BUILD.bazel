@@ -1,0 +1,9 @@
+load("@rattle//bazel:defs.bzl", "rattle_library")
+
+rattle_library(
+    name = "rattle_tls_crypto",
+    srcs = glob(["src/**/*.rt"]),
+    proofs = glob(["proofs/**/*.antt"]),
+    root = "src/lib.rt",
+    visibility = ["//visibility:public"],
+)

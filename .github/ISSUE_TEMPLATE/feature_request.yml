@@ -1,0 +1,11 @@
+name: Feature Request
+description: Propose a new cipher suite, TLS extension, or PKI capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      placeholder: Describe the capability and how it fits within the <= 1,000 LOC / crate budget.
+    validations:
+      required: true

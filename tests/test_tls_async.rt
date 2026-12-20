@@ -1,0 +1,70 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! 64-session concurrent async TLS 1.3 loopback + HTTPS/1.1 test on `rattle-async v0.5.0`.
+
+use rattle_async::io::{read, read_exact, write_all};
+use rattle_async::net::SocketAddrV4;
+use rattle_async::reactor::monotonic_now_ms;
+use rattle_async::RuntimeBuilder;
+use rattle_tls::{ClientConfig, ServerConfig, TlsAcceptor, TlsConnector};
+use std::sync::Arc;
+
+#[partial] #[unconfined]
+fn main() -> u8 {
+    let Ok(rt) = RuntimeBuilder::new_multi_thread().worker_threads(4).build() else { return 1; };
+    let seed = [0x42u8; 32];
+    let srv_cfg = ServerConfig::self_signed(seed, "localhost", 1001);
+    let acceptor = Arc::new(TlsAcceptor::new(srv_cfg));
+
+    let t0 = monotonic_now_ms();
+    let ok = rt.block_on_with(|h| async move {
+        let Ok(listener) = h.tcp_bind(SocketAddrV4::localhost(0)) else { return false; };
+        let Ok(addr) = listener.local_addr() else { return false; };
+        let total: usize = 64;
+        let acc = acceptor.clone();
+        let hs = h.clone();
+        let server = h.spawn(async move {
+            let mut n: usize = 0;
+            while n < total {
+                let Ok((tcp, _)) = listener.accept().await else { return false; };
+                let a = acc.clone();
+                let _ = hs.spawn(async move {
+                    let Ok(mut tls) = a.accept(tcp).await else { return; };
+                    let mut req = [0u8; 64];
+                    let Ok(rn) = read(&pin mut tls, &mut req).await else { return; };
+                    if rn > 0 {
+                        let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\ntls13ok";
+                        let _ = write_all(&pin mut tls, resp).await;
+                    }
+                });
+                n += 1;
+            }
+            true
+        });
+
+        let mut joins = Vec::with_capacity(total);
+        let mut i: usize = 0;
+        while i < total {
+            let hc = h.clone();
+            let cli_seed = 2000u64 + (i as u64);
+            joins.push(h.spawn(async move {
+                let Ok(tcp) = hc.tcp_connect(addr).await else { return false; };
+                let conn = TlsConnector::new(ClientConfig::new("localhost", cli_seed));
+                let Ok(mut tls) = conn.connect(tcp).await else { return false; };
+                if write_all(&pin mut tls, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.is_err() { return false; }
+                let mut resp = [0u8; 45];
+                if read_exact(&pin mut tls, &mut resp).await.is_err() { return false; }
+                &resp[38..45] == b"tls13ok"
+            }));
+            i += 1;
+        }
+        let mut passed: usize = 0;
+        for j in joins { if j.await == Ok(true) { passed += 1; } }
+        let srv_ok = server.await == Ok(true);
+        let ms = monotonic_now_ms().saturating_sub(t0);
+        println!("  64-session async TLS 1.3 HTTPS/1.1: {passed}/{total} passed (srv={srv_ok}, {ms} ms)");
+        passed == total && srv_ok
+    });
+    if ok { println!("PASS: rattle-tls 64-session async TLS 1.3 suite"); 0 } else { println!("FAIL: test_tls_async"); 1 }
+}

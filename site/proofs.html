@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnTT Proofs — rattle-tls v0.1.0</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="stack-bar">
+    <div class="stack-bar-inner">
+      <span class="stack-brand">Rattle Verified Stack</span>
+      <nav class="stack-links">
+        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+        <a href="https://danieljohnmorris.github.io/rattle-cli/">rattle-cli</a>
+        <a href="https://danieljohnmorris.github.io/rattle-tls/" class="active">rattle-tls</a>
+        <a href="https://danieljohnmorris.github.io/rattle-h2/">rattle-h2</a>
+        <a href="https://maraca.dev">maraca.dev</a>
+      </nav>
+    </div>
+  </div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">v0.1.0</span></a>
+      <nav class="nav-links">
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Guide &amp; Interop</a>
+        <a href="proofs.html" class="current">AnTT Proofs</a>
+        <a href="https://github.com/danieljohnmorris/rattle-tls" class="nav-cta">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container" style="padding-top:40px;padding-bottom:64px;">
+    <h1>AnTT Formal Proofs &amp; Negative Mutation Suite</h1>
+    <p class="lead">Standalone <code>#![total]</code> kernel <code>crates/core/tests/verify_tls_core.rt</code> + <code>proofs.antt</code> achieves <strong>0 axioms, 0 holes</strong> across <code>arm64-macos</code>, <code>aarch64-linux</code> (<code>FROM scratch</code>, 0 LSE), and <code>x86_64-linux</code>.</p>
+
+    <table>
+      <thead><tr><th>Mutation ID</th><th>Bug Injected</th><th>AnTT Result (3 Targets)</th></tr></thead>
+      <tbody>
+        <tr><td><code>plaintext-before-finished</code></td><td>Allow app plaintext in <code>C_WAIT_FINISHED</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+        <tr><td><code>nonce-reuse-wrap</code></td><td>Wrap 64-bit AEAD sequence at <code>u64::MAX</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+        <tr><td><code>record-len-overflow</code></td><td>Accept plaintext record &gt; 16,384 bytes</td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+        <tr><td><code>skip-server-finished</code></td><td>Jump directly from <code>C_WAIT_SH</code> to <code>C_ESTABLISHED</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+        <tr><td><code>downgrade-tls12-accepted</code></td><td>Accept <code>ServerHello</code> version <code>0x0303</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+        <tr><td><code>alert-ignored</code></td><td>Keep connection open instead of closing on fatal alert</td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Verify Locally</h2>
+<pre>python3 scripts/prove.py --negative</pre>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><strong>rattle-tls v0.1.0</strong> · Apache-2.0 · Rattle Verified Stack</div>
+      <div class="footer-stack">
+        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+        <a href="https://danieljohnmorris.github.io/rattle-cli/">rattle-cli</a>
+        <a href="https://danieljohnmorris.github.io/rattle-tls/">rattle-tls</a>
+        <a href="https://danieljohnmorris.github.io/rattle-h2/">rattle-h2</a>
+      </div>
+    </div>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

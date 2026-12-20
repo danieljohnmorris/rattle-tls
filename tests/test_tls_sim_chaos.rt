@@ -1,0 +1,116 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Deterministic `SimCluster` TLS 1.3 chaos & MitM ciphertext-tampering test (`< 5 ms` wall time!).
+//!   1. Full TLS 1.3 handshake + app data over `SimCluster` with latency jitter, packet drops, and partition+heal.
+//!   2. MitM proxy flips 1 bit inside an encrypted TLS 1.3 application record -> receiver triggers `BadRecordMac`
+//!      and immediately transitions its proved FSM to `Closed`!
+
+use core::sync::atomic::{AtomicBool, Ordering};
+use core::task::{Context, Poll};
+use rattle_async::io::{AsyncRead, AsyncWrite, read, read_exact, write_all};
+use rattle_async::reactor::monotonic_now_ms;
+use rattle_async::RuntimeBuilder;
+use rattle_tls::core::C_CLOSED;
+use rattle_tls::{ClientConfig, ServerConfig, TlsAcceptor, TlsConnector, TlsError};
+use std::io;
+use std::sync::Arc;
+
+/// MitM wrapper around any `AsyncRead + AsyncWrite` that flips 1 bit inside ciphertext once armed.
+#[derive(Drop)]
+struct MitmTamperStream<S> {
+    pin inner: S,
+    armed: Arc<AtomicBool>,
+    flipped: bool,
+}
+
+impl<S: AsyncRead> AsyncRead for MitmTamperStream<S> {
+    #[partial]
+    fn poll_read(&pin mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>> {
+        match S::poll_read(&pin mut self.inner, cx, buf) {
+            Poll::Ready(Ok(n)) => {
+                if self.armed.load(Ordering::Acquire) && !self.flipped && n > 8 {
+                    buf[8] ^= 0x01; // Flip 1 bit inside TLS 1.3 ChaCha20-Poly1305 ciphertext!
+                    self.flipped = true;
+                }
+                Poll::Ready(Ok(n))
+            }
+            other => other,
+        }
+    }
+}
+
+impl<S: AsyncWrite> AsyncWrite for MitmTamperStream<S> {
+    #[partial] fn poll_write(&pin mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> { S::poll_write(&pin mut self.inner, cx, bytes) }
+    #[partial] fn poll_flush(&pin mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> { S::poll_flush(&pin mut self.inner, cx) }
+    #[partial] fn poll_shutdown(&pin mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> { S::poll_shutdown(&pin mut self.inner, cx) }
+}
+
+#[partial] #[unconfined]
+fn main() -> u8 {
+    let t0 = monotonic_now_ms();
+    let cluster = RuntimeBuilder::new_sim_cluster(0x1303_42).build_sim_cluster();
+    let ok = cluster.block_on_with(|c| async move {
+        c.add_host("alice");
+        c.add_host("bob");
+        c.set_latency_ms(2, 9);
+        c.set_drop_rate_pct(15);
+
+        let srv_cfg = ServerConfig::self_signed([0x77u8; 32], "bob.local", 500);
+        let acceptor = TlsAcceptor::new(srv_cfg.clone());
+        let Ok(listener) = c.bind("bob", 443) else { return false; };
+        let srv = c.sim().spawn(async move {
+            let Ok((s, _)) = listener.accept().await else { return false; };
+            let Ok(mut tls) = acceptor.accept(s).await else { return false; };
+            let mut b1 = [0u8; 16];
+            if read_exact(&pin mut tls, &mut b1).await.is_err() || &b1 != b"sim-tls13-hello!" { return false; }
+            if write_all(&pin mut tls, b"sim-tls13-reply!").await.is_err() { return false; }
+            let mut b2 = [0u8; 12];
+            if read_exact(&pin mut tls, &mut b2).await.is_err() || &b2 != b"after-heal!!" { return false; }
+            write_all(&pin mut tls, b"healed-tls!!").await.is_ok()
+        });
+
+        let Ok(cli_raw) = c.connect("alice", "bob", 443).await else { return false; };
+        let conn = TlsConnector::new(ClientConfig::new("bob.local", 600));
+        let Ok(mut tls) = conn.connect(cli_raw).await else { return false; };
+        if write_all(&pin mut tls, b"sim-tls13-hello!").await.is_err() { return false; }
+        let mut r1 = [0u8; 16];
+        if read_exact(&pin mut tls, &mut r1).await.is_err() || &r1 != b"sim-tls13-reply!" { return false; }
+
+        // Partition + heal mid-TLS session!
+        c.partition("alice", "bob");
+        let ch = c.clone();
+        let _ = c.sim().spawn(async move { ch.sim().sleep_ms(50).await; ch.heal("alice", "bob"); });
+        if write_all(&pin mut tls, b"after-heal!!").await.is_err() { return false; }
+        let mut r2 = [0u8; 12];
+        if read_exact(&pin mut tls, &mut r2).await.is_err() || &r2 != b"healed-tls!!" { return false; }
+        if srv.await != Ok(true) { return false; }
+
+        // MitM ciphertext bit-flip attack -> MUST trigger BadRecordMac + immediate C_CLOSED teardown!
+        let Ok(listener2) = c.bind("bob", 8443) else { return false; };
+        let acc2 = TlsAcceptor::new(srv_cfg);
+        let armed = Arc::new(AtomicBool::new(false));
+        let armed_srv = armed.clone();
+        let _srv2 = c.sim().spawn(async move {
+            if let Ok((s, _)) = listener2.accept().await {
+                if let Ok(mut t) = acc2.accept(s).await {
+                    armed_srv.store(true, Ordering::Release);
+                    let _ = write_all(&pin mut t, b"secret-bank-transfer-payload-001").await;
+                }
+            }
+        });
+        let Ok(raw2) = c.connect("alice", "bob", 8443).await else { return false; };
+        let mitm = MitmTamperStream { inner: raw2, armed: armed.clone(), flipped: false };
+        let conn2 = TlsConnector::new(ClientConfig::new("bob.local", 700));
+        let Ok(mut tls2) = conn2.connect(mitm).await else { return false; };
+        armed.store(true, Ordering::Release);
+        let mut out = [0u8; 64];
+        let tampered_rejected = read(&pin mut tls2, &mut out).await.is_err();
+        let bad_mac = tls2.last_tls_error() == Some(TlsError::BadRecordMac);
+        let closed = tls2.fsm_state() == C_CLOSED;
+        tampered_rejected && bad_mac && closed
+    });
+    let wall_ms = monotonic_now_ms().saturating_sub(t0);
+    println!("  SimCluster TLS 1.3 chaos + MitM bit-flip -> BadRecordMac + C_CLOSED (wall={wall_ms} ms, ok={ok})");
+    if ok { println!("PASS: rattle-tls SimCluster chaos & MitM tamper suite"); 0 } else { println!("FAIL: test_tls_sim_chaos"); 1 }
+}

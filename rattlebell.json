@@ -1,0 +1,18 @@
+{
+  "name": "rattle_tls",
+  "version": "0.1.0",
+  "description": "Pure-Rattle, zero-C, AnTT-verified async TLS 1.3 (RFC 8446) over rattle-async with OpenSSL wire interop.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/danieljohnmorris/rattle-tls",
+  "keywords": ["tls", "tls13", "rfc8446", "async", "antt", "verified"],
+  "root": "crates/tls/src/lib.rt",
+  "targets": [],
+  "proof": {
+    "proved": true,
+    "unprovedModules": [],
+    "axioms": []
+  },
+  "dependencies": {
+    "rattle_async_core": "^0.5.0"
+  }
+}

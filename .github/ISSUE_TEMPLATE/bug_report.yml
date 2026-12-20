@@ -1,0 +1,24 @@
+name: Bug Report
+description: Report a bug in handshake interop, crypto, or async TLS I/O
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      placeholder: What happened, what RFC 8446 / OpenSSL behavior was expected?
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Target & Rattle Version
+      placeholder: "e.g. arm64-macos, aarch64-linux, x86_64-linux"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproducer
+    validations:
+      required: true

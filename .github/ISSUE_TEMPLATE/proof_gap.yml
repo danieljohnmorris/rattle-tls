@@ -1,0 +1,11 @@
+name: Proof Gap / Invariant Strengthening
+description: Report a missing AnTT invariant or suggest a new negative mutation test
+labels: ["verification", "antt"]
+body:
+  - type: textarea
+    id: invariant
+    attributes:
+      label: Proposed Invariant & Negative Mutation
+      placeholder: What illegal state or bug should AnTT reject, and what mutation proves the contract catches it?
+    validations:
+      required: true

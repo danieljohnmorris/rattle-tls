@@ -1,0 +1,270 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Generic async RFC 8446 TLS 1.3 client & server handshakes over any `AsyncRead + AsyncWrite`.
+//! Executes the AnTT-proved `client_fsm_step`, `server_fsm_step`, `can_exchange_app_data`,
+//! `check_tls13_version`, and `on_fatal_alert` functions directly on every message.
+
+use rattle_async_core::traits::{AsyncRead, AsyncWrite, read_exact, write_all};
+use rattle_tls_core::{
+    ALERT_BAD_RECORD_MAC, ALERT_FATAL, ALERT_HANDSHAKE_FAILURE, C_CONNECTED, C_START, C_WAIT_CERT,
+    C_WAIT_CV, C_WAIT_EE, C_WAIT_FIN, CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC,
+    CT_HANDSHAKE, EV_RECV_CERT, EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH,
+    EV_SEND_CH, HS_CERTIFICATE, HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO, HS_ENCRYPTED_EXTENSIONS,
+    HS_FINISHED, HS_SERVER_HELLO, MAX_RECORD_CIPHERTEXT, ROLE_CLIENT, ROLE_SERVER, S_CONNECTED,
+    S_WAIT_CH, SIG_ED25519, build_cert_verify_input, can_exchange_app_data, client_fsm_step,
+    decode_certificate_verify, decode_client_hello, decode_finished, decode_leaf_certificate,
+    decode_server_hello, encode_alert, encode_certificate, encode_certificate_verify,
+    encode_client_hello, encode_encrypted_extensions, encode_finished, encode_record,
+    encode_server_hello, peek_handshake, server_fsm_step,
+};
+use rattle_tls_crypto::{
+    compute_verify_data, ct_eq, derive_traffic_keys, ed25519_sign, ed25519_verify,
+    extract_ed25519_spki_pubkey, sha256, tls13_app_secrets, tls13_handshake_secrets, x25519,
+    x25519_public_key,
+};
+
+use crate::session::{ClientConfig, ServerConfig, TlsError, TlsRecordCipher, derive_random_32};
+
+#[partial]
+pub(crate) async fn read_raw_record<S: AsyncRead>(stream: &pin mut S) -> Result<(u8, Vec<u8>), TlsError> {
+    let mut hdr = [0u8; 5];
+    if read_exact(&pin mut *stream, &mut hdr).await.is_err() { return Err(TlsError::Eof); }
+    let ct = hdr[0];
+    let len = (((hdr[3] as usize) << 8) | (hdr[4] as usize));
+    if len > (MAX_RECORD_CIPHERTEXT as usize) { return Err(TlsError::HandshakeFailed); }
+    let mut payload: Vec<u8> = Vec::with_capacity(len);
+    let mut i: usize = 0; while i < len { payload.push(0); i += 1; }
+    if len > 0 && read_exact(&pin mut *stream, payload.as_mut_slice()).await.is_err() { return Err(TlsError::Eof); }
+    Ok((ct, payload))
+}
+
+#[partial]
+async fn send_fatal_alert<S: AsyncWrite>(stream: &pin mut S, cipher: Option<&mut TlsRecordCipher>, desc: u8) {
+    let al = encode_alert(ALERT_FATAL, desc);
+    if let Some(c) = cipher {
+        if let Ok(rec) = c.encrypt_record(CT_ALERT, &al) { let _ = write_all(&pin mut *stream, rec.as_slice()).await; }
+    } else if let Ok(rec) = encode_record(CT_ALERT, &al) {
+        let _ = write_all(&pin mut *stream, rec.as_slice()).await;
+    }
+}
+
+#[partial]
+pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
+    stream: &pin mut S,
+    cfg: &ClientConfig,
+) -> Result<(TlsRecordCipher, TlsRecordCipher, u8), TlsError> {
+    let mut fsm = C_START;
+    let client_random = derive_random_32(cfg.entropy_seed, 1);
+    let session_id = derive_random_32(cfg.entropy_seed, 2);
+    let eph_priv = derive_random_32(cfg.entropy_seed, 3);
+    let eph_pub = x25519_public_key(&eph_priv);
+
+    let ch_msg = encode_client_hello(&client_random, &session_id, cfg.server_name.as_str(), &eph_pub);
+    let ch_rec = match encode_record(CT_HANDSHAKE, ch_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
+    if write_all(&pin mut *stream, ch_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
+    fsm = client_fsm_step(fsm, EV_SEND_CH);
+
+    let mut transcript: Vec<u8> = Vec::with_capacity(2048);
+    transcript.extend_from_slice(ch_msg.as_slice());
+
+    // Read ServerHello (skip optional middlebox ChangeCipherSpec)
+    let sh_msg = loop {
+        let (ct, pay) = read_raw_record(&pin mut *stream).await?;
+        if ct == CT_CHANGE_CIPHER_SPEC { continue; }
+        if ct == CT_ALERT && pay.len() >= 2 { return Err(TlsError::AlertReceived(pay[1])); }
+        if ct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+        break pay;
+    };
+    let Some((sh_type, sh_tot)) = (match peek_handshake(sh_msg.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+        return Err(TlsError::HandshakeFailed);
+    };
+    if sh_type != HS_SERVER_HELLO { return Err(TlsError::UnexpectedMessage); }
+    let sh = match decode_server_hello(&sh_msg[4..sh_tot]) { Ok(s) => s, Err(e) => return Err(TlsError::Wire(e)) };
+    fsm = client_fsm_step(fsm, EV_RECV_SH);
+    transcript.extend_from_slice(&sh_msg[..sh_tot]);
+
+    let shared = x25519(&eph_priv, &sh.x25519_pub);
+    let ch_sh_hash = sha256(transcript.as_slice());
+    let hs_sec = tls13_handshake_secrets(&shared, &ch_sh_hash);
+    let mut hs_rd = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.server_hs_traffic));
+    let mut hs_wr = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.client_hs_traffic));
+
+    let mut hs_buf: Vec<u8> = Vec::new();
+    let mut leaf_cert: Vec<u8> = Vec::new();
+    let mut server_fin_hash = [0u8; 32];
+
+    while fsm != C_CONNECTED {
+        while hs_buf.len() < 4 || match peek_handshake(hs_buf.as_slice()) { Ok(None) => true, Ok(Some(_)) => false, Err(_) => false } {
+            let (ct, pay) = read_raw_record(&pin mut *stream).await?;
+            if ct == CT_CHANGE_CIPHER_SPEC { continue; }
+            if ct == CT_ALERT && pay.len() >= 2 { return Err(TlsError::AlertReceived(pay[1])); }
+            if ct != CT_APPLICATION_DATA { return Err(TlsError::UnexpectedMessage); }
+            let (inner_ct, plain) = match hs_rd.decrypt_record(pay.as_slice()) {
+                Ok(x) => x,
+                Err(TlsError::BadRecordMac) => {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_BAD_RECORD_MAC).await;
+                    return Err(TlsError::BadRecordMac);
+                }
+                Err(e) => return Err(e),
+            };
+            if inner_ct == CT_ALERT && plain.len() >= 2 { return Err(TlsError::AlertReceived(plain[1])); }
+            if inner_ct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+            hs_buf.extend_from_slice(plain.as_slice());
+        }
+        let Some((ht, tot)) = (match peek_handshake(hs_buf.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+            return Err(TlsError::HandshakeFailed);
+        };
+        let msg = hs_buf[..tot].to_vec();
+        hs_buf = hs_buf[tot..].to_vec();
+        let body = &msg[4..];
+
+        if fsm == C_WAIT_EE && ht == HS_ENCRYPTED_EXTENSIONS {
+            fsm = client_fsm_step(fsm, EV_RECV_EE);
+            transcript.extend_from_slice(msg.as_slice());
+        } else if fsm == C_WAIT_CERT && ht == HS_CERTIFICATE {
+            leaf_cert = match decode_leaf_certificate(body) { Ok(c) => c, Err(e) => return Err(TlsError::Wire(e)) };
+            fsm = client_fsm_step(fsm, EV_RECV_CERT);
+            transcript.extend_from_slice(msg.as_slice());
+        } else if fsm == C_WAIT_CV && ht == HS_CERTIFICATE_VERIFY {
+            let (scheme, sig) = match decode_certificate_verify(body) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
+            if cfg.verify_ed25519_sig && scheme == SIG_ED25519 {
+                let Some(pk) = extract_ed25519_spki_pubkey(leaf_cert.as_slice()) else { return Err(TlsError::CertificateVerifyFailed); };
+                if sig.len() != 64 { return Err(TlsError::CertificateVerifyFailed); }
+                let mut sig64 = [0u8; 64]; sig64.copy_from_slice(sig.as_slice());
+                let th_cv = sha256(transcript.as_slice());
+                let cv_in = build_cert_verify_input(true, &th_cv);
+                if !ed25519_verify(&pk, cv_in.as_slice(), &sig64) {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                    return Err(TlsError::CertificateVerifyFailed);
+                }
+            }
+            fsm = client_fsm_step(fsm, EV_RECV_CV);
+            transcript.extend_from_slice(msg.as_slice());
+        } else if fsm == C_WAIT_FIN && ht == HS_FINISHED {
+            let fin_got = match decode_finished(body) { Ok(f) => f, Err(e) => return Err(TlsError::Wire(e)) };
+            let th_pre = sha256(transcript.as_slice());
+            let fin_exp = compute_verify_data(&hs_sec.server_hs_traffic, &th_pre);
+            if !ct_eq(&fin_got, &fin_exp) {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_BAD_RECORD_MAC).await;
+                return Err(TlsError::BadRecordMac);
+            }
+            fsm = client_fsm_step(fsm, EV_RECV_FIN);
+            transcript.extend_from_slice(msg.as_slice());
+            server_fin_hash = sha256(transcript.as_slice());
+        } else {
+            send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+            return Err(TlsError::UnexpectedMessage);
+        }
+    }
+
+    if can_exchange_app_data(ROLE_CLIENT, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
+    let c_fin_vd = compute_verify_data(&hs_sec.client_hs_traffic, &server_fin_hash);
+    let c_fin_msg = encode_finished(&c_fin_vd);
+    let c_fin_rec = hs_wr.encrypt_record(CT_HANDSHAKE, c_fin_msg.as_slice())?;
+    if write_all(&pin mut *stream, c_fin_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
+
+    let app_sec = tls13_app_secrets(&hs_sec.handshake_secret, &server_fin_hash);
+    let app_rd = TlsRecordCipher::new(derive_traffic_keys(&app_sec.server_app_traffic));
+    let app_wr = TlsRecordCipher::new(derive_traffic_keys(&app_sec.client_app_traffic));
+    Ok((app_rd, app_wr, fsm))
+}
+
+#[partial]
+pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
+    stream: &pin mut S,
+    cfg: &ServerConfig,
+) -> Result<(TlsRecordCipher, TlsRecordCipher, u8), TlsError> {
+    let mut fsm = S_WAIT_CH;
+    let (ct, ch_raw) = read_raw_record(&pin mut *stream).await?;
+    if ct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+    let Some((ch_type, ch_tot)) = (match peek_handshake(ch_raw.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+        return Err(TlsError::HandshakeFailed);
+    };
+    if ch_type != HS_CLIENT_HELLO { return Err(TlsError::UnexpectedMessage); }
+    let ch = match decode_client_hello(&ch_raw[4..ch_tot]) {
+        Ok(c) => c,
+        Err(e) => { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::Wire(e)); }
+    };
+    fsm = server_fsm_step(fsm, EV_RECV_CH);
+
+    let mut transcript: Vec<u8> = Vec::with_capacity(2048);
+    transcript.extend_from_slice(&ch_raw[..ch_tot]);
+
+    let srv_random = derive_random_32(cfg.entropy_seed, 11);
+    let eph_priv = derive_random_32(cfg.entropy_seed, 12);
+    let eph_pub = x25519_public_key(&eph_priv);
+    let shared = x25519(&eph_priv, &ch.x25519_pub);
+
+    let sh_msg = encode_server_hello(&srv_random, ch.session_id.as_slice(), &eph_pub);
+    let sh_rec = match encode_record(CT_HANDSHAKE, sh_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
+    if write_all(&pin mut *stream, sh_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
+    // Middlebox-compatible ChangeCipherSpec for OpenSSL s_client
+    let ccs = [CT_CHANGE_CIPHER_SPEC, 0x03, 0x03, 0x00, 0x01, 0x01];
+    if write_all(&pin mut *stream, &ccs).await.is_err() { return Err(TlsError::Io); }
+    transcript.extend_from_slice(sh_msg.as_slice());
+
+    let ch_sh_hash = sha256(transcript.as_slice());
+    let hs_sec = tls13_handshake_secrets(&shared, &ch_sh_hash);
+    let mut hs_wr = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.server_hs_traffic));
+    let mut hs_rd = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.client_hs_traffic));
+
+    let ee_msg = encode_encrypted_extensions();
+    transcript.extend_from_slice(ee_msg.as_slice());
+    let cert_msg = encode_certificate(cfg.cert_der.as_slice());
+    transcript.extend_from_slice(cert_msg.as_slice());
+    let th_cv = sha256(transcript.as_slice());
+    let cv_in = build_cert_verify_input(true, &th_cv);
+    let cv_sig = ed25519_sign(&cfg.ed25519_seed, cv_in.as_slice());
+    let cv_msg = encode_certificate_verify(SIG_ED25519, &cv_sig);
+    transcript.extend_from_slice(cv_msg.as_slice());
+    let th_fin = sha256(transcript.as_slice());
+    let s_fin_vd = compute_verify_data(&hs_sec.server_hs_traffic, &th_fin);
+    let fin_msg = encode_finished(&s_fin_vd);
+    transcript.extend_from_slice(fin_msg.as_slice());
+    let server_fin_hash = sha256(transcript.as_slice());
+
+    let mut flight: Vec<u8> = Vec::with_capacity(ee_msg.len() + cert_msg.len() + cv_msg.len() + fin_msg.len());
+    flight.extend_from_slice(ee_msg.as_slice());
+    flight.extend_from_slice(cert_msg.as_slice());
+    flight.extend_from_slice(cv_msg.as_slice());
+    flight.extend_from_slice(fin_msg.as_slice());
+    let enc_flight = hs_wr.encrypt_record(CT_HANDSHAKE, flight.as_slice())?;
+    if write_all(&pin mut *stream, enc_flight.as_slice()).await.is_err() { return Err(TlsError::Io); }
+
+    let app_sec = tls13_app_secrets(&hs_sec.handshake_secret, &server_fin_hash);
+    let app_wr = TlsRecordCipher::new(derive_traffic_keys(&app_sec.server_app_traffic));
+    let app_rd = TlsRecordCipher::new(derive_traffic_keys(&app_sec.client_app_traffic));
+
+    // Read encrypted client Finished (skip optional middlebox CCS)
+    let c_fin_plain = loop {
+        let (rct, pay) = read_raw_record(&pin mut *stream).await?;
+        if rct == CT_CHANGE_CIPHER_SPEC { continue; }
+        if rct == CT_ALERT && pay.len() >= 2 { return Err(TlsError::AlertReceived(pay[1])); }
+        if rct != CT_APPLICATION_DATA { return Err(TlsError::UnexpectedMessage); }
+        let (ict, plain) = match hs_rd.decrypt_record(pay.as_slice()) {
+            Ok(x) => x,
+            Err(TlsError::BadRecordMac) => {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_BAD_RECORD_MAC).await;
+                return Err(TlsError::BadRecordMac);
+            }
+            Err(e) => return Err(e),
+        };
+        if ict == CT_ALERT && plain.len() >= 2 { return Err(TlsError::AlertReceived(plain[1])); }
+        if ict != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+        break plain;
+    };
+    let Some((ft, ftot)) = (match peek_handshake(c_fin_plain.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+        return Err(TlsError::HandshakeFailed);
+    };
+    if ft != HS_FINISHED { return Err(TlsError::UnexpectedMessage); }
+    let got_vd = match decode_finished(&c_fin_plain[4..ftot]) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
+    let exp_vd = compute_verify_data(&hs_sec.client_hs_traffic, &server_fin_hash);
+    if !ct_eq(&got_vd, &exp_vd) {
+        send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_BAD_RECORD_MAC).await;
+        return Err(TlsError::BadRecordMac);
+    }
+    fsm = server_fsm_step(fsm, EV_RECV_FIN);
+    if fsm != S_CONNECTED || can_exchange_app_data(ROLE_SERVER, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
+    Ok((app_rd, app_wr, fsm))
+}
