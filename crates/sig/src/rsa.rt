@@ -1,0 +1,173 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle RFC 8017 RSA-PKCS#1 v1.5 and RSA-PSS signature verification (SHA-256 & SHA-384)
+//! supporting 2048-bit and 4096-bit RSA moduli using CIOS Montgomery exponentiation.
+
+use crate::bigint::{BigUint, MontCtx};
+use rattle_tls_crypto::{ct_eq, sha256, sha384};
+
+pub const RSA_MIN_MODULUS_BYTES: usize = 128; // >= 1024-bit
+pub const RSA_MAX_MODULUS_BYTES: usize = 512; // <= 4096-bit
+
+const DIGEST_INFO_SHA256: [u8; 19] = [
+    0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20,
+];
+const DIGEST_INFO_SHA384: [u8; 19] = [
+    0x30,0x41,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x02,0x05,0x00,0x04,0x30,
+];
+
+#[partial]
+fn trim_leading_zeros(b: &[u8]) -> &[u8] {
+    let mut i: usize = 0;
+    while i < b.len() && b[i] == 0 { i = i.saturating_add(1); }
+    &b[i..]
+}
+
+#[partial]
+fn rsa_public_op(n_be: &[u8], e_be: &[u8], sig: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let nt = trim_leading_zeros(n_be);
+    let k = nt.len();
+    if k < RSA_MIN_MODULUS_BYTES || k > RSA_MAX_MODULUS_BYTES || sig.len() != k { return None; }
+    let n = BigUint::from_be_bytes(nt);
+    let e = BigUint::from_be_bytes(e_be);
+    if e.is_zero() || e.bit(0) == 0 || e.bit_len() < 2 { return None; }
+    let s = BigUint::from_be_bytes(sig);
+    if s.cmp_u(&n) >= 0 { return None; }
+    let mc = MontCtx::new(&n)?;
+    let m = mc.mod_pow(&s, &e);
+    Some((m.to_be_bytes_padded(k), n.bit_len()))
+}
+
+#[partial]
+fn verify_pkcs1_em(em: &[u8], digest_info: &[u8], hash: &[u8]) -> bool {
+    let t_len = digest_info.len().saturating_add(hash.len());
+    if em.len() < t_len.saturating_add(11) { return false; }
+    if em[0] != 0x00 || em[1] != 0x01 { return false; }
+    let ps_end = em.len().saturating_sub(t_len).saturating_sub(1);
+    if ps_end < 10 || ps_end >= em.len() { return false; }
+    let mut i: usize = 2;
+    while i < ps_end {
+        if em[i] != 0xff { return false; }
+        i = i.saturating_add(1);
+    }
+    if em[ps_end] != 0x00 { return false; }
+    let di_start = ps_end.saturating_add(1);
+    let h_start = di_start.saturating_add(digest_info.len());
+    if h_start.saturating_add(hash.len()) != em.len() { return false; }
+    ct_eq(&em[di_start..h_start], digest_info) && ct_eq(&em[h_start..], hash)
+}
+
+/// Verify RFC 8017 RSASSA-PKCS1-v1_5 with SHA-256 (`sha256WithRSAEncryption`).
+#[partial]
+pub fn rsa_pkcs1_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let Some((em, _)) = rsa_public_op(n_be, e_be, sig) else { return false; };
+    let h = sha256(msg);
+    verify_pkcs1_em(em.as_slice(), &DIGEST_INFO_SHA256, &h)
+}
+
+/// Verify RFC 8017 RSASSA-PKCS1-v1_5 with SHA-384 (`sha384WithRSAEncryption`).
+#[partial]
+pub fn rsa_pkcs1_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let Some((em, _)) = rsa_public_op(n_be, e_be, sig) else { return false; };
+    let h = sha384(msg);
+    verify_pkcs1_em(em.as_slice(), &DIGEST_INFO_SHA384, &h)
+}
+
+#[partial]
+fn mgf1(seed: &[u8], mask_len: usize, use_sha384: bool) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(mask_len);
+    let mut ctr: u32 = 0;
+    while out.len() < mask_len {
+        let mut inp: Vec<u8> = Vec::with_capacity(seed.len().saturating_add(4));
+        inp.extend_from_slice(seed);
+        inp.extend_from_slice(&ctr.to_be_bytes());
+        let rem = mask_len.saturating_sub(out.len());
+        if use_sha384 {
+            let h = sha384(inp.as_slice());
+            let take = if rem < 48 { rem } else { 48 };
+            out.extend_from_slice(&h[..take]);
+        } else {
+            let h = sha256(inp.as_slice());
+            let take = if rem < 32 { rem } else { 32 };
+            out.extend_from_slice(&h[..take]);
+        }
+        ctr = ctr.wrapping_add(1);
+    }
+    out
+}
+
+#[partial]
+fn rsa_pss_verify_core(n_be: &[u8], e_be: &[u8], m_hash: &[u8], sig: &[u8], use_sha384: bool) -> bool {
+    let Some((em_full, mod_bits)) = rsa_public_op(n_be, e_be, sig) else { return false; };
+    let h_len = m_hash.len();
+    let s_len = h_len;
+    if mod_bits < 2 { return false; }
+    let em_bits = mod_bits.saturating_sub(1);
+    let em_len = em_bits.saturating_add(7) / 8;
+    if em_len < h_len.saturating_add(s_len).saturating_add(2) || em_len > em_full.len() { return false; }
+    let drop_lead = em_full.len().saturating_sub(em_len);
+    let mut z: usize = 0;
+    while z < drop_lead {
+        if em_full[z] != 0 { return false; }
+        z = z.saturating_add(1);
+    }
+    let em = &em_full[drop_lead..];
+    if em[em_len.saturating_sub(1)] != 0xbc { return false; }
+
+    let db_len = em_len.saturating_sub(h_len).saturating_sub(1);
+    let masked_db = &em[..db_len];
+    let h = &em[db_len..db_len.saturating_add(h_len)];
+
+    let top_zero_bits = em_len.wrapping_mul(8).saturating_sub(em_bits);
+    if top_zero_bits > 0 && top_zero_bits < 8 {
+        let mask = 0xffu8.wrapping_shl((8usize.saturating_sub(top_zero_bits)) as u32);
+        if (masked_db[0] & mask) != 0 { return false; }
+    }
+
+    let db_mask = mgf1(h, db_len, use_sha384);
+    let mut db: Vec<u8> = Vec::with_capacity(db_len);
+    let mut i: usize = 0;
+    while i < db_len && i < masked_db.len() && i < db_mask.len() {
+        db.push(masked_db[i] ^ db_mask[i]);
+        i = i.saturating_add(1);
+    }
+    if top_zero_bits > 0 && top_zero_bits < 8 && !db.is_empty() {
+        db[0] &= 0xffu8.wrapping_shr(top_zero_bits as u32);
+    }
+
+    let ps_len = db_len.saturating_sub(s_len).saturating_sub(1);
+    let mut j: usize = 0;
+    while j < ps_len && j < db.len() {
+        if db[j] != 0 { return false; }
+        j = j.saturating_add(1);
+    }
+    if ps_len >= db.len() || db[ps_len] != 0x01 { return false; }
+    let salt = &db[ps_len.saturating_add(1)..];
+
+    let mut m_prime: Vec<u8> = Vec::with_capacity(8usize.saturating_add(h_len).saturating_add(s_len));
+    m_prime.extend_from_slice(&[0u8; 8]);
+    m_prime.extend_from_slice(m_hash);
+    m_prime.extend_from_slice(salt);
+    if use_sha384 {
+        let h2 = sha384(m_prime.as_slice());
+        ct_eq(&h2, h)
+    } else {
+        let h2 = sha256(m_prime.as_slice());
+        ct_eq(&h2, h)
+    }
+}
+
+/// Verify RFC 8017 RSASSA-PSS with SHA-256 (`rsa_pss_rsae_sha256 = 0x0804`, `salt_len = 32`).
+#[partial]
+pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let h = sha256(msg);
+    rsa_pss_verify_core(n_be, e_be, &h, sig, false)
+}
+
+/// Verify RFC 8017 RSASSA-PSS with SHA-384 (`rsa_pss_rsae_sha384 = 0x0805`, `salt_len = 48`).
+#[partial]
+pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let h = sha384(msg);
+    rsa_pss_verify_core(n_be, e_be, &h, sig, true)
+}

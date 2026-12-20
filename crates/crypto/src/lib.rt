@@ -17,11 +17,11 @@ pub use aead::{chacha20_block, chacha20_poly1305_open, chacha20_poly1305_seal, c
 pub use curve25519::{Fe, x25519, x25519_public_key};
 pub use ed25519::{
     build_self_signed_ed25519_cert, ed25519_public_key, ed25519_sign, ed25519_verify,
-    extract_ed25519_spki_pubkey, sha512,
+    extract_ed25519_spki_pubkey, sha384, sha512,
 };
 pub use sha256::{
     AppSecrets, HandshakeSecrets, TrafficKeys, compute_verify_data, ct_eq, derive_finished_key,
     derive_secret, derive_traffic_keys, derive_traffic_keys_16, hkdf_expand, hkdf_expand_label,
     hkdf_extract, hmac_sha256, make_record_nonce, sha256, tls13_app_secrets,
-    tls13_handshake_secrets,
+    tls13_handshake_secrets, tls13_update_traffic_secret,
 };

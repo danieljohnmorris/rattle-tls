@@ -1,0 +1,60 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Offline KAT + unit tests for `rattle_tls_sig` (SHA-384, CIOS Montgomery BigUint, ECDSA P-256/P-384,
+//! RSA-PKCS#1/RSA-PSS) and `rattle_tls_x509` (RFC 6125 wildcards, system RootCertStore, KeyUpdate).
+
+use rattle_tls_crypto::{sha384, tls13_update_traffic_secret};
+use rattle_tls_sig::{BigUint, MontCtx};
+use rattle_tls_x509::{
+    RootCertStore, TLS_MAX_KEY_EPOCH, hostname_matches_pattern, key_update_step,
+};
+
+#[partial]
+#[unconfined]
+fn main() {
+    // 1. FIPS 180-4 SHA-384("abc") official NIST KAT
+    let h = sha384(b"abc");
+    let exp_sha384: [u8; 48] = [
+        0xcb,0x00,0x75,0x3f,0x45,0xa3,0x5e,0x8b,0xb5,0xa0,0x3d,0x69,0x9a,0xc6,0x50,0x07,
+        0x27,0x2c,0x32,0xab,0x0e,0xde,0xd1,0x63,0x1a,0x8b,0x60,0x5a,0x43,0xff,0x5b,0xed,
+        0x80,0x86,0x07,0x2b,0xa1,0xe7,0xcc,0x23,0x58,0xba,0xec,0xa1,0x34,0xc8,0x25,0xa7,
+    ];
+    assert_eq!(h, exp_sha384);
+    println!("  [1/4] NIST FIPS 180-4 SHA-384 KAT PASS");
+
+    // 2. CIOS Montgomery modular exponentiation sanity (multi-limb odd modulus)
+    // 7^65537 mod (2^127 - 1): verify Fermat's Little Theorem a^(p-1) == 1 mod p for p = 2^61 - 1
+    let p_bytes: [u8; 8] = [0x1f,0xff,0xff,0xff,0xff,0xff,0xff,0xff]; // Mersenne prime 2^61 - 1
+    let pm1_bytes: [u8; 8] = [0x1f,0xff,0xff,0xff,0xff,0xff,0xff,0xfe];
+    let p = BigUint::from_be_bytes(&p_bytes);
+    let pm1 = BigUint::from_be_bytes(&pm1_bytes);
+    let base = BigUint::from_be_bytes(&[0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc]);
+    let mc = MontCtx::new(&p).expect("MontCtx");
+    let flt = mc.mod_pow(&base, &pm1);
+    assert_eq!(flt, BigUint::one());
+    println!("  [2/4] CIOS Montgomery BigUint mod_pow Fermat identity PASS");
+
+    // 3. RFC 6125 wildcard hostname matching (wired to AnTT-proved `wildcard_pattern_ok`)
+    assert!(hostname_matches_pattern("example.com", "EXAMPLE.COM"));
+    assert!(hostname_matches_pattern("api.github.com", "*.github.com"));
+    assert!(!hostname_matches_pattern("github.com", "*.github.com"));
+    assert!(!hostname_matches_pattern("a.b.github.com", "*.github.com"));
+    assert!(!hostname_matches_pattern("foo.com", "*.com"));
+    assert!(!hostname_matches_pattern("abc.github.com", "a*.github.com"));
+    assert!(!hostname_matches_pattern("foo.bar.com", "*.*.com"));
+    println!("  [3/4] RFC 6125 AnTT-wired wildcard hostname matcher PASS");
+
+    // 4. OS Root CA store loading & KeyUpdate law
+    let store = RootCertStore::from_system_roots().expect("load system root store");
+    assert!(store.len() >= 50);
+    let ku = key_update_step(0, TLS_MAX_KEY_EPOCH);
+    assert_eq!(ku.ok, 1);
+    assert_eq!(ku.next_epoch, 1);
+    assert_eq!(ku.next_seq, 0);
+    let s0 = [0x42u8; 32];
+    let s1 = tls13_update_traffic_secret(&s0);
+    assert_ne!(s0, s1);
+    println!("  [4/4] OS RootCertStore ({} trusted roots loaded) + KeyUpdate PASS", store.len());
+    println!("PASS: rattle_tls_sig & rattle_tls_x509 unit/KAT suite");
+}

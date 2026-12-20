@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Generic async RFC 8446 TLS 1.3 client & server handshakes over any `AsyncRead + AsyncWrite`.
-//! Executes the AnTT-proved `client_fsm_step`, `server_fsm_step`, `can_exchange_app_data`,
-//! `check_tls13_version`, `select_cipher_suite`, and `select_alpn_protocol` functions directly.
+//! Executes the AnTT-proved TLS 1.3 FSM + X.509 WebPKI chain laws + 5-scheme `CertificateVerify`.
 
 use rattle_async_core::traits::{AsyncRead, AsyncWrite, read_exact, write_all};
 use rattle_tls_core::{
@@ -13,23 +12,24 @@ use rattle_tls_core::{
     EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH, EV_SEND_CH, HS_CERTIFICATE,
     HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO, HS_ENCRYPTED_EXTENSIONS, HS_FINISHED, HS_SERVER_HELLO,
     MAX_RECORD_CIPHERTEXT, ROLE_CLIENT, ROLE_SERVER, S_CONNECTED, S_WAIT_CH, SIG_ED25519,
-    build_cert_verify_input, can_exchange_app_data, client_fsm_step, decode_certificate_verify,
-    decode_client_hello, decode_encrypted_extensions_alpn, decode_finished,
-    decode_leaf_certificate, decode_server_hello, encode_alert, encode_certificate,
-    encode_certificate_verify, encode_client_hello_ext, encode_encrypted_extensions_alpn,
-    encode_finished, encode_record, encode_server_hello_cipher, peek_handshake,
-    select_alpn_protocol, select_cipher_suite, server_fsm_step,
+    build_cert_verify_input, can_exchange_app_data, client_fsm_step, decode_certificate_chain,
+    decode_certificate_verify, decode_client_hello, decode_encrypted_extensions_alpn,
+    decode_finished, decode_server_hello, encode_alert, encode_certificate,
+    encode_certificate_chain, encode_certificate_verify, encode_client_hello_ext,
+    encode_encrypted_extensions_alpn, encode_finished, encode_record, encode_server_hello_cipher,
+    peek_handshake, select_alpn_protocol, select_cipher_suite, server_fsm_step,
 };
 use rattle_tls_crypto::{
-    compute_verify_data, ct_eq, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey, sha256,
-    tls13_app_secrets, tls13_handshake_secrets, x25519, x25519_public_key,
+    compute_verify_data, ct_eq, ed25519_sign, sha256, tls13_app_secrets, tls13_handshake_secrets,
+    x25519, x25519_public_key,
 };
+use rattle_tls_x509::{ParsedCert, parse_x509_cert, verify_tls_cert_verify};
 
 use crate::session::{
-    ClientConfig, ServerConfig, TlsError, TlsRecordCipher, derive_handshake_entropy,
+    ClientConfig, ServerConfig, TlsError, TlsRecordCipher, derive_handshake_entropy, unix_now_secs,
 };
 
-#[derive(Clone, Copy, Drop)]
+#[derive(Clone, Drop)]
 pub(crate) struct HandshakeOutput {
     pub app_rd: TlsRecordCipher,
     pub app_wr: TlsRecordCipher,
@@ -63,6 +63,7 @@ async fn send_fatal_alert<S: AsyncWrite>(stream: &pin mut S, cipher: Option<&mut
 }
 
 #[partial]
+#[unconfined]
 pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     stream: &pin mut S,
     cfg: &ClientConfig,
@@ -81,7 +82,7 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     if write_all(&pin mut *stream, ch_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
     fsm = client_fsm_step(fsm, EV_SEND_CH);
 
-    let mut transcript: Vec<u8> = Vec::with_capacity(2048);
+    let mut transcript: Vec<u8> = Vec::with_capacity(4096);
     transcript.extend_from_slice(ch_msg.as_slice());
 
     let sh_msg = loop {
@@ -107,7 +108,7 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     let mut hs_wr = TlsRecordCipher::from_secret(&hs_sec.client_hs_traffic, cipher);
 
     let mut hs_buf: Vec<u8> = Vec::new();
-    let mut leaf_cert: Vec<u8> = Vec::new();
+    let mut leaf_parsed: Option<ParsedCert> = None;
     let mut server_fin_hash = [0u8; 32];
     let mut negotiated_alpn = ALPN_NONE;
 
@@ -140,7 +141,6 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
 
         if fsm == C_WAIT_EE && ht == HS_ENCRYPTED_EXTENSIONS {
             let got_alpn = match decode_encrypted_extensions_alpn(body) { Ok(a) => a, Err(e) => return Err(TlsError::Wire(e)) };
-            // Enforce proved ALPN mutual-offer invariant on client side too!
             if got_alpn == ALPN_H2 && (cfg.alpn_mask & ALPN_MASK_H2) == 0 {
                 send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
                 return Err(TlsError::HandshakeFailed);
@@ -153,18 +153,32 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
             fsm = client_fsm_step(fsm, EV_RECV_EE);
             transcript.extend_from_slice(msg.as_slice());
         } else if fsm == C_WAIT_CERT && ht == HS_CERTIFICATE {
-            leaf_cert = match decode_leaf_certificate(body) { Ok(c) => c, Err(e) => return Err(TlsError::Wire(e)) };
+            let chain = match decode_certificate_chain(body) { Ok(c) => c, Err(e) => return Err(TlsError::Wire(e)) };
+            if let Some(ref store) = cfg.root_store {
+                let now = match cfg.now_unix_override { Some(t) => t, None => unix_now_secs() };
+                match store.verify_chain(chain.as_slice(), cfg.server_name.as_str(), now) {
+                    Ok(leaf) => { leaf_parsed = Some(leaf); }
+                    Err(xe) => {
+                        send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                        return Err(TlsError::X509(xe));
+                    }
+                }
+            } else {
+                leaf_parsed = parse_x509_cert(chain[0].as_slice());
+            }
             fsm = client_fsm_step(fsm, EV_RECV_CERT);
             transcript.extend_from_slice(msg.as_slice());
         } else if fsm == C_WAIT_CV && ht == HS_CERTIFICATE_VERIFY {
             let (scheme, sig) = match decode_certificate_verify(body) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
-            if cfg.verify_ed25519_sig && scheme == SIG_ED25519 {
-                let Some(pk) = extract_ed25519_spki_pubkey(leaf_cert.as_slice()) else { return Err(TlsError::CertificateVerifyFailed); };
-                if sig.len() != 64 { return Err(TlsError::CertificateVerifyFailed); }
-                let mut sig64 = [0u8; 64]; sig64.copy_from_slice(sig.as_slice());
+            let must_verify = cfg.root_store.is_some() || cfg.verify_ed25519_sig;
+            if must_verify {
+                let Some(ref leaf) = leaf_parsed else {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                    return Err(TlsError::CertificateVerifyFailed);
+                };
                 let th_cv = sha256(transcript.as_slice());
                 let cv_in = build_cert_verify_input(true, &th_cv);
-                if !ed25519_verify(&pk, cv_in.as_slice(), &sig64) {
+                if !verify_tls_cert_verify(leaf, scheme, cv_in.as_slice(), sig.as_slice()) {
                     send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
                     return Err(TlsError::CertificateVerifyFailed);
                 }
@@ -250,7 +264,11 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
 
     let ee_msg = encode_encrypted_extensions_alpn(negotiated_alpn);
     transcript.extend_from_slice(ee_msg.as_slice());
-    let cert_msg = encode_certificate(cfg.cert_der.as_slice());
+    let cert_msg = if !cfg.cert_chain_der.is_empty() {
+        encode_certificate_chain(cfg.cert_chain_der.as_slice())
+    } else {
+        encode_certificate(cfg.cert_der.as_slice())
+    };
     transcript.extend_from_slice(cert_msg.as_slice());
     let th_cv = sha256(transcript.as_slice());
     let cv_in = build_cert_verify_input(true, &th_cv);

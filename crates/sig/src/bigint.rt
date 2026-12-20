@@ -1,0 +1,401 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle zero-`unsafe` arbitrary-precision unsigned integer & CIOS Montgomery modular
+//! arithmetic backing ECDSA P-256, ECDSA P-384, and RSA-2048/4096 signature verification.
+
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct BigUint {
+    pub limbs: Vec<u32>,
+}
+
+impl BigUint {
+    pub fn zero() -> BigUint { BigUint { limbs: Vec::new() } }
+    pub fn one() -> BigUint { BigUint { limbs: vec![1u32] } }
+    pub fn is_zero(&self) -> bool { self.limbs.is_empty() }
+
+    #[partial]
+    pub fn trim(&mut self) {
+        while !self.limbs.is_empty() {
+            let last = self.limbs.len().saturating_sub(1);
+            if last < self.limbs.len() && self.limbs[last] == 0 {
+                let _ = self.limbs.pop();
+            } else {
+                break;
+            }
+        }
+    }
+
+    #[partial]
+    pub fn from_be_bytes(b: &[u8]) -> BigUint {
+        let mut limbs: Vec<u32> = Vec::with_capacity(b.len().saturating_add(3) / 4);
+        let mut end = b.len();
+        while end > 0 {
+            let start = end.saturating_sub(4);
+            let mut w: u32 = 0;
+            let mut i = start;
+            while i < end && i < b.len() {
+                w = (w << 8) | (b[i] as u32);
+                i = i.saturating_add(1);
+            }
+            limbs.push(w);
+            end = start;
+        }
+        let mut out = BigUint { limbs };
+        out.trim();
+        out
+    }
+
+    #[partial]
+    pub fn to_be_bytes_padded(&self, len: usize) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::with_capacity(len);
+        let mut i: usize = 0;
+        while i < len { out.push(0); i = i.saturating_add(1); }
+        let mut bi: usize = 0;
+        while bi < len {
+            let limb_idx = bi / 4;
+            let shift = ((bi % 4) as u32).wrapping_mul(8);
+            let byte = if limb_idx < self.limbs.len() {
+                ((self.limbs[limb_idx].wrapping_shr(shift)) & 0xff) as u8
+            } else {
+                0u8
+            };
+            let dst = len.saturating_sub(1).saturating_sub(bi);
+            if dst < out.len() { out[dst] = byte; }
+            bi = bi.saturating_add(1);
+        }
+        out
+    }
+
+    #[partial]
+    pub fn bit_len(&self) -> usize {
+        if self.limbs.is_empty() { return 0; }
+        let top_idx = self.limbs.len().saturating_sub(1);
+        if top_idx >= self.limbs.len() { return 0; }
+        let mut top = self.limbs[top_idx];
+        let mut bits: usize = top_idx.wrapping_mul(32);
+        while top > 0 {
+            bits = bits.saturating_add(1);
+            top >>= 1;
+        }
+        bits
+    }
+
+    pub fn bit(&self, idx: usize) -> u32 {
+        let li = idx / 32;
+        if li >= self.limbs.len() { return 0; }
+        let sh = (idx % 32) as u32;
+        (self.limbs[li].wrapping_shr(sh)) & 1
+    }
+
+    #[partial]
+    pub fn cmp_u(&self, o: &BigUint) -> i32 {
+        if self.limbs.len() < o.limbs.len() { return -1; }
+        if self.limbs.len() > o.limbs.len() { return 1; }
+        let mut i = self.limbs.len();
+        while i > 0 {
+            i = i.saturating_sub(1);
+            if i < self.limbs.len() && i < o.limbs.len() {
+                if self.limbs[i] < o.limbs[i] { return -1; }
+                if self.limbs[i] > o.limbs[i] { return 1; }
+            }
+        }
+        0
+    }
+
+    #[partial]
+    pub fn sub_u(&self, o: &BigUint) -> BigUint {
+        let mut out: Vec<u32> = Vec::with_capacity(self.limbs.len());
+        let mut borrow: u64 = 0;
+        let mut i: usize = 0;
+        while i < self.limbs.len() {
+            let a = self.limbs[i] as u64;
+            let b = if i < o.limbs.len() { o.limbs[i] as u64 } else { 0u64 };
+            let sub = b.wrapping_add(borrow);
+            if a >= sub {
+                out.push(((a - sub) & 0xffff_ffff) as u32);
+                borrow = 0;
+            } else {
+                let diff = (1u64 << 32).wrapping_add(a).wrapping_sub(sub);
+                out.push((diff & 0xffff_ffff) as u32);
+                borrow = 1;
+            }
+            i = i.saturating_add(1);
+        }
+        let mut r = BigUint { limbs: out };
+        r.trim();
+        r
+    }
+
+    #[partial]
+    pub fn shl1_add_bit(&mut self, bit: u32) {
+        let mut carry = bit & 1;
+        let mut i: usize = 0;
+        while i < self.limbs.len() {
+            let v = ((self.limbs[i] as u64) << 1) | (carry as u64);
+            self.limbs[i] = (v & 0xffff_ffff) as u32;
+            carry = ((v >> 32) & 1) as u32;
+            i = i.saturating_add(1);
+        }
+        if carry != 0 { self.limbs.push(carry); }
+    }
+
+    /// Exact remainder `self mod m` (assumes `!m.is_zero()`).
+    #[partial]
+    pub fn rem_u(&self, m: &BigUint) -> BigUint {
+        if m.is_zero() { return BigUint::zero(); }
+        if self.cmp_u(m) < 0 { return self.clone(); }
+        let mut rem = BigUint::zero();
+        let mut i = self.bit_len();
+        while i > 0 {
+            i = i.saturating_sub(1);
+            rem.shl1_add_bit(self.bit(i));
+            if rem.cmp_u(m) >= 0 { rem = rem.sub_u(m); }
+        }
+        rem
+    }
+}
+
+#[partial]
+fn cmp_limbs(a: &[u32], b: &[u32]) -> i32 {
+    let mut i = a.len();
+    while i > 0 {
+        i = i.saturating_sub(1);
+        if i < a.len() && i < b.len() {
+            if a[i] < b[i] { return -1; }
+            if a[i] > b[i] { return 1; }
+        }
+    }
+    0
+}
+
+#[partial]
+fn sub_limbs_inplace(a: &mut [u32], b: &[u32]) {
+    let mut borrow: u64 = 0;
+    let mut i: usize = 0;
+    while i < a.len() && i < b.len() {
+        let av = a[i] as u64;
+        let bv = (b[i] as u64).wrapping_add(borrow);
+        if av >= bv {
+            a[i] = ((av - bv) & 0xffff_ffff) as u32;
+            borrow = 0;
+        } else {
+            let d = (1u64 << 32).wrapping_add(av).wrapping_sub(bv);
+            a[i] = (d & 0xffff_ffff) as u32;
+            borrow = 1;
+        }
+        i = i.saturating_add(1);
+    }
+}
+
+#[partial]
+fn inv_mod_2p32(m0: u32) -> u32 {
+    let mut inv: u32 = 1;
+    let mut i: u8 = 0;
+    while i < 5 {
+        inv = inv.wrapping_mul(2u32.wrapping_sub(m0.wrapping_mul(inv)));
+        i = i.saturating_add(1);
+    }
+    0u32.wrapping_sub(inv)
+}
+
+/// CIOS Montgomery modular arithmetic context for any odd modulus `m`.
+#[derive(Clone, Drop)]
+pub struct MontCtx {
+    pub k: usize,
+    pub m: Vec<u32>,
+    pub n0_inv: u32,
+    pub r_mod: Vec<u32>,
+    pub r2: Vec<u32>,
+}
+
+impl MontCtx {
+    #[partial]
+    pub fn new(modulus: &BigUint) -> Option<MontCtx> {
+        if modulus.limbs.is_empty() || (modulus.limbs[0] & 1) == 0 { return None; }
+        let k = modulus.limbs.len();
+        let m = modulus.limbs.clone();
+        let n0_inv = inv_mod_2p32(m[0]);
+        // Compute R = 2^(32*k) mod m and R^2 = 2^(64*k) mod m by clean modular doubling.
+        let mut acc = BigUint::one();
+        let total_r = k.wrapping_mul(32);
+        let mut i: usize = 0;
+        while i < total_r {
+            acc.shl1_add_bit(0);
+            if acc.cmp_u(modulus) >= 0 { acc = acc.sub_u(modulus); }
+            i = i.saturating_add(1);
+        }
+        let r_mod = pad_limbs(&acc.limbs, k);
+        let mut j: usize = 0;
+        while j < total_r {
+            acc.shl1_add_bit(0);
+            if acc.cmp_u(modulus) >= 0 { acc = acc.sub_u(modulus); }
+            j = j.saturating_add(1);
+        }
+        let r2 = pad_limbs(&acc.limbs, k);
+        Some(MontCtx { k, m, n0_inv, r_mod, r2 })
+    }
+
+    pub fn zero_mont(&self) -> Vec<u32> { pad_limbs(&[], self.k) }
+    pub fn one_mont(&self) -> Vec<u32> { self.r_mod.clone() }
+
+    #[partial]
+    pub fn is_zero_mont(&self, a: &[u32]) -> bool {
+        let mut i: usize = 0;
+        while i < a.len() {
+            if a[i] != 0 { return false; }
+            i = i.saturating_add(1);
+        }
+        true
+    }
+
+    /// CIOS Montgomery multiplication: returns `a * b * R^{-1} mod m` in `k` limbs (`< m`).
+    #[partial]
+    pub fn mont_mul(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+        let k = self.k;
+        if a.len() < k || b.len() < k || self.m.len() < k || k == 0 { return Vec::new(); }
+        let mut t: Vec<u32> = Vec::with_capacity(k.saturating_add(2));
+        let mut zi: usize = 0;
+        while zi < k.saturating_add(2) { t.push(0); zi = zi.saturating_add(1); }
+
+        let mut i: usize = 0;
+        while i < k {
+            let ai = a[i] as u64;
+            let mut c: u64 = 0;
+            let mut j: usize = 0;
+            while j < k && j < t.len() && j < b.len() {
+                let sum = (t[j] as u64).wrapping_add(ai.wrapping_mul(b[j] as u64)).wrapping_add(c);
+                t[j] = (sum & 0xffff_ffff) as u32;
+                c = sum >> 32;
+                j = j.saturating_add(1);
+            }
+            if k.saturating_add(1) < t.len() {
+                let sk = (t[k] as u64).wrapping_add(c);
+                t[k] = (sk & 0xffff_ffff) as u32;
+                t[k + 1] = ((sk >> 32) & 0xffff_ffff) as u32;
+            }
+            let u = t[0].wrapping_mul(self.n0_inv) as u64;
+            let mut c2: u64 = ((t[0] as u64).wrapping_add(u.wrapping_mul(self.m[0] as u64))) >> 32;
+            let mut j2: usize = 1;
+            while j2 < k && j2 < t.len() && j2 < self.m.len() {
+                let sum = (t[j2] as u64).wrapping_add(u.wrapping_mul(self.m[j2] as u64)).wrapping_add(c2);
+                t[j2 - 1] = (sum & 0xffff_ffff) as u32;
+                c2 = sum >> 32;
+                j2 = j2.saturating_add(1);
+            }
+            if k.saturating_add(1) < t.len() {
+                let sk2 = (t[k] as u64).wrapping_add(c2);
+                t[k - 1] = (sk2 & 0xffff_ffff) as u32;
+                t[k] = ((t[k + 1] as u64).wrapping_add(sk2 >> 32) & 0xffff_ffff) as u32;
+                t[k + 1] = 0;
+            }
+            i = i.saturating_add(1);
+        }
+        let overflow = k < t.len() && t[k] != 0;
+        let mut res = t[..k].to_vec();
+        if overflow || cmp_limbs(res.as_slice(), self.m.as_slice()) >= 0 {
+            sub_limbs_inplace(res.as_mut_slice(), self.m.as_slice());
+        }
+        res
+    }
+
+    #[partial]
+    pub fn mont_add(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+        let k = self.k;
+        let mut out: Vec<u32> = Vec::with_capacity(k);
+        let mut carry: u64 = 0;
+        let mut i: usize = 0;
+        while i < k && i < a.len() && i < b.len() {
+            let s = (a[i] as u64).wrapping_add(b[i] as u64).wrapping_add(carry);
+            out.push((s & 0xffff_ffff) as u32);
+            carry = s >> 32;
+            i = i.saturating_add(1);
+        }
+        if carry != 0 || cmp_limbs(out.as_slice(), self.m.as_slice()) >= 0 {
+            sub_limbs_inplace(out.as_mut_slice(), self.m.as_slice());
+        }
+        out
+    }
+
+    #[partial]
+    pub fn mont_sub(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+        let k = self.k;
+        let mut out: Vec<u32> = Vec::with_capacity(k);
+        let mut borrow: u64 = 0;
+        let mut i: usize = 0;
+        while i < k && i < a.len() && i < b.len() {
+            let av = a[i] as u64;
+            let bv = (b[i] as u64).wrapping_add(borrow);
+            if av >= bv {
+                out.push(((av - bv) & 0xffff_ffff) as u32);
+                borrow = 0;
+            } else {
+                let d = (1u64 << 32).wrapping_add(av).wrapping_sub(bv);
+                out.push((d & 0xffff_ffff) as u32);
+                borrow = 1;
+            }
+            i = i.saturating_add(1);
+        }
+        if borrow != 0 {
+            let mut carry: u64 = 0;
+            let mut j: usize = 0;
+            while j < k && j < out.len() && j < self.m.len() {
+                let s = (out[j] as u64).wrapping_add(self.m[j] as u64).wrapping_add(carry);
+                out[j] = (s & 0xffff_ffff) as u32;
+                carry = s >> 32;
+                j = j.saturating_add(1);
+            }
+        }
+        out
+    }
+
+    #[partial]
+    pub fn to_mont(&self, x: &BigUint) -> Vec<u32> {
+        let m_big = BigUint { limbs: self.m.clone() };
+        let xr = x.rem_u(&m_big);
+        let xl = pad_limbs(&xr.limbs, self.k);
+        self.mont_mul(xl.as_slice(), self.r2.as_slice())
+    }
+
+    #[partial]
+    pub fn from_mont(&self, xm: &[u32]) -> BigUint {
+        let mut one_l = pad_limbs(&[], self.k);
+        if !one_l.is_empty() { one_l[0] = 1; }
+        let raw = self.mont_mul(xm, one_l.as_slice());
+        let mut out = BigUint { limbs: raw };
+        out.trim();
+        out
+    }
+
+    #[partial]
+    pub fn mont_pow_raw(&self, base_m: &[u32], exp: &BigUint) -> Vec<u32> {
+        let mut acc = self.one_mont();
+        let mut i = exp.bit_len();
+        while i > 0 {
+            i = i.saturating_sub(1);
+            acc = self.mont_mul(acc.as_slice(), acc.as_slice());
+            if exp.bit(i) != 0 {
+                acc = self.mont_mul(acc.as_slice(), base_m);
+            }
+        }
+        acc
+    }
+
+    #[partial]
+    pub fn mod_pow(&self, base: &BigUint, exp: &BigUint) -> BigUint {
+        let bm = self.to_mont(base);
+        let rm = self.mont_pow_raw(bm.as_slice(), exp);
+        self.from_mont(rm.as_slice())
+    }
+}
+
+#[partial]
+pub fn pad_limbs(src: &[u32], k: usize) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::with_capacity(k);
+    let mut i: usize = 0;
+    while i < k {
+        out.push(if i < src.len() { src[i] } else { 0u32 });
+        i = i.saturating_add(1);
+    }
+    out
+}

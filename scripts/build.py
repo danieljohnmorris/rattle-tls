@@ -26,11 +26,12 @@ ASYNC_CRATES = [
     ("rattle_async_io", "io/src/lib.rt", ["core", "os", "std", "rattle_async_core"]),
     ("rattle_async_reactor", "reactor/src/lib.rt", ["core", "os", "std", "rattle_async_core"]),
     ("rattle_async_net", "net/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_async_reactor"]),
+    ("rattle_async_dns", "dns/src/lib.rt", ["core", "os", "std", "rattle_async_reactor", "rattle_async_net"]),
     ("rattle_async_fs", "fs/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_async_sync", "rattle_async_executor", "rattle_async_reactor", "rattle_async_net"]),
     ("rattle_async", "rattle_async/src/lib.rt", [
         "core", "os", "std", "rattle_async_core", "rattle_async_sync", "rattle_async_channels",
         "rattle_async_metrics", "rattle_async_executor", "rattle_async_sim", "rattle_async_sim_net",
-        "rattle_async_io", "rattle_async_reactor", "rattle_async_net", "rattle_async_fs",
+        "rattle_async_io", "rattle_async_reactor", "rattle_async_net", "rattle_async_dns", "rattle_async_fs",
     ]),
 ]
 
@@ -38,7 +39,9 @@ TLS_CRATES = [
     ("rattle_tls_core", "core/src/lib.rt", ["core", "std"]),
     ("rattle_tls_aes", "aes/src/lib.rt", ["core", "std"]),
     ("rattle_tls_crypto", "crypto/src/lib.rt", ["core", "std"]),
-    ("rattle_tls", "tls/src/lib.rt", ["core", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_aes", "rattle_tls_crypto"]),
+    ("rattle_tls_sig", "sig/src/lib.rt", ["core", "std", "rattle_tls_crypto"]),
+    ("rattle_tls_x509", "x509/src/lib.rt", ["core", "os", "std", "rattle_tls_core", "rattle_tls_crypto", "rattle_tls_sig"]),
+    ("rattle_tls", "tls/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_aes", "rattle_tls_crypto", "rattle_tls_sig", "rattle_tls_x509"]),
 ]
 
 
@@ -76,7 +79,7 @@ def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle
             mirs.append(str(async_mir / f"{name}.mir"))
         tls_list = TLS_CRATES
     else:
-        tls_list = TLS_CRATES[:3]  # crypto + aes KATs (no async dep needed)
+        tls_list = TLS_CRATES[:5]  # core + aes + crypto + sig + x509 KATs (no async dep needed)
 
     for name, rel, deps in tls_list:
         compile_crate(rattle_bin, cwd, name, ROOT / "crates" / rel, deps, dirs, work, threads)
@@ -115,7 +118,7 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
         f"std={lib / 'std/src/lib.rt'},core,os,access,heap,global,alloc",
     ]
     crates = ([(n, ASYNC_ROOT / "crates" / r, d) for n, r, d in ASYNC_CRATES] if layers == "full" else [])
-    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:3])]
+    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:5])]
     for name, root_rt, deps in crates:
         specs.append(f"{name}={root_rt.resolve()},{','.join(deps)}")
     app_deps = ["core", "os", "std"] + [c[0] for c in crates]

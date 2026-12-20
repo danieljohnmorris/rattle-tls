@@ -3,10 +3,11 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "rattle_tls",
     deps = [
-        "@rattle//library/std",
-        "//crates/core:rattle_tls_core",
         "//crates/aes:rattle_tls_aes",
+        "//crates/core:rattle_tls_core",
         "//crates/crypto:rattle_tls_crypto",
+        "//crates/sig:rattle_tls_sig",
+        "//crates/x509:rattle_tls_x509",
+        "@rattle//library/std",
     ],
-    visibility = ["//visibility:public"],
 )

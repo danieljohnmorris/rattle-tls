@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "rattle_tls_x509",
+    deps = [
+        "//crates/core:rattle_tls_core",
+        "//crates/crypto:rattle_tls_crypto",
+        "//crates/sig:rattle_tls_sig",
+        "@rattle//library/std",
+    ],
+)

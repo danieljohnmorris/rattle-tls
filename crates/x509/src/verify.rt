@@ -1,0 +1,262 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle WebPKI X.509 certificate chain verifier, RFC 6125 wildcard hostname matcher,
+//! TLS 1.3 `CertificateVerify` dispatcher, and OS Root CA store loader (`/etc/ssl/cert.pem`, Linux).
+
+use crate::cert::{ParsedCert, PubKey, SigAlg, parse_x509_cert};
+use crate::der::decode_pem_blocks;
+use crate::laws::{
+    X509_MAX_CHAIN_DEPTH, ca_constraint_ok, chain_depth_ok, validity_window_ok, wildcard_pattern_ok,
+};
+use rattle_tls_core::{
+    SIG_ECDSA_P256_SHA256, SIG_ECDSA_P384_SHA384, SIG_ED25519, SIG_RSA_PKCS1_SHA256,
+    SIG_RSA_PKCS1_SHA384, SIG_RSA_PSS_RSAE_SHA256, SIG_RSA_PSS_RSAE_SHA384,
+};
+use rattle_tls_crypto::ed25519_verify;
+use rattle_tls_sig::{
+    ecdsa_p256_verify, ecdsa_p384_verify, rsa_pkcs1_sha256_verify, rsa_pkcs1_sha384_verify,
+    rsa_pss_sha256_verify, rsa_pss_sha384_verify,
+};
+
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum X509Error {
+    EmptyChain,
+    ChainTooLong,
+    MalformedCert,
+    HostnameMismatch,
+    ExpiredOrNotYetValid,
+    InvalidCaConstraints,
+    BadSignature,
+    UnknownIssuer,
+}
+
+#[partial]
+fn ascii_lower(b: u8) -> u8 {
+    if b >= b'A' && b <= b'Z' { b.saturating_add(32) } else { b }
+}
+
+#[partial]
+fn eq_icase(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() { return false; }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if ascii_lower(a[i]) != ascii_lower(b[i]) { return false; }
+        i = i.saturating_add(1);
+    }
+    true
+}
+
+#[partial]
+fn trim_trailing_dot(b: &[u8]) -> &[u8] {
+    if !b.is_empty() && b[b.len().saturating_sub(1)] == b'.' {
+        &b[..b.len().saturating_sub(1)]
+    } else {
+        b
+    }
+}
+
+/// RFC 6125 hostname matcher wired directly to AnTT-proved `wildcard_pattern_ok`.
+#[partial]
+pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool {
+    let h = trim_trailing_dot(hostname.as_bytes());
+    let p = trim_trailing_dot(pattern.as_bytes());
+    if h.is_empty() || p.is_empty() { return false; }
+
+    let mut star_count: u8 = 0;
+    let mut label_count: u8 = 1;
+    let mut i: usize = 0;
+    while i < p.len() {
+        if p[i] == b'*' { star_count = star_count.saturating_add(1); }
+        if p[i] == b'.' { label_count = label_count.saturating_add(1); }
+        i = i.saturating_add(1);
+    }
+    let whole_first: u8 = if p.len() >= 2 && p[0] == b'*' && p[1] == b'.' { 1 } else { 0 };
+    if wildcard_pattern_ok(star_count, whole_first, label_count) == 0 { return false; }
+
+    if star_count == 0 {
+        return eq_icase(h, p);
+    }
+    // Wildcard pattern `*.rest`: match exactly ONE non-empty leftmost label in `h`.
+    let mut dot_pos = h.len();
+    let mut k: usize = 0;
+    while k < h.len() {
+        if h[k] == b'.' { dot_pos = k; break; }
+        k = k.saturating_add(1);
+    }
+    if dot_pos == 0 || dot_pos >= h.len() { return false; }
+    eq_icase(&h[dot_pos..], &p[1..])
+}
+
+#[partial]
+pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool {
+    if !cert.san_dns.is_empty() {
+        let mut i: usize = 0;
+        while i < cert.san_dns.len() {
+            if hostname_matches_pattern(hostname, cert.san_dns[i].as_str()) { return true; }
+            i = i.saturating_add(1);
+        }
+        return false;
+    }
+    !cert.common_name.is_empty() && hostname_matches_pattern(hostname, cert.common_name.as_str())
+}
+
+/// Verify cryptographic signature on `child` produced by `issuer`'s public key.
+#[partial]
+pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool {
+    let tbs = child.tbs_der.as_slice();
+    let sig = child.signature.as_slice();
+    match (&child.sig_alg, &issuer.pubkey) {
+        (SigAlg::EcdsaSha256, PubKey::EcdsaP256(pk)) => ecdsa_p256_verify(pk.as_slice(), tbs, sig),
+        (SigAlg::EcdsaSha384, PubKey::EcdsaP384(pk)) => ecdsa_p384_verify(pk.as_slice(), tbs, sig),
+        (SigAlg::RsaPkcs1Sha256, PubKey::Rsa { n, e }) => rsa_pkcs1_sha256_verify(n.as_slice(), e.as_slice(), tbs, sig),
+        (SigAlg::RsaPkcs1Sha384, PubKey::Rsa { n, e }) => rsa_pkcs1_sha384_verify(n.as_slice(), e.as_slice(), tbs, sig),
+        (SigAlg::RsaPssSha256, PubKey::Rsa { n, e }) => rsa_pss_sha256_verify(n.as_slice(), e.as_slice(), tbs, sig),
+        (SigAlg::RsaPssSha384, PubKey::Rsa { n, e }) => rsa_pss_sha384_verify(n.as_slice(), e.as_slice(), tbs, sig),
+        (SigAlg::Ed25519, PubKey::Ed25519(pk)) => {
+            if sig.len() != 64 { return false; }
+            let mut s64 = [0u8; 64];
+            s64.copy_from_slice(sig);
+            ed25519_verify(pk, tbs, &s64)
+        }
+        _ => false,
+    }
+}
+
+/// Verify a TLS 1.3 `CertificateVerify` signature using the verified leaf certificate's public key.
+#[partial]
+pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool {
+    match (sig_scheme, &leaf.pubkey) {
+        (SIG_ECDSA_P256_SHA256, PubKey::EcdsaP256(pk)) => ecdsa_p256_verify(pk.as_slice(), msg, sig),
+        (SIG_ECDSA_P384_SHA384, PubKey::EcdsaP384(pk)) => ecdsa_p384_verify(pk.as_slice(), msg, sig),
+        (SIG_RSA_PSS_RSAE_SHA256, PubKey::Rsa { n, e }) => rsa_pss_sha256_verify(n.as_slice(), e.as_slice(), msg, sig),
+        (SIG_RSA_PSS_RSAE_SHA384, PubKey::Rsa { n, e }) => rsa_pss_sha384_verify(n.as_slice(), e.as_slice(), msg, sig),
+        (SIG_RSA_PKCS1_SHA256, PubKey::Rsa { n, e }) => rsa_pkcs1_sha256_verify(n.as_slice(), e.as_slice(), msg, sig),
+        (SIG_RSA_PKCS1_SHA384, PubKey::Rsa { n, e }) => rsa_pkcs1_sha384_verify(n.as_slice(), e.as_slice(), msg, sig),
+        (SIG_ED25519, PubKey::Ed25519(pk)) => {
+            if sig.len() != 64 { return false; }
+            let mut s64 = [0u8; 64];
+            s64.copy_from_slice(sig);
+            ed25519_verify(pk, msg, &s64)
+        }
+        _ => false,
+    }
+}
+
+/// Trusted X.509 Root CA store loaded from PEM bundles (zero C).
+#[derive(Clone, Drop)]
+pub struct RootCertStore {
+    roots: Vec<ParsedCert>,
+}
+
+impl RootCertStore {
+    pub fn new() -> RootCertStore { RootCertStore { roots: Vec::new() } }
+    pub fn len(&self) -> usize { self.roots.len() }
+    pub fn is_empty(&self) -> bool { self.roots.is_empty() }
+
+    #[partial]
+    pub fn add_der(&mut self, der: &[u8]) -> bool {
+        if let Some(c) = parse_x509_cert(der) {
+            self.roots.push(c);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[partial]
+    pub fn add_pem(&mut self, pem: &[u8]) -> usize {
+        let blocks = decode_pem_blocks(pem, "CERTIFICATE");
+        let mut added: usize = 0;
+        let mut i: usize = 0;
+        while i < blocks.len() {
+            if self.add_der(blocks[i].as_slice()) { added = added.saturating_add(1); }
+            i = i.saturating_add(1);
+        }
+        added
+    }
+
+    /// Load OS trust anchors automatically from standard macOS & Linux PEM bundle paths (zero C).
+    #[partial]
+    #[unconfined]
+    pub fn from_system_roots() -> Option<RootCertStore> {
+        let paths = [
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/etc/ssl/certs/ca-bundle.crt",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+        ];
+        let mut i: usize = 0;
+        while i < paths.len() {
+            if let Ok(bytes) = std::fs::read(paths[i]) {
+                let mut store = RootCertStore::new();
+                let n = store.add_pem(bytes.as_slice());
+                if n > 0 { return Some(store); }
+            }
+            i = i.saturating_add(1);
+        }
+        None
+    }
+
+    /// Verify a peer X.509 certificate chain (`chain_ders[0]` = leaf) against `hostname`,
+    /// `now_unix`, AnTT-proved chain/CA/validity/wildcard laws, and this `RootCertStore`.
+    #[partial]
+    pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> {
+        if chain_ders.is_empty() { return Err(X509Error::EmptyChain); }
+        if chain_depth_ok(chain_ders.len() as u32, X509_MAX_CHAIN_DEPTH) == 0 {
+            return Err(X509Error::ChainTooLong);
+        }
+        let mut chain: Vec<ParsedCert> = Vec::with_capacity(chain_ders.len());
+        let mut i: usize = 0;
+        while i < chain_ders.len() {
+            let Some(c) = parse_x509_cert(chain_ders[i].as_slice()) else {
+                return Err(X509Error::MalformedCert);
+            };
+            chain.push(c);
+            i = i.saturating_add(1);
+        }
+        if !cert_matches_hostname(&chain[0], hostname) { return Err(X509Error::HostnameMismatch); }
+        if validity_window_ok(now_unix, chain[0].not_before, chain[0].not_after) == 0 {
+            return Err(X509Error::ExpiredOrNotYetValid);
+        }
+
+        let mut idx: usize = 0;
+        while idx < chain.len() {
+            // 1. Check if a trusted root in `self.roots` directly signs `chain[idx]`.
+            let mut r: usize = 0;
+            while r < self.roots.len() {
+                if self.roots[r].subject_der == chain[idx].issuer_der {
+                    let root_valid = validity_window_ok(now_unix, self.roots[r].not_before, self.roots[r].not_after);
+                    let root_ca: u8 = if self.roots[r].is_ca { 1 } else { 0 };
+                    let (has_pl, pl) = match self.roots[r].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
+                    if root_valid == 1
+                        && ca_constraint_ok(0, root_ca, idx as u32, has_pl, pl) == 1
+                        && verify_cert_signature(&chain[idx], &self.roots[r])
+                    {
+                        return Ok(chain[0].clone());
+                    }
+                }
+                r = r.saturating_add(1);
+            }
+            // 2. Otherwise verify link `chain[idx]` -> `chain[idx + 1]`.
+            let next_idx = idx.saturating_add(1);
+            if next_idx >= chain.len() { return Err(X509Error::UnknownIssuer); }
+            if chain[next_idx].subject_der != chain[idx].issuer_der {
+                return Err(X509Error::UnknownIssuer);
+            }
+            if validity_window_ok(now_unix, chain[next_idx].not_before, chain[next_idx].not_after) == 0 {
+                return Err(X509Error::ExpiredOrNotYetValid);
+            }
+            let next_ca: u8 = if chain[next_idx].is_ca { 1 } else { 0 };
+            let (has_pl, pl) = match chain[next_idx].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
+            if ca_constraint_ok(0, next_ca, idx as u32, has_pl, pl) == 0 {
+                return Err(X509Error::InvalidCaConstraints);
+            }
+            if !verify_cert_signature(&chain[idx], &chain[next_idx]) {
+                return Err(X509Error::BadSignature);
+            }
+            idx = next_idx;
+        }
+        Err(X509Error::UnknownIssuer)
+    }
+}

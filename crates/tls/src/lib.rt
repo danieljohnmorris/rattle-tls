@@ -1,9 +1,11 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle_tls` — Pure-Rattle, zero-C, AnTT-verified async TLS 1.3 (RFC 8446) built on `rattle-async`,
-//! supporting `TLS_AES_128_GCM_SHA256` (`0x1301`), `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`),
-//! RFC 7301 ALPN (`h2` / `http/1.1`), and OS CSPRNG (`getrandom`).
+//! `rattle_tls` — Pure-Rattle, zero-C, AnTT-verified async TLS 1.3 (RFC 8446) built on `rattle-async`:
+//!   - `TLS_AES_128_GCM_SHA256` (`0x1301`) & `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`)
+//!   - Pure-Rattle WebPKI verification: ECDSA P-256/P-384, RSA-PKCS#1/RSA-PSS (2048/4096-bit), Ed25519
+//!   - AnTT-proved X.509 v3 chain & RFC 6125 wildcard hostname verification + OS Root CA store
+//!   - RFC 7301 ALPN (`h2` / `http/1.1`), RFC 8446 §7.2 `KeyUpdate`, OS CSPRNG, secret zeroization
 
 pub mod handshake;
 pub mod session;
@@ -12,8 +14,11 @@ pub mod stream;
 pub use rattle_tls_aes as aes;
 pub use rattle_tls_core as core;
 pub use rattle_tls_crypto as crypto;
+pub use rattle_tls_sig as sig;
+pub use rattle_tls_x509 as x509;
 pub use session::{
     ClientConfig, ServerConfig, TlsError, TlsRecordCipher, alpn_name, derive_handshake_entropy,
-    derive_random_32, os_random_32,
+    derive_random_32, os_random_32, unix_now_secs,
 };
 pub use stream::{TlsAcceptor, TlsConnector, TlsStream};
+pub use x509::{ParsedCert, PubKey, RootCertStore, SigAlg, X509Error};

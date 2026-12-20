@@ -1,0 +1,279 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle FIPS 186-4 ECDSA P-256 (`secp256r1`, `0x0403`) and P-384 (`secp384r1`, `0x0503`)
+//! signature verification over Jacobian projective coordinates using CIOS Montgomery arithmetic.
+
+use crate::bigint::{BigUint, MontCtx};
+use rattle_tls_crypto::{sha256, sha384};
+
+pub const P256_P: [u8; 32] = [
+    0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+];
+pub const P256_N: [u8; 32] = [
+    0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+    0xbc,0xe6,0xfa,0xad,0xa7,0x17,0x9e,0x84,0xf3,0xb9,0xca,0xc2,0xfc,0x63,0x25,0x51,
+];
+pub const P256_B: [u8; 32] = [
+    0x5a,0xc6,0x35,0xd8,0xaa,0x3a,0x93,0xe7,0xb3,0xeb,0xbd,0x55,0x76,0x98,0x86,0xbc,
+    0x65,0x1d,0x06,0xb0,0xcc,0x53,0xb0,0xf6,0x3b,0xce,0x3c,0x3e,0x27,0xd2,0x60,0x4b,
+];
+pub const P256_GX: [u8; 32] = [
+    0x6b,0x17,0xd1,0xf2,0xe1,0x2c,0x42,0x47,0xf8,0xbc,0xe6,0xe5,0x63,0xa4,0x40,0xf2,
+    0x77,0x03,0x7d,0x81,0x2d,0xeb,0x33,0xa0,0xf4,0xa1,0x39,0x45,0xd8,0x98,0xc2,0x96,
+];
+pub const P256_GY: [u8; 32] = [
+    0x4f,0xe3,0x42,0xe2,0xfe,0x1a,0x7f,0x9b,0x8e,0xe7,0xeb,0x4a,0x7c,0x0f,0x9e,0x16,
+    0x2b,0xce,0x33,0x57,0x6b,0x31,0x5e,0xce,0xcb,0xb6,0x40,0x68,0x37,0xbf,0x51,0xf5,
+];
+
+pub const P384_P: [u8; 48] = [
+    0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+    0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xfe,
+    0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,
+];
+pub const P384_N: [u8; 48] = [
+    0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+    0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xc7,0x63,0x4d,0x81,0xf4,0x37,0x2d,0xdf,
+    0x58,0x1a,0x0d,0xb2,0x48,0xb0,0xa7,0x7a,0xec,0xec,0x19,0x6a,0xcc,0xc5,0x29,0x73,
+];
+pub const P384_B: [u8; 48] = [
+    0xb3,0x31,0x2f,0xa7,0xe2,0x3e,0xe7,0xe4,0x98,0x8e,0x05,0x6b,0xe3,0xf8,0x2d,0x19,
+    0x18,0x1d,0x9c,0x6e,0xfe,0x81,0x41,0x12,0x03,0x14,0x08,0x8f,0x50,0x13,0x87,0x5a,
+    0xc6,0x56,0x39,0x8d,0x8a,0x2e,0xd1,0x9d,0x2a,0x85,0xc8,0xed,0xd3,0xec,0x2a,0xef,
+];
+pub const P384_GX: [u8; 48] = [
+    0xaa,0x87,0xca,0x22,0xbe,0x8b,0x05,0x37,0x8e,0xb1,0xc7,0x1e,0xf3,0x20,0xad,0x74,
+    0x6e,0x1d,0x3b,0x62,0x8b,0xa7,0x9b,0x98,0x59,0xf7,0x41,0xe0,0x82,0x54,0x2a,0x38,
+    0x55,0x02,0xf2,0x5d,0xbf,0x55,0x29,0x6c,0x3a,0x54,0x5e,0x38,0x72,0x76,0x0a,0xb7,
+];
+pub const P384_GY: [u8; 48] = [
+    0x36,0x17,0xde,0x4a,0x96,0x26,0x2c,0x6f,0x5d,0x9e,0x98,0xbf,0x92,0x92,0xdc,0x29,
+    0xf8,0xf4,0x1d,0xbd,0x28,0x9a,0x14,0x7c,0xe9,0xda,0x31,0x13,0xb5,0xf0,0xb8,0xc0,
+    0x0a,0x60,0xb1,0xce,0x1d,0x7e,0x81,0x9d,0x7a,0x43,0x1d,0x7c,0x90,0xea,0x0e,0x5f,
+];
+
+#[derive(Clone, Drop)]
+struct JacPoint {
+    x: Vec<u32>,
+    y: Vec<u32>,
+    z: Vec<u32>,
+    inf: bool,
+}
+
+impl JacPoint {
+    fn infinity(mc: &MontCtx) -> JacPoint {
+        JacPoint { x: mc.zero_mont(), y: mc.one_mont(), z: mc.zero_mont(), inf: true }
+    }
+    fn affine(mc: &MontCtx, x: Vec<u32>, y: Vec<u32>) -> JacPoint {
+        JacPoint { x, y, z: mc.one_mont(), inf: false }
+    }
+}
+
+/// Jacobian point doubling for Weierstrass curve `y^2 = x^3 - 3x + b` (a = -3).
+#[partial]
+fn jac_double(mc: &MontCtx, p: &JacPoint) -> JacPoint {
+    if p.inf || mc.is_zero_mont(p.y.as_slice()) { return JacPoint::infinity(mc); }
+    let z2 = mc.mont_mul(p.z.as_slice(), p.z.as_slice());
+    let xm = mc.mont_sub(p.x.as_slice(), z2.as_slice());
+    let xp = mc.mont_add(p.x.as_slice(), z2.as_slice());
+    let delta = mc.mont_mul(xm.as_slice(), xp.as_slice());
+    let d2 = mc.mont_add(delta.as_slice(), delta.as_slice());
+    let m = mc.mont_add(d2.as_slice(), delta.as_slice()); // 3 * (X^2 - Z^4)
+
+    let y2 = mc.mont_mul(p.y.as_slice(), p.y.as_slice());
+    let xy2 = mc.mont_mul(p.x.as_slice(), y2.as_slice());
+    let s2 = mc.mont_add(xy2.as_slice(), xy2.as_slice());
+    let s = mc.mont_add(s2.as_slice(), s2.as_slice()); // 4 * X * Y^2
+
+    let m2 = mc.mont_mul(m.as_slice(), m.as_slice());
+    let two_s = mc.mont_add(s.as_slice(), s.as_slice());
+    let x3 = mc.mont_sub(m2.as_slice(), two_s.as_slice());
+
+    let y4 = mc.mont_mul(y2.as_slice(), y2.as_slice());
+    let y4_2 = mc.mont_add(y4.as_slice(), y4.as_slice());
+    let y4_4 = mc.mont_add(y4_2.as_slice(), y4_2.as_slice());
+    let y4_8 = mc.mont_add(y4_4.as_slice(), y4_4.as_slice());
+    let smx3 = mc.mont_sub(s.as_slice(), x3.as_slice());
+    let y3 = mc.mont_sub(mc.mont_mul(m.as_slice(), smx3.as_slice()).as_slice(), y4_8.as_slice());
+
+    let yz = mc.mont_mul(p.y.as_slice(), p.z.as_slice());
+    let z3 = mc.mont_add(yz.as_slice(), yz.as_slice());
+    JacPoint { x: x3, y: y3, z: z3, inf: false }
+}
+
+/// Complete Jacobian point addition (`P + Q`).
+#[partial]
+fn jac_add(mc: &MontCtx, p: &JacPoint, q: &JacPoint) -> JacPoint {
+    if p.inf { return q.clone(); }
+    if q.inf { return p.clone(); }
+    let z1z1 = mc.mont_mul(p.z.as_slice(), p.z.as_slice());
+    let z2z2 = mc.mont_mul(q.z.as_slice(), q.z.as_slice());
+    let u1 = mc.mont_mul(p.x.as_slice(), z2z2.as_slice());
+    let u2 = mc.mont_mul(q.x.as_slice(), z1z1.as_slice());
+    let s1 = mc.mont_mul(p.y.as_slice(), mc.mont_mul(q.z.as_slice(), z2z2.as_slice()).as_slice());
+    let s2 = mc.mont_mul(q.y.as_slice(), mc.mont_mul(p.z.as_slice(), z1z1.as_slice()).as_slice());
+    let h = mc.mont_sub(u2.as_slice(), u1.as_slice());
+    let r = mc.mont_sub(s2.as_slice(), s1.as_slice());
+    if mc.is_zero_mont(h.as_slice()) {
+        if mc.is_zero_mont(r.as_slice()) { return jac_double(mc, p); }
+        return JacPoint::infinity(mc);
+    }
+    let h2 = mc.mont_mul(h.as_slice(), h.as_slice());
+    let h3 = mc.mont_mul(h.as_slice(), h2.as_slice());
+    let v = mc.mont_mul(u1.as_slice(), h2.as_slice());
+    let r2 = mc.mont_mul(r.as_slice(), r.as_slice());
+    let two_v = mc.mont_add(v.as_slice(), v.as_slice());
+    let x3 = mc.mont_sub(mc.mont_sub(r2.as_slice(), h3.as_slice()).as_slice(), two_v.as_slice());
+    let vmx3 = mc.mont_sub(v.as_slice(), x3.as_slice());
+    let y3 = mc.mont_sub(
+        mc.mont_mul(r.as_slice(), vmx3.as_slice()).as_slice(),
+        mc.mont_mul(s1.as_slice(), h3.as_slice()).as_slice(),
+    );
+    let z3 = mc.mont_mul(mc.mont_mul(p.z.as_slice(), q.z.as_slice()).as_slice(), h.as_slice());
+    JacPoint { x: x3, y: y3, z: z3, inf: false }
+}
+
+/// Shamir's simultaneous multi-scalar multiplication `u1 * G + u2 * Q`.
+#[partial]
+fn shamir_mul(mc: &MontCtx, g: &JacPoint, u1: &BigUint, q: &JacPoint, u2: &BigUint) -> JacPoint {
+    let gq = jac_add(mc, g, q);
+    let b1 = u1.bit_len();
+    let b2 = u2.bit_len();
+    let mut i = if b1 > b2 { b1 } else { b2 };
+    let mut acc = JacPoint::infinity(mc);
+    while i > 0 {
+        i = i.saturating_sub(1);
+        acc = jac_double(mc, &acc);
+        let k1 = u1.bit(i);
+        let k2 = u2.bit(i);
+        if k1 == 1 && k2 == 1 { acc = jac_add(mc, &acc, &gq); }
+        else if k1 == 1 { acc = jac_add(mc, &acc, g); }
+        else if k2 == 1 { acc = jac_add(mc, &acc, q); }
+    }
+    acc
+}
+
+/// Parse DER-encoded ECDSA signature `SEQUENCE { INTEGER r, INTEGER s }`.
+#[partial]
+pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> {
+    if der.len() < 8 || der[0] != 0x30 { return None; }
+    let (seq_len, mut off) = if (der[1] & 0x80) == 0 {
+        (der[1] as usize, 2usize)
+    } else if der[1] == 0x81 && der.len() >= 3 {
+        (der[2] as usize, 3usize)
+    } else {
+        return None;
+    };
+    let end = off.checked_add(seq_len)?;
+    if end != der.len() { return None; }
+
+    // INTEGER r
+    if off.saturating_add(2) > end || der[off] != 0x02 { return None; }
+    let rlen = der[off.saturating_add(1)] as usize;
+    off = off.saturating_add(2);
+    let rend = off.checked_add(rlen)?;
+    if rlen == 0 || rend > end || (der[off] & 0x80) != 0 { return None; }
+    let r = BigUint::from_be_bytes(&der[off..rend]);
+    off = rend;
+
+    // INTEGER s
+    if off.saturating_add(2) > end || der[off] != 0x02 { return None; }
+    let slen = der[off.saturating_add(1)] as usize;
+    off = off.saturating_add(2);
+    let send = off.checked_add(slen)?;
+    if slen == 0 || send != end || (der[off] & 0x80) != 0 { return None; }
+    let s = BigUint::from_be_bytes(&der[off..send]);
+    Some((r, s))
+}
+
+#[partial]
+fn ecdsa_verify_curve(
+    p_bytes: &[u8],
+    n_bytes: &[u8],
+    b_bytes: &[u8],
+    gx_bytes: &[u8],
+    gy_bytes: &[u8],
+    pubkey: &[u8],
+    hash: &[u8],
+    der_sig: &[u8],
+) -> bool {
+    let clen = p_bytes.len();
+    if pubkey.len() != clen.saturating_mul(2).saturating_add(1) || pubkey[0] != 0x04 { return false; }
+    let Some((r, s)) = decode_der_ecdsa_sig(der_sig) else { return false; };
+    let p_big = BigUint::from_be_bytes(p_bytes);
+    let n_big = BigUint::from_be_bytes(n_bytes);
+    if r.is_zero() || s.is_zero() || r.cmp_u(&n_big) >= 0 || s.cmp_u(&n_big) >= 0 { return false; }
+
+    let qx_big = BigUint::from_be_bytes(&pubkey[1..clen.saturating_add(1)]);
+    let qy_big = BigUint::from_be_bytes(&pubkey[clen.saturating_add(1)..]);
+    if qx_big.cmp_u(&p_big) >= 0 || qy_big.cmp_u(&p_big) >= 0 { return false; }
+
+    let Some(pmc) = MontCtx::new(&p_big) else { return false; };
+    let Some(nmc) = MontCtx::new(&n_big) else { return false; };
+
+    // Verify Q lies on curve: y^2 == x^3 - 3x + b (mod p)
+    let qxm = pmc.to_mont(&qx_big);
+    let qym = pmc.to_mont(&qy_big);
+    let bm = pmc.to_mont(&BigUint::from_be_bytes(b_bytes));
+    let lhs = pmc.mont_mul(qym.as_slice(), qym.as_slice());
+    let x2 = pmc.mont_mul(qxm.as_slice(), qxm.as_slice());
+    let x3 = pmc.mont_mul(x2.as_slice(), qxm.as_slice());
+    let three_x = pmc.mont_add(pmc.mont_add(qxm.as_slice(), qxm.as_slice()).as_slice(), qxm.as_slice());
+    let rhs = pmc.mont_add(pmc.mont_sub(x3.as_slice(), three_x.as_slice()).as_slice(), bm.as_slice());
+    if lhs != rhs { return false; }
+
+    let two = BigUint { limbs: vec![2u32] };
+    let n_minus_2 = n_big.sub_u(&two);
+    let p_minus_2 = p_big.sub_u(&two);
+
+    let sm = nmc.to_mont(&s);
+    let wm = nmc.mont_pow_raw(sm.as_slice(), &n_minus_2);
+    let z_big = BigUint::from_be_bytes(hash);
+    let zm = nmc.to_mont(&z_big);
+    let rm = nmc.to_mont(&r);
+    let u1 = nmc.from_mont(nmc.mont_mul(zm.as_slice(), wm.as_slice()).as_slice());
+    let u2 = nmc.from_mont(nmc.mont_mul(rm.as_slice(), wm.as_slice()).as_slice());
+
+    let g_pt = JacPoint::affine(
+        &pmc,
+        pmc.to_mont(&BigUint::from_be_bytes(gx_bytes)),
+        pmc.to_mont(&BigUint::from_be_bytes(gy_bytes)),
+    );
+    let q_pt = JacPoint::affine(&pmc, qxm, qym);
+    let res = shamir_mul(&pmc, &g_pt, &u1, &q_pt, &u2);
+    if res.inf || pmc.is_zero_mont(res.z.as_slice()) { return false; }
+
+    let z2 = pmc.mont_mul(res.z.as_slice(), res.z.as_slice());
+    let z2_inv = pmc.mont_pow_raw(z2.as_slice(), &p_minus_2);
+    let x_aff = pmc.from_mont(pmc.mont_mul(res.x.as_slice(), z2_inv.as_slice()).as_slice());
+    let v = x_aff.rem_u(&n_big);
+    v.cmp_u(&r) == 0
+}
+
+/// Verify an ECDSA P-256 signature over a precomputed 32-byte SHA-256 digest.
+#[partial]
+pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool {
+    ecdsa_verify_curve(&P256_P, &P256_N, &P256_B, &P256_GX, &P256_GY, pubkey, hash, der_sig)
+}
+
+/// Verify an ECDSA P-256 (`ecdsa_secp256r1_sha256`, `0x0403`) DER signature over `msg`.
+#[partial]
+pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
+    let h = sha256(msg);
+    ecdsa_p256_verify_hash(pubkey, &h, der_sig)
+}
+
+/// Verify an ECDSA P-384 signature over a precomputed 48-byte SHA-384 digest.
+#[partial]
+pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool {
+    ecdsa_verify_curve(&P384_P, &P384_N, &P384_B, &P384_GX, &P384_GY, pubkey, hash, der_sig)
+}
+
+/// Verify an ECDSA P-384 (`ecdsa_secp384r1_sha384`, `0x0503`) DER signature over `msg`.
+#[partial]
+pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
+    let h = sha384(msg);
+    ecdsa_p384_verify_hash(pubkey, &h, der_sig)
+}

@@ -1,6 +1,6 @@
 [seed]
 name = "rattle_tls_aes"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2026"
 kind = "lib"
 description = "Pure-Rattle, zero-C FIPS 197 AES-128 and NIST SP 800-38D AES-128-GCM AEAD (TLS_AES_128_GCM_SHA256 = 0x1301)."

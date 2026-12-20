@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! TLS 1.3 record cipher (dual `0x1301` AES-128-GCM + `0x1303` ChaCha20-Poly1305 wired to
-//! AnTT-proved `next_record_seq` & `validate_record_lengths`), OS CSPRNG, and client/server configs.
+//! AnTT-proved `next_record_seq`, `validate_record_lengths`, and `key_update_step`),
+//! secret zeroization on `Drop`, OS CSPRNG, wall-clock time, and client/server configs.
 
 use rattle_tls_aes::{aes128_gcm_open, aes128_gcm_seal};
 use rattle_tls_core::{
@@ -14,6 +15,11 @@ use rattle_tls_core::{
 use rattle_tls_crypto::{
     TrafficKeys, build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal,
     derive_traffic_keys, derive_traffic_keys_16, make_record_nonce, sha256,
+    tls13_update_traffic_secret,
+};
+use rattle_tls_x509::{
+    RootCertStore, TLS_MAX_KEY_EPOCH, X509Error, decode_pem_blocks, key_update_step,
+    parse_pkcs8_ed25519_key,
 };
 
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
@@ -21,27 +27,55 @@ pub enum TlsError {
     Io,
     Eof,
     Wire(WireError),
+    X509(X509Error),
+    NoSystemRoots,
     BadRecordMac,
     HandshakeFailed,
     UnexpectedMessage,
     CertificateVerifyFailed,
     AlertReceived(u8),
     SequenceOverflow,
+    KeyUpdateOverflow,
     Closed,
 }
 
-/// Per-direction TLS 1.3 AEAD record cipher enforcing AnTT-proved monotonic 64-bit sequence numbers
-/// across both `TLS_AES_128_GCM_SHA256` (`0x1301`) and `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`).
-#[derive(Clone, Copy, Drop)]
+/// Per-direction TLS 1.3 AEAD record cipher enforcing AnTT-proved monotonic 64-bit sequence numbers,
+/// RFC 8446 §7.2 `KeyUpdate` epochs, and explicit secret zeroization on `Drop`.
+#[derive(Clone)]
 pub struct TlsRecordCipher {
     pub keys: TrafficKeys,
+    pub traffic_secret: [u8; 32],
     pub cipher: u16,
     pub seq: u64,
+    pub key_epoch: u32,
+}
+
+impl Drop for TlsRecordCipher {
+    #[partial]
+    fn drop(&mut self) {
+        let mut i: usize = 0;
+        while i < 32 {
+            self.keys.key[i] = 0;
+            self.traffic_secret[i] = 0;
+            i = i.saturating_add(1);
+        }
+        let mut j: usize = 0;
+        while j < 12 {
+            self.keys.iv[j] = 0;
+            j = j.saturating_add(1);
+        }
+    }
 }
 
 impl TlsRecordCipher {
     pub fn new(keys: TrafficKeys) -> TlsRecordCipher {
-        TlsRecordCipher { keys, cipher: CIPHER_CHACHA20_POLY1305_SHA256, seq: 0 }
+        TlsRecordCipher {
+            keys,
+            traffic_secret: [0u8; 32],
+            cipher: CIPHER_CHACHA20_POLY1305_SHA256,
+            seq: 0,
+            key_epoch: 0,
+        }
     }
 
     #[partial]
@@ -51,7 +85,25 @@ impl TlsRecordCipher {
         } else {
             derive_traffic_keys(traffic_secret)
         };
-        TlsRecordCipher { keys, cipher, seq: 0 }
+        TlsRecordCipher { keys, traffic_secret: *traffic_secret, cipher, seq: 0, key_epoch: 0 }
+    }
+
+    /// Perform RFC 8446 §7.2 traffic key update guarded by AnTT-proved `key_update_step`.
+    #[partial]
+    pub fn key_update(&mut self) -> Result<(), TlsError> {
+        if self.key_epoch > TLS_MAX_KEY_EPOCH { return Err(TlsError::KeyUpdateOverflow); }
+        let st = key_update_step(self.key_epoch, TLS_MAX_KEY_EPOCH);
+        if st.ok == 0 { return Err(TlsError::KeyUpdateOverflow); }
+        let next_secret = tls13_update_traffic_secret(&self.traffic_secret);
+        self.keys = if self.cipher == CIPHER_AES_128_GCM_SHA256 {
+            derive_traffic_keys_16(&next_secret)
+        } else {
+            derive_traffic_keys(&next_secret)
+        };
+        self.traffic_secret = next_secret;
+        self.key_epoch = st.next_epoch;
+        self.seq = st.next_seq;
+        Ok(())
     }
 
     #[partial]
@@ -101,11 +153,22 @@ impl TlsRecordCipher {
 }
 
 /// Obtain 32 cryptographically secure random bytes from the OS kernel (`getrandom` / `getentropy`).
-#[partial] #[unconfined]
+#[partial]
+#[unconfined]
 pub fn os_random_32() -> Option<[u8; 32]> {
     let mut buf = [0u8; 32];
     let rc = std::os::linux::getrandom(&mut buf, 0);
     if rc == 32 { Some(buf) } else { None }
+}
+
+/// Current wall-clock Unix timestamp in seconds (`CLOCK_REALTIME = 0`).
+#[partial]
+#[unconfined]
+pub fn unix_now_secs() -> u64 {
+    let mut ts = [0u8; 16];
+    if std::os::linux::clock_gettime(0, &mut ts) < 0 { return 0; }
+    let sec = i64::from_le_bytes([ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7]]);
+    if sec < 0 { 0 } else { sec as u64 }
 }
 
 /// Deterministic SHA-256 DRBG block (allows reproducible `SimCluster` handshakes).
@@ -155,6 +218,8 @@ pub struct ClientConfig {
     pub alpn_mask: u8,
     pub offer_aes128: bool,
     pub offer_chacha: bool,
+    pub root_store: Option<RootCertStore>,
+    pub now_unix_override: Option<u64>,
 }
 
 impl ClientConfig {
@@ -162,17 +227,46 @@ impl ClientConfig {
         ClientConfig {
             server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed,
             os_entropy: None, alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
+            root_store: None, now_unix_override: None,
         }
     }
 
-    #[partial] #[unconfined]
+    #[partial]
+    #[unconfined]
     pub fn with_os_random(server_name: &str) -> ClientConfig {
         ClientConfig {
             server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed: 0,
             os_entropy: os_random_32(), alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
+            root_store: None, now_unix_override: None,
         }
     }
 
+    /// Production WebPKI client configuration: OS CSPRNG + OS Root CA store (`/etc/ssl/cert.pem` / Linux)
+    /// + full AnTT-proved X.509 chain, validity window, and RFC 6125 SAN hostname verification!
+    #[partial]
+    #[unconfined]
+    pub fn with_system_roots(server_name: &str) -> Result<ClientConfig, TlsError> {
+        let Some(store) = RootCertStore::from_system_roots() else {
+            return Err(TlsError::NoSystemRoots);
+        };
+        Ok(ClientConfig {
+            server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed: 0,
+            os_entropy: os_random_32(), alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
+            root_store: Some(store), now_unix_override: None,
+        })
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn with_root_store(server_name: &str, store: RootCertStore) -> ClientConfig {
+        ClientConfig {
+            server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed: 0,
+            os_entropy: os_random_32(), alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
+            root_store: Some(store), now_unix_override: None,
+        }
+    }
+
+    pub fn with_now_unix(mut self, now_unix: u64) -> ClientConfig { self.now_unix_override = Some(now_unix); self }
     pub fn with_alpn_mask(mut self, mask: u8) -> ClientConfig { self.alpn_mask = mask & 3; self }
     pub fn with_alpn_h2(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
     pub fn with_alpn_h2_only(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2; self }
@@ -185,6 +279,7 @@ impl ClientConfig {
 pub struct ServerConfig {
     pub ed25519_seed: [u8; 32],
     pub cert_der: Vec<u8>,
+    pub cert_chain_der: Vec<Vec<u8>>,
     pub entropy_seed: u64,
     pub os_entropy: Option<[u8; 32]>,
     pub alpn_mask: u8,
@@ -196,18 +291,40 @@ impl ServerConfig {
     pub fn self_signed(ed25519_seed: [u8; 32], cn: &str, entropy_seed: u64) -> ServerConfig {
         let cert_der = build_self_signed_ed25519_cert(&ed25519_seed, cn);
         ServerConfig {
-            ed25519_seed, cert_der, entropy_seed, os_entropy: None,
+            ed25519_seed, cert_der, cert_chain_der: Vec::new(), entropy_seed, os_entropy: None,
             alpn_mask: ALPN_MASK_NONE, prefer_aes128: true,
         }
     }
 
-    #[partial] #[unconfined]
+    #[partial]
+    #[unconfined]
     pub fn self_signed_os_random(ed25519_seed: [u8; 32], cn: &str) -> ServerConfig {
         let cert_der = build_self_signed_ed25519_cert(&ed25519_seed, cn);
         ServerConfig {
-            ed25519_seed, cert_der, entropy_seed: 0, os_entropy: os_random_32(),
+            ed25519_seed, cert_der, cert_chain_der: Vec::new(), entropy_seed: 0, os_entropy: os_random_32(),
             alpn_mask: ALPN_MASK_NONE, prefer_aes128: true,
         }
+    }
+
+    /// Load a PEM certificate chain (`-----BEGIN CERTIFICATE-----`) and PKCS#8 Ed25519 private key.
+    #[partial]
+    #[unconfined]
+    pub fn from_pem_ed25519(cert_pem: &[u8], key_pem: &[u8]) -> Option<ServerConfig> {
+        let certs = decode_pem_blocks(cert_pem, "CERTIFICATE");
+        if certs.is_empty() { return None; }
+        let keys = decode_pem_blocks(key_pem, "PRIVATE KEY");
+        if keys.is_empty() { return None; }
+        let seed = parse_pkcs8_ed25519_key(keys[0].as_slice())?;
+        let leaf = certs[0].clone();
+        Some(ServerConfig {
+            ed25519_seed: seed,
+            cert_der: leaf,
+            cert_chain_der: certs,
+            entropy_seed: 0,
+            os_entropy: os_random_32(),
+            alpn_mask: ALPN_MASK_NONE,
+            prefer_aes128: true,
+        })
     }
 
     pub fn with_alpn_mask(mut self, mask: u8) -> ServerConfig { self.alpn_mask = mask & 3; self }

@@ -1,0 +1,133 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Zero-`unsafe` strict ASN.1 DER TLV parser and PEM Base64 block decoder.
+
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct DerTlv {
+    pub tag: u8,
+    pub start: usize,
+    pub val_start: usize,
+    pub val_end: usize,
+    pub next: usize,
+}
+
+/// Parse one strict definite-length ASN.1 DER TLV starting at `off`.
+#[partial]
+pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> {
+    if off.saturating_add(2) > data.len() { return None; }
+    let tag = data[off];
+    let b1 = data[off.saturating_add(1)];
+    let (len, val_start) = if (b1 & 0x80) == 0 {
+        (b1 as usize, off.saturating_add(2))
+    } else {
+        let nbytes = (b1 & 0x7f) as usize;
+        if nbytes == 0 || nbytes > 4 { return None; } // reject indefinite & oversized
+        let hdr_end = off.checked_add(2)?.checked_add(nbytes)?;
+        if hdr_end > data.len() { return None; }
+        let mut v: usize = 0;
+        let mut i: usize = 0;
+        while i < nbytes {
+            let idx = off.saturating_add(2).saturating_add(i);
+            if idx < data.len() { v = (v << 8) | (data[idx] as usize); }
+            i = i.saturating_add(1);
+        }
+        (v, hdr_end)
+    };
+    let val_end = val_start.checked_add(len)?;
+    if val_end > data.len() { return None; }
+    Some(DerTlv { tag, start: off, val_start, val_end, next: val_end })
+}
+
+/// Decode a single Base64 ASCII character -> 6-bit value (`0..=63`), or `255` if invalid.
+fn b64_val(c: u8) -> u8 {
+    if c >= b'A' && c <= b'Z' { c - b'A' }
+    else if c >= b'a' && c <= b'z' { (c - b'a').saturating_add(26) }
+    else if c >= b'0' && c <= b'9' { (c - b'0').saturating_add(52) }
+    else if c == b'+' { 62 }
+    else if c == b'/' { 63 }
+    else { 255 }
+}
+
+/// Decode standard RFC 4648 Base64 ignoring ASCII whitespace (`\r`, `\n`, `' '`, `\t`).
+#[partial]
+pub fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::with_capacity((input.len() / 4).saturating_mul(3));
+    let mut quad = [0u8; 4];
+    let mut qlen: usize = 0;
+    let mut pad: usize = 0;
+    let mut i: usize = 0;
+    while i < input.len() {
+        let c = input[i];
+        i = i.saturating_add(1);
+        if c == b'\r' || c == b'\n' || c == b' ' || c == b'\t' { continue; }
+        if c == b'=' {
+            if qlen < 4 { quad[qlen] = 0; qlen = qlen.saturating_add(1); }
+            pad = pad.saturating_add(1);
+        } else {
+            if pad > 0 { return None; }
+            let v = b64_val(c);
+            if v == 255 { return None; }
+            if qlen < 4 { quad[qlen] = v; qlen = qlen.saturating_add(1); }
+        }
+        if qlen == 4 {
+            let n = ((quad[0] as u32) << 18)
+                | ((quad[1] as u32) << 12)
+                | ((quad[2] as u32) << 6)
+                | (quad[3] as u32);
+            out.push(((n >> 16) & 0xff) as u8);
+            if pad < 2 { out.push(((n >> 8) & 0xff) as u8); }
+            if pad < 1 { out.push((n & 0xff) as u8); }
+            qlen = 0;
+            pad = 0;
+        }
+    }
+    if qlen != 0 { return None; }
+    Some(out)
+}
+
+#[partial]
+fn find_bytes(haystack: &[u8], start: usize, needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() { return None; }
+    let limit = haystack.len().saturating_sub(needle.len());
+    let mut i = start;
+    while i <= limit {
+        let mut ok = true;
+        let mut j: usize = 0;
+        while j < needle.len() && i.saturating_add(j) < haystack.len() {
+            if haystack[i.saturating_add(j)] != needle[j] { ok = false; break; }
+            j = j.saturating_add(1);
+        }
+        if ok { return Some(i); }
+        i = i.saturating_add(1);
+    }
+    None
+}
+
+/// Extract and Base64-decode all PEM blocks with matching header label (e.g. `"CERTIFICATE"`).
+#[partial]
+pub fn decode_pem_blocks(pem: &[u8], label: &str) -> Vec<Vec<u8>> {
+    let mut begin: Vec<u8> = Vec::with_capacity(label.len().saturating_add(18));
+    begin.extend_from_slice(b"-----BEGIN ");
+    begin.extend_from_slice(label.as_bytes());
+    begin.extend_from_slice(b"-----");
+    let mut end_m: Vec<u8> = Vec::with_capacity(label.len().saturating_add(16));
+    end_m.extend_from_slice(b"-----END ");
+    end_m.extend_from_slice(label.as_bytes());
+    end_m.extend_from_slice(b"-----");
+
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut pos: usize = 0;
+    while pos < pem.len() {
+        let Some(bpos) = find_bytes(pem, pos, begin.as_slice()) else { break; };
+        let body_start = bpos.saturating_add(begin.len());
+        let Some(epos) = find_bytes(pem, body_start, end_m.as_slice()) else { break; };
+        if body_start <= epos && epos <= pem.len() {
+            if let Some(der) = base64_decode(&pem[body_start..epos]) {
+                out.push(der);
+            }
+        }
+        pos = epos.saturating_add(end_m.len());
+    }
+    out
+}

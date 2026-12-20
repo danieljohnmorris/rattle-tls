@@ -8,9 +8,10 @@ use core::task::{Context, Poll};
 use rattle_async_core::traits::{AsyncRead, AsyncWrite};
 use rattle_tls_core::{
     ALERT_BAD_RECORD_MAC, ALERT_CLOSE_NOTIFY, ALERT_FATAL, ALERT_WARNING, CT_ALERT,
-    CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, MAX_RECORD_CIPHERTEXT,
-    MAX_RECORD_PLAINTEXT, ROLE_CLIENT, ROLE_SERVER, can_exchange_app_data, encode_alert,
-    on_fatal_alert,
+    CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, HS_KEY_UPDATE,
+    HS_NEW_SESSION_TICKET, MAX_RECORD_CIPHERTEXT, MAX_RECORD_PLAINTEXT, ROLE_CLIENT, ROLE_SERVER,
+    can_exchange_app_data, decode_key_update, encode_alert, encode_key_update, on_fatal_alert,
+    peek_handshake,
 };
 use std::io;
 use std::pin::Pin;
@@ -31,6 +32,7 @@ pub struct TlsStream<S> {
     wr_cipher: TlsRecordCipher,
     plain_buf: Vec<u8>,
     plain_pos: usize,
+    post_hs_buf: Vec<u8>,
     raw_in: Vec<u8>,
     raw_out: Vec<u8>,
     raw_out_pos: usize,
@@ -115,7 +117,35 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                         }
                         Err(e) => return self.fail_with(e, None),
                     };
-                    if inner_ct == CT_HANDSHAKE { continue; }
+                    if inner_ct == CT_HANDSHAKE {
+                        self.post_hs_buf.extend_from_slice(plain.as_slice());
+                        while let Ok(Some((ht, tot))) = peek_handshake(self.post_hs_buf.as_slice()) {
+                            if tot < 4 || tot > self.post_hs_buf.len() { break; }
+                            let msg = self.post_hs_buf[..tot].to_vec();
+                            self.post_hs_buf = self.post_hs_buf[tot..].to_vec();
+                            if ht == HS_NEW_SESSION_TICKET {
+                                continue;
+                            } else if ht == HS_KEY_UPDATE {
+                                let req = match decode_key_update(&msg[4..]) {
+                                    Ok(v) => v,
+                                    Err(e) => return self.fail_with(TlsError::Wire(e), Some(ALERT_BAD_RECORD_MAC)),
+                                };
+                                if let Err(e) = self.rd_cipher.key_update() {
+                                    return self.fail_with(e, None);
+                                }
+                                if req == 1 {
+                                    let ku = encode_key_update(0);
+                                    if let Ok(rec) = self.wr_cipher.encrypt_record(CT_HANDSHAKE, ku.as_slice()) {
+                                        self.raw_out.extend_from_slice(rec.as_slice());
+                                    }
+                                    if let Err(e) = self.wr_cipher.key_update() {
+                                        return self.fail_with(e, None);
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if inner_ct == CT_ALERT {
                         if plain.len() >= 2 && plain[1] == ALERT_CLOSE_NOTIFY {
                             self.eof = true;
@@ -234,6 +264,7 @@ impl TlsConnector {
     pub fn new(config: ClientConfig) -> TlsConnector { TlsConnector { config } }
 
     #[partial]
+    #[unconfined]
     pub async fn connect<S: AsyncRead + AsyncWrite + Drop>(&self, stream: S) -> Result<TlsStream<S>, TlsError> {
         let mut pinned = Box::pin(stream);
         let out = run_client_handshake(pinned.as_mut(), &self.config).await?;
@@ -241,8 +272,8 @@ impl TlsConnector {
             inner: pinned, role: ROLE_CLIENT, fsm_state: out.fsm,
             negotiated_cipher: out.cipher, negotiated_alpn: out.alpn,
             rd_cipher: out.app_rd, wr_cipher: out.app_wr,
-            plain_buf: Vec::new(), plain_pos: 0, raw_in: Vec::new(), raw_out: Vec::new(),
-            raw_out_pos: 0, eof: false, last_error: None,
+            plain_buf: Vec::new(), plain_pos: 0, post_hs_buf: Vec::new(), raw_in: Vec::new(),
+            raw_out: Vec::new(), raw_out_pos: 0, eof: false, last_error: None,
         })
     }
 }
@@ -262,8 +293,8 @@ impl TlsAcceptor {
             inner: pinned, role: ROLE_SERVER, fsm_state: out.fsm,
             negotiated_cipher: out.cipher, negotiated_alpn: out.alpn,
             rd_cipher: out.app_rd, wr_cipher: out.app_wr,
-            plain_buf: Vec::new(), plain_pos: 0, raw_in: Vec::new(), raw_out: Vec::new(),
-            raw_out_pos: 0, eof: false, last_error: None,
+            plain_buf: Vec::new(), plain_pos: 0, post_hs_buf: Vec::new(), raw_in: Vec::new(),
+            raw_out: Vec::new(), raw_out_pos: 0, eof: false, last_error: None,
         })
     }
 }

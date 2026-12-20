@@ -1,0 +1,21 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_tls_sig` — Pure-Rattle, zero-C, zero-`unsafe` WebPKI asymmetric signature verification:
+//!   - FIPS 186-4 ECDSA P-256 (`secp256r1`, `0x0403`) & P-384 (`secp384r1`, `0x0503`)
+//!   - RFC 8017 RSA-PKCS#1 v1.5 (SHA-256/SHA-384) & RSA-PSS (SHA-256/SHA-384, 2048/4096-bit)
+//!   - Backed by word-level CIOS Montgomery modular arithmetic
+
+pub mod bigint;
+pub mod ecdsa;
+pub mod rsa;
+
+pub use bigint::{BigUint, MontCtx};
+pub use ecdsa::{
+    decode_der_ecdsa_sig, ecdsa_p256_verify, ecdsa_p256_verify_hash, ecdsa_p384_verify,
+    ecdsa_p384_verify_hash,
+};
+pub use rsa::{
+    RSA_MAX_MODULUS_BYTES, RSA_MIN_MODULUS_BYTES, rsa_pkcs1_sha256_verify,
+    rsa_pkcs1_sha384_verify, rsa_pss_sha256_verify, rsa_pss_sha384_verify,
+};
