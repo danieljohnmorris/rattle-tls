@@ -42,8 +42,10 @@ impl<S> TlsStream<S> {
     pub fn read_seq(&self) -> u64 { self.rd_cipher.seq }
     pub fn write_seq(&self) -> u64 { self.wr_cipher.seq }
 
+    #[partial]
     fn fail_with(&mut self, err: TlsError, alert_desc: Option<u8>) -> Poll<io::Result<usize>> {
-        self.fsm_state = on_fatal_alert(self.role);
+        let r = if self.role <= 1 { self.role } else { ROLE_CLIENT };
+        self.fsm_state = on_fatal_alert(r);
         self.last_error = Some(err);
         if let Some(d) = alert_desc {
             let al = encode_alert(ALERT_FATAL, d);
@@ -60,27 +62,29 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
     fn poll_read(&pin mut self, cx: &mut Context<'_>, buffer: &mut [u8]) -> Poll<io::Result<usize>> {
         if buffer.is_empty() { return Poll::Ready(Ok(0)); }
         if self.eof { return Poll::Ready(Ok(0)); }
-        if can_exchange_app_data(self.role, self.fsm_state) == 0 {
+        if self.role > 1 || self.fsm_state > 7 || can_exchange_app_data(self.role, self.fsm_state) == 0 {
             return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData)));
         }
         if self.plain_pos < self.plain_buf.len() {
             let avail = self.plain_buf.len() - self.plain_pos;
             let n = if avail < buffer.len() { avail } else { buffer.len() };
-            buffer[..n].copy_from_slice(&self.plain_buf[self.plain_pos..self.plain_pos + n]);
-            self.plain_pos += n;
+            let end = self.plain_pos.saturating_add(n);
+            if end <= self.plain_buf.len() && end - self.plain_pos == n && n <= buffer.len() {
+                buffer[..n].copy_from_slice(&self.plain_buf[self.plain_pos..end]);
+            }
+            self.plain_pos = end;
             if self.plain_pos >= self.plain_buf.len() { self.plain_buf.clear(); self.plain_pos = 0; }
             return Poll::Ready(Ok(n));
         }
         loop {
-            // If we already buffered a full 5-byte header + record payload, decrypt it!
             if self.raw_in.len() >= 5 {
                 let ct = self.raw_in[0];
                 let rlen = ((self.raw_in[3] as usize) << 8) | (self.raw_in[4] as usize);
                 if rlen > (MAX_RECORD_CIPHERTEXT as usize) {
                     return self.fail_with(TlsError::HandshakeFailed, Some(ALERT_BAD_RECORD_MAC));
                 }
-                let total = 5 + rlen;
-                if self.raw_in.len() >= total {
+                let total = rlen.saturating_add(5);
+                if total >= 5 && self.raw_in.len() >= total {
                     let payload = self.raw_in[5..total].to_vec();
                     self.raw_in = self.raw_in[total..].to_vec();
                     if ct == CT_CHANGE_CIPHER_SPEC { continue; }
@@ -99,7 +103,6 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                         Ok(x) => x,
                         Err(TlsError::BadRecordMac) => {
                             let res = self.fail_with(TlsError::BadRecordMac, Some(ALERT_BAD_RECORD_MAC));
-                            // Best-effort non-blocking alert flush on wire
                             if self.raw_out_pos < self.raw_out.len() {
                                 let _ = S::poll_write(self.inner.as_mut(), cx, &self.raw_out[self.raw_out_pos..]);
                             }
@@ -107,7 +110,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                         }
                         Err(e) => return self.fail_with(e, None),
                     };
-                    if inner_ct == CT_HANDSHAKE { continue; } // e.g., OpenSSL post-handshake NewSessionTicket
+                    if inner_ct == CT_HANDSHAKE { continue; }
                     if inner_ct == CT_ALERT {
                         if plain.len() >= 2 && plain[1] == ALERT_CLOSE_NOTIFY {
                             self.eof = true;
@@ -119,7 +122,9 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                     if inner_ct == CT_APPLICATION_DATA {
                         if plain.is_empty() { continue; }
                         let n = if plain.len() < buffer.len() { plain.len() } else { buffer.len() };
-                        buffer[..n].copy_from_slice(&plain[..n]);
+                        if n <= plain.len() && n <= buffer.len() {
+                            buffer[..n].copy_from_slice(&plain[..n]);
+                        }
                         if n < plain.len() {
                             self.plain_buf = plain;
                             self.plain_pos = n;
@@ -134,7 +139,10 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Ready(Ok(0)) => { self.eof = true; return Poll::Ready(Ok(0)); }
-                Poll::Ready(Ok(n)) => { self.raw_in.extend_from_slice(&tmp[..n]); }
+                Poll::Ready(Ok(n)) => {
+                    let take = if n <= tmp.len() { n } else { tmp.len() };
+                    self.raw_in.extend_from_slice(&tmp[..take]);
+                }
             }
         }
     }
@@ -144,7 +152,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
     #[partial]
     fn poll_write(&pin mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         if bytes.is_empty() { return Poll::Ready(Ok(0)); }
-        if can_exchange_app_data(self.role, self.fsm_state) == 0 {
+        if self.role > 1 || self.fsm_state > 7 || can_exchange_app_data(self.role, self.fsm_state) == 0 {
             return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData)));
         }
         while self.raw_out_pos < self.raw_out.len() {
@@ -152,7 +160,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero))),
-                Poll::Ready(Ok(n)) => { self.raw_out_pos += n; }
+                Poll::Ready(Ok(n)) => { self.raw_out_pos = self.raw_out_pos.saturating_add(n); }
             }
         }
         self.raw_out.clear(); self.raw_out_pos = 0;
@@ -170,7 +178,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
                 Poll::Pending => return Poll::Ready(Ok(chunk_len)),
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero))),
-                Poll::Ready(Ok(n)) => { self.raw_out_pos += n; }
+                Poll::Ready(Ok(n)) => { self.raw_out_pos = self.raw_out_pos.saturating_add(n); }
             }
         }
         self.raw_out.clear(); self.raw_out_pos = 0;
@@ -184,7 +192,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero))),
-                Poll::Ready(Ok(n)) => { self.raw_out_pos += n; }
+                Poll::Ready(Ok(n)) => { self.raw_out_pos = self.raw_out_pos.saturating_add(n); }
             }
         }
         self.raw_out.clear(); self.raw_out_pos = 0;
@@ -193,7 +201,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
 
     #[partial]
     fn poll_shutdown(&pin mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if can_exchange_app_data(self.role, self.fsm_state) == 1 && self.raw_out.is_empty() {
+        if self.role <= 1 && self.fsm_state <= 7 && can_exchange_app_data(self.role, self.fsm_state) == 1 && self.raw_out.is_empty() {
             let al = encode_alert(ALERT_WARNING, ALERT_CLOSE_NOTIFY);
             if let Ok(rec) = self.wr_cipher.encrypt_record(CT_ALERT, &al) {
                 self.raw_out = rec; self.raw_out_pos = 0;
@@ -205,7 +213,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Ready(Ok(0)) => break,
-                Poll::Ready(Ok(n)) => { self.raw_out_pos += n; }
+                Poll::Ready(Ok(n)) => { self.raw_out_pos = self.raw_out_pos.saturating_add(n); }
             }
         }
         self.raw_out.clear(); self.raw_out_pos = 0;

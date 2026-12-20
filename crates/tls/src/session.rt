@@ -37,11 +37,12 @@ pub struct TlsRecordCipher {
 impl TlsRecordCipher {
     pub fn new(keys: TrafficKeys) -> TlsRecordCipher { TlsRecordCipher { keys, seq: 0 } }
 
+    #[partial]
     pub fn encrypt_record(&mut self, inner_ct: u8, payload: &[u8]) -> Result<Vec<u8>, TlsError> {
         let step = next_record_seq(self.seq);
         if step.ok == 0 { return Err(TlsError::SequenceOverflow); }
         let inner = match build_inner_plaintext(payload, inner_ct) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
-        let ct_len = inner.len() + 16;
+        let ct_len = inner.len().saturating_add(16);
         let aad = match build_record_aad(ct_len) { Ok(a) => a, Err(e) => return Err(TlsError::Wire(e)) };
         let nonce = make_record_nonce(&self.keys.iv, self.seq);
         let ct = chacha20_poly1305_seal(&self.keys.key, &nonce, &aad, inner.as_slice());
@@ -52,6 +53,7 @@ impl TlsRecordCipher {
         }
     }
 
+    #[partial]
     pub fn decrypt_record(&mut self, ciphertext: &[u8]) -> Result<(u8, Vec<u8>), TlsError> {
         let step = next_record_seq(self.seq);
         if step.ok == 0 { return Err(TlsError::SequenceOverflow); }
@@ -71,12 +73,18 @@ impl TlsRecordCipher {
 }
 
 /// Deterministic SHA-256 DRBG block (allows reproducible `SimCluster` handshakes; seed with OS entropy in prod).
+#[partial]
 pub fn derive_random_32(seed: u64, domain: u64) -> [u8; 32] {
     let mut inp = [0u8; 24];
     let sb = seed.to_le_bytes();
     let db = domain.to_le_bytes();
     let mut i: usize = 0;
-    while i < 8 { inp[i] = sb[i]; inp[8 + i] = db[i]; inp[16 + i] = sb[i] ^ 0xa5; i += 1; }
+    while i < 8 {
+        inp[i] = sb[i];
+        inp[8usize.saturating_add(i)] = db[i];
+        inp[16usize.saturating_add(i)] = sb[i] ^ 0xa5;
+        i = i.saturating_add(1);
+    }
     sha256(&inp)
 }
 
@@ -101,6 +109,7 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
+    #[partial]
     pub fn self_signed(ed25519_seed: [u8; 32], cn: &str, entropy_seed: u64) -> ServerConfig {
         let cert_der = build_self_signed_ed25519_cert(&ed25519_seed, cn);
         ServerConfig { ed25519_seed, cert_der, entropy_seed }

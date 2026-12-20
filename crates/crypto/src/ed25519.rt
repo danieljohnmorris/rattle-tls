@@ -33,21 +33,26 @@ const K512: [u64; 80] = [
     0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
 ];
 
-fn rotr64(x: u64, n: u32) -> u64 { (x >> n) | (x << (64 - n)) }
+fn rotr64(x: u64, n: u32) -> u64 { x.wrapping_shr(n) | x.wrapping_shl(64u32.wrapping_sub(n)) }
 
-fn sha512_compress(st: &mut [u64; 8], blk: &[u8]) {
+#[partial] fn sha512_compress(st: &mut [u64; 8], blk: &[u8]) {
+    if blk.len() < 128 { return; }
     let mut w = [0u64; 80];
     let mut i: usize = 0;
     while i < 16 {
-        let b = i * 8;
-        w[i] = u64::from_be_bytes([blk[b], blk[b + 1], blk[b + 2], blk[b + 3], blk[b + 4], blk[b + 5], blk[b + 6], blk[b + 7]]);
-        i += 1;
+        let b = i.wrapping_mul(8);
+        if b.saturating_add(7) < blk.len() {
+            w[i] = u64::from_be_bytes([blk[b], blk[b + 1], blk[b + 2], blk[b + 3], blk[b + 4], blk[b + 5], blk[b + 6], blk[b + 7]]);
+        }
+        i = i.saturating_add(1);
     }
-    while i < 80 {
-        let s0 = rotr64(w[i - 15], 1) ^ rotr64(w[i - 15], 8) ^ (w[i - 15] >> 7);
-        let s1 = rotr64(w[i - 2], 19) ^ rotr64(w[i - 2], 61) ^ (w[i - 2] >> 6);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        i += 1;
+    let mut wi: usize = 16;
+    while wi < 80 {
+        let w15 = w[wi.saturating_sub(15)]; let w2 = w[wi.saturating_sub(2)];
+        let s0 = rotr64(w15, 1) ^ rotr64(w15, 8) ^ (w15 >> 7);
+        let s1 = rotr64(w2, 19) ^ rotr64(w2, 61) ^ (w2 >> 6);
+        w[wi] = w[wi.saturating_sub(16)].wrapping_add(s0).wrapping_add(w[wi.saturating_sub(7)]).wrapping_add(s1);
+        wi = wi.saturating_add(1);
     }
     let mut a = st[0]; let mut b = st[1]; let mut c = st[2]; let mut d = st[3];
     let mut e = st[4]; let mut f = st[5]; let mut g = st[6]; let mut h = st[7];
@@ -61,7 +66,7 @@ fn sha512_compress(st: &mut [u64; 8], blk: &[u8]) {
         let t2 = s0.wrapping_add(maj);
         h = g; g = f; f = e; e = d.wrapping_add(t1);
         d = c; c = b; b = a; a = t1.wrapping_add(t2);
-        r += 1;
+        r = r.saturating_add(1);
     }
     st[0] = st[0].wrapping_add(a); st[1] = st[1].wrapping_add(b);
     st[2] = st[2].wrapping_add(c); st[3] = st[3].wrapping_add(d);
@@ -69,33 +74,40 @@ fn sha512_compress(st: &mut [u64; 8], blk: &[u8]) {
     st[6] = st[6].wrapping_add(g); st[7] = st[7].wrapping_add(h);
 }
 
-pub fn sha512(data: &[u8]) -> [u8; 64] {
+#[partial] pub fn sha512(data: &[u8]) -> [u8; 64] {
     let mut st: [u64; 8] = [
         0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
         0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
     ];
     let mut off: usize = 0;
-    while off + 128 <= data.len() { sha512_compress(&mut st, &data[off..off + 128]); off += 128; }
-    let rem = data.len() - off;
+    while off <= data.len() && data.len() - off >= 128 {
+        let end = off.saturating_add(128);
+        if end <= data.len() { sha512_compress(&mut st, &data[off..end]); }
+        off = end;
+    }
+    let rem = data.len().saturating_sub(off);
     let mut pad = [0u8; 256];
     let mut i: usize = 0;
-    while i < rem { pad[i] = data[off + i]; i += 1; }
-    pad[rem] = 0x80;
+    while i < rem && i < 255 && off.saturating_add(i) < data.len() { pad[i] = data[off.saturating_add(i)]; i = i.saturating_add(1); }
+    if rem < 256 { pad[rem] = 0x80; }
     let total = if rem < 112 { 128usize } else { 256usize };
-    let bits = (data.len() as u128) * 8;
-    let lo = (bits as u64).to_be_bytes();
-    let hi = ((bits >> 64) as u64).to_be_bytes();
+    let bits = (data.len() as u128).wrapping_mul(8);
+    let lo = (bits as u64).to_be_bytes(); let hi = ((bits >> 64) as u64).to_be_bytes();
+    let b16 = total.saturating_sub(16); let b8 = total.saturating_sub(8);
     let mut k: usize = 0;
-    while k < 8 { pad[total - 16 + k] = hi[k]; pad[total - 8 + k] = lo[k]; k += 1; }
+    while k < 8 {
+        if b16.saturating_add(k) < 256 { pad[b16.saturating_add(k)] = hi[k]; }
+        if b8.saturating_add(k) < 256 { pad[b8.saturating_add(k)] = lo[k]; }
+        k = k.saturating_add(1);
+    }
     sha512_compress(&mut st, &pad[..128]);
     if total == 256 { sha512_compress(&mut st, &pad[128..256]); }
     let mut out = [0u8; 64];
     let mut j: usize = 0;
     while j < 8 {
-        let bb = st[j].to_be_bytes();
-        let mut m: usize = 0;
-        while m < 8 { out[j * 8 + m] = bb[m]; m += 1; }
-        j += 1;
+        let bb = st[j].to_be_bytes(); let base = j.wrapping_mul(8); let mut m: usize = 0;
+        while m < 8 { let idx = base.saturating_add(m); if idx < 64 { out[idx] = bb[m]; } m = m.saturating_add(1); }
+        j = j.saturating_add(1);
     }
     out
 }
@@ -103,69 +115,76 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
 // Group order L = 2^252 + 27742317777372353535851937790883648493 (little-endian 4x u64)
 const L_LIMBS: [u64; 4] = [0x5812631a5cf5d3ed, 0x14def9dea2f79cd6, 0x0000000000000000, 0x1000000000000000];
 
-fn ge_l(a: &[u64; 5]) -> bool {
+#[partial] fn ge_l(a: &[u64; 5]) -> bool {
     if a[4] > 0 { return true; }
     let mut i: usize = 4;
     while i > 0 {
-        i -= 1;
-        if a[i] > L_LIMBS[i] { return true; }
-        if a[i] < L_LIMBS[i] { return false; }
+        i = i.saturating_sub(1);
+        if i < 4 {
+            if a[i] > L_LIMBS[i] { return true; }
+            if a[i] < L_LIMBS[i] { return false; }
+        }
     }
     true
 }
 
-fn sub_l(a: &mut [u64; 5]) {
+#[partial] fn sub_l(a: &mut [u64; 5]) {
     let mut borrow: u128 = 0;
     let mut i: usize = 0;
     while i < 4 {
-        let sub = (L_LIMBS[i] as u128) + borrow;
-        if (a[i] as u128) >= sub { a[i] = ((a[i] as u128) - sub) as u64; borrow = 0; }
-        else { a[i] = (((1u128 << 64) + (a[i] as u128)) - sub) as u64; borrow = 1; }
-        i += 1;
+        let sub = (L_LIMBS[i] as u128).wrapping_add(borrow);
+        if (a[i] as u128) >= sub { a[i] = ((a[i] as u128).wrapping_sub(sub)) as u64; borrow = 0; }
+        else { a[i] = ((1u128 << 64).wrapping_add(a[i] as u128).wrapping_sub(sub)) as u64; borrow = 1; }
+        i = i.saturating_add(1);
     }
     a[4] = a[4].wrapping_sub(borrow as u64);
 }
 
-fn reduce_mod_l(x: &[u8; 64]) -> [u8; 32] {
+#[partial] fn reduce_mod_l(x: &[u8; 64]) -> [u8; 32] {
     let mut acc = [0u64; 5];
     let mut bit: i32 = 511;
     while bit >= 0 {
-        let mut c = ((x[(bit >> 3) as usize] >> (bit & 7)) & 1) as u64;
+        let bi = (bit >> 3) as usize;
+        let mut c = if bi < 64 { ((x[bi].wrapping_shr((bit & 7) as u32)) & 1) as u64 } else { 0 };
         let mut i: usize = 0;
-        while i < 5 { let nc = acc[i] >> 63; acc[i] = (acc[i] << 1) | c; c = nc; i += 1; }
+        while i < 5 { let nc = acc[i] >> 63; acc[i] = (acc[i] << 1) | c; c = nc; i = i.saturating_add(1); }
         if ge_l(&acc) { sub_l(&mut acc); }
-        bit -= 1;
+        bit = bit.wrapping_sub(1);
     }
     let mut out = [0u8; 32];
     let mut i: usize = 0;
     while i < 4 {
-        let bb = acc[i].to_le_bytes();
-        let mut k: usize = 0; while k < 8 { out[i * 8 + k] = bb[k]; k += 1; }
-        i += 1;
+        let bb = acc[i].to_le_bytes(); let base = i.wrapping_mul(8);
+        let mut k: usize = 0; while k < 8 { let idx = base.saturating_add(k); if idx < 32 { out[idx] = bb[k]; } k = k.saturating_add(1); }
+        i = i.saturating_add(1);
     }
     out
 }
 
-fn scalar_mul_add_mod_l(r: &[u8; 32], k: &[u8; 32], a: &[u8; 32]) -> [u8; 32] {
+#[partial] fn scalar_mul_add_mod_l(r: &[u8; 32], k: &[u8; 32], a: &[u8; 32]) -> [u8; 32] {
     let mut prod = [0u64; 64];
-    let mut i: usize = 0; while i < 32 { prod[i] = r[i] as u64; i += 1; }
+    let mut i: usize = 0; while i < 32 { prod[i] = r[i] as u64; i = i.saturating_add(1); }
     let mut x: usize = 0;
     while x < 32 {
-        let mut y: usize = 0; while y < 32 { prod[x + y] += (k[x] as u64) * (a[y] as u64); y += 1; }
-        x += 1;
+        let mut y: usize = 0;
+        while y < 32 {
+            let idx = x.saturating_add(y);
+            if idx < 64 { prod[idx] = prod[idx].wrapping_add((k[x] as u64).wrapping_mul(a[y] as u64)); }
+            y = y.saturating_add(1);
+        }
+        x = x.saturating_add(1);
     }
     let mut out64 = [0u8; 64]; let mut carry: u64 = 0; let mut j: usize = 0;
-    while j < 64 { let v = prod[j] + carry; out64[j] = (v & 0xff) as u8; carry = v >> 8; j += 1; }
+    while j < 64 { let v = prod[j].wrapping_add(carry); out64[j] = (v & 0xff) as u8; carry = v >> 8; j = j.saturating_add(1); }
     reduce_mod_l(&out64)
 }
 
 #[derive(Clone, Copy, Drop)]
 struct ExtPoint { x: Fe, y: Fe, z: Fe, t: Fe }
 
-fn ed_d() -> Fe { fe_mul(fe_neg(fe_from_u64(121_665)), fe_inv(fe_from_u64(121_666))) }
+#[partial] fn ed_d() -> Fe { fe_mul(fe_neg(fe_from_u64(121_665)), fe_inv(fe_from_u64(121_666))) }
 
 fn ed_basepoint() -> ExtPoint {
-    // RFC 8032 §5.1 base point B = (Bx, 4/5)
     let bx: [u8; 32] = [
         0x1a, 0xd5, 0x25, 0x8f, 0x60, 0x2d, 0x56, 0xc9, 0xb2, 0xa7, 0x25, 0x95, 0x60, 0xc7, 0x2c, 0x69,
         0x5c, 0xdc, 0xd6, 0xfd, 0x31, 0xe2, 0xa4, 0xc0, 0xfe, 0x53, 0x6e, 0xcd, 0xd3, 0x36, 0x69, 0x21,
@@ -174,8 +193,7 @@ fn ed_basepoint() -> ExtPoint {
         0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
         0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
     ];
-    let x = fe_from_bytes(&bx);
-    let y = fe_from_bytes(&by);
+    let x = fe_from_bytes(&bx); let y = fe_from_bytes(&by);
     ExtPoint { x, y, z: FE_ONE, t: fe_mul(x, y) }
 }
 
@@ -186,26 +204,24 @@ fn ed_add(p: ExtPoint, q: ExtPoint, d2: Fe) -> ExtPoint {
     let b = fe_mul(fe_add(p.y, p.x), fe_add(q.y, q.x));
     let c = fe_mul(fe_mul(p.t, q.t), d2);
     let dd = fe_add(fe_mul(p.z, q.z), fe_mul(p.z, q.z));
-    let e = fe_sub(b, a);
-    let f = fe_sub(dd, c);
-    let g = fe_add(dd, c);
-    let h = fe_add(b, a);
+    let e = fe_sub(b, a); let f = fe_sub(dd, c); let g = fe_add(dd, c); let h = fe_add(b, a);
     ExtPoint { x: fe_mul(e, f), y: fe_mul(g, h), t: fe_mul(e, h), z: fe_mul(f, g) }
 }
 
-fn ed_scalar_mul(p: ExtPoint, s: &[u8; 32], d2: Fe) -> ExtPoint {
+#[partial] fn ed_scalar_mul(p: ExtPoint, s: &[u8; 32], d2: Fe) -> ExtPoint {
     let mut acc = ed_identity();
     let mut cur = p;
     let mut bit: usize = 0;
     while bit < 256 {
-        if ((s[bit >> 3] >> (bit & 7)) & 1) != 0 { acc = ed_add(acc, cur, d2); }
+        let idx = bit >> 3;
+        if idx < 32 && ((s[idx].wrapping_shr((bit & 7) as u32)) & 1) != 0 { acc = ed_add(acc, cur, d2); }
         cur = ed_add(cur, cur, d2);
-        bit += 1;
+        bit = bit.saturating_add(1);
     }
     acc
 }
 
-fn ed_encode(p: ExtPoint) -> [u8; 32] {
+#[partial] fn ed_encode(p: ExtPoint) -> [u8; 32] {
     let zi = fe_inv(p.z);
     let xb = fe_to_bytes(fe_mul(p.x, zi));
     let mut yb = fe_to_bytes(fe_mul(p.y, zi));
@@ -213,11 +229,9 @@ fn ed_encode(p: ExtPoint) -> [u8; 32] {
     yb
 }
 
-fn ed_decode(enc: &[u8; 32], d: Fe) -> Option<ExtPoint> {
+#[partial] fn ed_decode(enc: &[u8; 32], d: Fe) -> Option<ExtPoint> {
     let sign = (enc[31] >> 7) & 1;
-    let mut yb = *enc;
-    yb[31] &= 0x7f;
-    // Reject non-canonical y >= p
+    let mut yb = *enc; yb[31] &= 0x7f;
     let y = fe_from_bytes(&yb);
     if !ct_eq(&fe_to_bytes(y), &yb) { return None; }
     let y2 = fe_sq(y);
@@ -245,50 +259,41 @@ fn ed_decode(enc: &[u8; 32], d: Fe) -> Option<ExtPoint> {
 }
 
 /// Derive 32-byte Ed25519 public key from a 32-byte seed (RFC 8032 §5.1.5).
-pub fn ed25519_public_key(seed: &[u8; 32]) -> [u8; 32] {
+#[partial] pub fn ed25519_public_key(seed: &[u8; 32]) -> [u8; 32] {
     let h = sha512(seed);
     let mut a = [0u8; 32];
     a.copy_from_slice(&h[..32]);
     a[0] &= 248; a[31] &= 63; a[31] |= 64;
     let d = ed_d();
-    let d2 = fe_add(d, d);
-    ed_encode(ed_scalar_mul(ed_basepoint(), &a, d2))
+    ed_encode(ed_scalar_mul(ed_basepoint(), &a, fe_add(d, d)))
 }
 
 /// Sign `msg` with a 32-byte Ed25519 seed (RFC 8032 §5.1.6).
-pub fn ed25519_sign(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
+#[partial] pub fn ed25519_sign(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
     let h = sha512(seed);
-    let mut a = [0u8; 32];
-    a.copy_from_slice(&h[..32]);
+    let mut a = [0u8; 32]; a.copy_from_slice(&h[..32]);
     a[0] &= 248; a[31] &= 63; a[31] |= 64;
-    let d = ed_d();
-    let d2 = fe_add(d, d);
-    let bp = ed_basepoint();
+    let d = ed_d(); let d2 = fe_add(d, d); let bp = ed_basepoint();
     let pub_b = ed_encode(ed_scalar_mul(bp, &a, d2));
 
-    let mut r_in = Vec::with_capacity(32 + msg.len());
-    r_in.extend_from_slice(&h[32..64]);
-    r_in.extend_from_slice(msg);
+    let mut r_in = Vec::with_capacity(msg.len().saturating_add(32));
+    r_in.extend_from_slice(&h[32..64]); r_in.extend_from_slice(msg);
     let r = reduce_mod_l(&sha512(r_in.as_slice()));
     let r_enc = ed_encode(ed_scalar_mul(bp, &r, d2));
 
-    let mut k_in = Vec::with_capacity(64 + msg.len());
-    k_in.extend_from_slice(&r_enc);
-    k_in.extend_from_slice(&pub_b);
-    k_in.extend_from_slice(msg);
+    let mut k_in = Vec::with_capacity(msg.len().saturating_add(64));
+    k_in.extend_from_slice(&r_enc); k_in.extend_from_slice(&pub_b); k_in.extend_from_slice(msg);
     let k = reduce_mod_l(&sha512(k_in.as_slice()));
     let s = scalar_mul_add_mod_l(&r, &k, &a);
 
     let mut sig = [0u8; 64];
-    sig[..32].copy_from_slice(&r_enc);
-    sig[32..64].copy_from_slice(&s);
+    sig[..32].copy_from_slice(&r_enc); sig[32..64].copy_from_slice(&s);
     sig
 }
 
 /// Verify an Ed25519 signature (RFC 8032 §5.1.7) rejecting non-canonical `S >= L`.
-pub fn ed25519_verify(pub_key: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
-    let mut s_bytes = [0u8; 32];
-    s_bytes.copy_from_slice(&sig[32..64]);
+#[partial] pub fn ed25519_verify(pub_key: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
+    let mut s_bytes = [0u8; 32]; s_bytes.copy_from_slice(&sig[32..64]);
     let s_acc = [
         u64::from_le_bytes([s_bytes[0], s_bytes[1], s_bytes[2], s_bytes[3], s_bytes[4], s_bytes[5], s_bytes[6], s_bytes[7]]),
         u64::from_le_bytes([s_bytes[8], s_bytes[9], s_bytes[10], s_bytes[11], s_bytes[12], s_bytes[13], s_bytes[14], s_bytes[15]]),
@@ -297,17 +302,13 @@ pub fn ed25519_verify(pub_key: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
         0,
     ];
     if ge_l(&s_acc) { return false; }
-    let d = ed_d();
-    let d2 = fe_add(d, d);
+    let d = ed_d(); let d2 = fe_add(d, d);
     let Some(a_pt) = ed_decode(pub_key, d) else { return false; };
-    let mut r_bytes = [0u8; 32];
-    r_bytes.copy_from_slice(&sig[..32]);
+    let mut r_bytes = [0u8; 32]; r_bytes.copy_from_slice(&sig[..32]);
     let Some(r_pt) = ed_decode(&r_bytes, d) else { return false; };
 
-    let mut k_in = Vec::with_capacity(64 + msg.len());
-    k_in.extend_from_slice(&r_bytes);
-    k_in.extend_from_slice(pub_key);
-    k_in.extend_from_slice(msg);
+    let mut k_in = Vec::with_capacity(msg.len().saturating_add(64));
+    k_in.extend_from_slice(&r_bytes); k_in.extend_from_slice(pub_key); k_in.extend_from_slice(msg);
     let k = reduce_mod_l(&sha512(k_in.as_slice()));
 
     let lhs = ed_scalar_mul(ed_basepoint(), &s_bytes, d2);
@@ -316,7 +317,7 @@ pub fn ed25519_verify(pub_key: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
 }
 
 fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4 + body.len());
+    let mut out = Vec::with_capacity(body.len().saturating_add(4));
     out.push(tag);
     let n = body.len();
     if n < 128 { out.push(n as u8); }
@@ -327,7 +328,7 @@ fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
 }
 
 /// Build a valid self-signed DER X.509 v3 Ed25519 certificate accepted by OpenSSL 3/4.
-pub fn build_self_signed_ed25519_cert(seed: &[u8; 32], cn: &str) -> Vec<u8> {
+#[partial] pub fn build_self_signed_ed25519_cert(seed: &[u8; 32], cn: &str) -> Vec<u8> {
     let pub_key = ed25519_public_key(seed);
     let alg: [u8; 7] = [0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70];
     let mut cn_v = Vec::new();
@@ -337,37 +338,45 @@ pub fn build_self_signed_ed25519_cert(seed: &[u8; 32], cn: &str) -> Vec<u8> {
     let mut val = Vec::new();
     val.extend_from_slice(der_tlv(0x17, b"250101000000Z").as_slice());
     val.extend_from_slice(der_tlv(0x17, b"350101000000Z").as_slice());
-    let mut spki_b = Vec::with_capacity(42);
-    spki_b.extend_from_slice(&alg);
+    let mut spki_b = Vec::with_capacity(42); spki_b.extend_from_slice(&alg);
     let mut bits = Vec::with_capacity(33); bits.push(0x00); bits.extend_from_slice(&pub_key);
     spki_b.extend_from_slice(der_tlv(0x03, bits.as_slice()).as_slice());
     let mut tbs_b = Vec::with_capacity(192);
     tbs_b.extend_from_slice(&[0xa0, 0x03, 0x02, 0x01, 0x02, 0x02, 0x04, 0x01, 0x23, 0x45, 0x67]);
-    tbs_b.extend_from_slice(&alg);
-    tbs_b.extend_from_slice(name.as_slice());
+    tbs_b.extend_from_slice(&alg); tbs_b.extend_from_slice(name.as_slice());
     tbs_b.extend_from_slice(der_tlv(0x30, val.as_slice()).as_slice());
     tbs_b.extend_from_slice(name.as_slice());
     tbs_b.extend_from_slice(der_tlv(0x30, spki_b.as_slice()).as_slice());
     let tbs = der_tlv(0x30, tbs_b.as_slice());
     let sig = ed25519_sign(seed, tbs.as_slice());
     let mut sig_b = Vec::with_capacity(65); sig_b.push(0x00); sig_b.extend_from_slice(&sig);
-    let mut cb = Vec::with_capacity(tbs.len() + 80);
+    let mut cb = Vec::with_capacity(tbs.len().saturating_add(80));
     cb.extend_from_slice(tbs.as_slice()); cb.extend_from_slice(&alg);
     cb.extend_from_slice(der_tlv(0x03, sig_b.as_slice()).as_slice());
     der_tlv(0x30, cb.as_slice())
 }
 
 /// Extract a 32-byte Ed25519 SubjectPublicKeyInfo public key from an X.509 DER certificate.
-pub fn extract_ed25519_spki_pubkey(cert_der: &[u8]) -> Option<[u8; 32]> {
+#[partial] pub fn extract_ed25519_spki_pubkey(cert_der: &[u8]) -> Option<[u8; 32]> {
     let pat: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
     if cert_der.len() < 44 { return None; }
     let limit = cert_der.len() - 44;
     let mut i: usize = 0;
     while i <= limit {
         let mut ok = true; let mut k: usize = 0;
-        while k < 12 { if cert_der[i + k] != pat[k] { ok = false; break; } k += 1; }
-        if ok { let mut pk = [0u8; 32]; pk.copy_from_slice(&cert_der[i + 12..i + 44]); return Some(pk); }
-        i += 1;
+        while k < 12 {
+            let idx = i.saturating_add(k);
+            if idx >= cert_der.len() || cert_der[idx] != pat[k] { ok = false; break; }
+            k = k.saturating_add(1);
+        }
+        if ok {
+            let s = i.saturating_add(12); let e = i.saturating_add(44);
+            if e <= cert_der.len() && e - s == 32 {
+                let mut pk = [0u8; 32]; pk.copy_from_slice(&cert_der[s..e]); return Some(pk);
+            }
+        }
+        if i == limit { break; }
+        i = i.saturating_add(1);
     }
     None
 }

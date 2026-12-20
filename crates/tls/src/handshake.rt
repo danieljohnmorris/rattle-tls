@@ -31,10 +31,11 @@ pub(crate) async fn read_raw_record<S: AsyncRead>(stream: &pin mut S) -> Result<
     let mut hdr = [0u8; 5];
     if read_exact(&pin mut *stream, &mut hdr).await.is_err() { return Err(TlsError::Eof); }
     let ct = hdr[0];
-    let len = (((hdr[3] as usize) << 8) | (hdr[4] as usize));
+    let len = ((hdr[3] as usize) << 8) | (hdr[4] as usize);
     if len > (MAX_RECORD_CIPHERTEXT as usize) { return Err(TlsError::HandshakeFailed); }
     let mut payload: Vec<u8> = Vec::with_capacity(len);
-    let mut i: usize = 0; while i < len { payload.push(0); i += 1; }
+    let mut i: usize = 0;
+    while i < len { payload.push(0); i = i.saturating_add(1); }
     if len > 0 && read_exact(&pin mut *stream, payload.as_mut_slice()).await.is_err() { return Err(TlsError::Eof); }
     Ok((ct, payload))
 }
@@ -68,7 +69,6 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     let mut transcript: Vec<u8> = Vec::with_capacity(2048);
     transcript.extend_from_slice(ch_msg.as_slice());
 
-    // Read ServerHello (skip optional middlebox ChangeCipherSpec)
     let sh_msg = loop {
         let (ct, pay) = read_raw_record(&pin mut *stream).await?;
         if ct == CT_CHANGE_CIPHER_SPEC { continue; }
@@ -79,7 +79,7 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     let Some((sh_type, sh_tot)) = (match peek_handshake(sh_msg.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
         return Err(TlsError::HandshakeFailed);
     };
-    if sh_type != HS_SERVER_HELLO { return Err(TlsError::UnexpectedMessage); }
+    if sh_type != HS_SERVER_HELLO || sh_tot < 4 || sh_tot > sh_msg.len() { return Err(TlsError::UnexpectedMessage); }
     let sh = match decode_server_hello(&sh_msg[4..sh_tot]) { Ok(s) => s, Err(e) => return Err(TlsError::Wire(e)) };
     fsm = client_fsm_step(fsm, EV_RECV_SH);
     transcript.extend_from_slice(&sh_msg[..sh_tot]);
@@ -115,8 +115,10 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
         let Some((ht, tot)) = (match peek_handshake(hs_buf.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
             return Err(TlsError::HandshakeFailed);
         };
+        if tot < 4 || tot > hs_buf.len() { return Err(TlsError::HandshakeFailed); }
         let msg = hs_buf[..tot].to_vec();
         hs_buf = hs_buf[tot..].to_vec();
+        if msg.len() < 4 { return Err(TlsError::HandshakeFailed); }
         let body = &msg[4..];
 
         if fsm == C_WAIT_EE && ht == HS_ENCRYPTED_EXTENSIONS {
@@ -158,7 +160,7 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
         }
     }
 
-    if can_exchange_app_data(ROLE_CLIENT, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
+    if fsm > 7 || can_exchange_app_data(ROLE_CLIENT, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
     let c_fin_vd = compute_verify_data(&hs_sec.client_hs_traffic, &server_fin_hash);
     let c_fin_msg = encode_finished(&c_fin_vd);
     let c_fin_rec = hs_wr.encrypt_record(CT_HANDSHAKE, c_fin_msg.as_slice())?;
@@ -181,7 +183,7 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     let Some((ch_type, ch_tot)) = (match peek_handshake(ch_raw.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
         return Err(TlsError::HandshakeFailed);
     };
-    if ch_type != HS_CLIENT_HELLO { return Err(TlsError::UnexpectedMessage); }
+    if ch_type != HS_CLIENT_HELLO || ch_tot < 4 || ch_tot > ch_raw.len() { return Err(TlsError::UnexpectedMessage); }
     let ch = match decode_client_hello(&ch_raw[4..ch_tot]) {
         Ok(c) => c,
         Err(e) => { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::Wire(e)); }
@@ -199,7 +201,6 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     let sh_msg = encode_server_hello(&srv_random, ch.session_id.as_slice(), &eph_pub);
     let sh_rec = match encode_record(CT_HANDSHAKE, sh_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
     if write_all(&pin mut *stream, sh_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
-    // Middlebox-compatible ChangeCipherSpec for OpenSSL s_client
     let ccs = [CT_CHANGE_CIPHER_SPEC, 0x03, 0x03, 0x00, 0x01, 0x01];
     if write_all(&pin mut *stream, &ccs).await.is_err() { return Err(TlsError::Io); }
     transcript.extend_from_slice(sh_msg.as_slice());
@@ -224,7 +225,8 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     transcript.extend_from_slice(fin_msg.as_slice());
     let server_fin_hash = sha256(transcript.as_slice());
 
-    let mut flight: Vec<u8> = Vec::with_capacity(ee_msg.len() + cert_msg.len() + cv_msg.len() + fin_msg.len());
+    let fcap = ee_msg.len().saturating_add(cert_msg.len()).saturating_add(cv_msg.len()).saturating_add(fin_msg.len());
+    let mut flight: Vec<u8> = Vec::with_capacity(fcap);
     flight.extend_from_slice(ee_msg.as_slice());
     flight.extend_from_slice(cert_msg.as_slice());
     flight.extend_from_slice(cv_msg.as_slice());
@@ -236,7 +238,6 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     let app_wr = TlsRecordCipher::new(derive_traffic_keys(&app_sec.server_app_traffic));
     let app_rd = TlsRecordCipher::new(derive_traffic_keys(&app_sec.client_app_traffic));
 
-    // Read encrypted client Finished (skip optional middlebox CCS)
     let c_fin_plain = loop {
         let (rct, pay) = read_raw_record(&pin mut *stream).await?;
         if rct == CT_CHANGE_CIPHER_SPEC { continue; }
@@ -257,7 +258,7 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     let Some((ft, ftot)) = (match peek_handshake(c_fin_plain.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
         return Err(TlsError::HandshakeFailed);
     };
-    if ft != HS_FINISHED { return Err(TlsError::UnexpectedMessage); }
+    if ft != HS_FINISHED || ftot < 4 || ftot > c_fin_plain.len() { return Err(TlsError::UnexpectedMessage); }
     let got_vd = match decode_finished(&c_fin_plain[4..ftot]) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
     let exp_vd = compute_verify_data(&hs_sec.client_hs_traffic, &server_fin_hash);
     if !ct_eq(&got_vd, &exp_vd) {

@@ -6,13 +6,15 @@
 
 use crate::sha256::ct_eq;
 
-fn rotl32(x: u32, n: u32) -> u32 { (x << n) | (x >> (32 - n)) }
+fn rotl32(x: u32, n: u32) -> u32 { x.wrapping_shl(n) | x.wrapping_shr(32u32.wrapping_sub(n)) }
 
 fn rd_le32(b: &[u8], off: usize) -> u32 {
+    if b.len() < 4 || off > b.len() - 4 { return 0; }
     u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }
 
 fn qr(s: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
+    if a >= 16 || b >= 16 || c >= 16 || d >= 16 { return; }
     s[a] = s[a].wrapping_add(s[b]); s[d] = rotl32(s[d] ^ s[a], 16);
     s[c] = s[c].wrapping_add(s[d]); s[b] = rotl32(s[b] ^ s[c], 12);
     s[a] = s[a].wrapping_add(s[b]); s[d] = rotl32(s[d] ^ s[a], 8);
@@ -20,7 +22,7 @@ fn qr(s: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
 }
 
 /// RFC 8439 §2.3 ChaCha20 block function (64-byte keystream block).
-pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] {
+#[partial] pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] {
     let init: [u32; 16] = [
         0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
         rd_le32(key, 0), rd_le32(key, 4), rd_le32(key, 8), rd_le32(key, 12),
@@ -34,36 +36,36 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64
         qr(&mut s, 2, 6, 10, 14); qr(&mut s, 3, 7, 11, 15);
         qr(&mut s, 0, 5, 10, 15); qr(&mut s, 1, 6, 11, 12);
         qr(&mut s, 2, 7, 8, 13); qr(&mut s, 3, 4, 9, 14);
-        i += 1;
+        i = i.saturating_add(1);
     }
     let mut out = [0u8; 64];
     let mut j: usize = 0;
     while j < 16 {
-        let w = s[j].wrapping_add(init[j]).to_le_bytes();
-        out[j * 4] = w[0]; out[j * 4 + 1] = w[1]; out[j * 4 + 2] = w[2]; out[j * 4 + 3] = w[3];
-        j += 1;
+        let w = s[j].wrapping_add(init[j]).to_le_bytes(); let o = j.wrapping_mul(4);
+        if o.saturating_add(3) < 64 { out[o] = w[0]; out[o + 1] = w[1]; out[o + 2] = w[2]; out[o + 3] = w[3]; }
+        j = j.saturating_add(1);
     }
     out
 }
 
-pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &[u8]) -> Vec<u8> {
+#[partial] pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut off: usize = 0;
     let mut ctr = counter;
     while off < data.len() {
         let blk = chacha20_block(key, ctr, nonce);
-        let rem = data.len() - off;
+        let rem = data.len().saturating_sub(off);
         let n = if rem < 64 { rem } else { 64 };
         let mut i: usize = 0;
-        while i < n { out.push(data[off + i] ^ blk[i]); i += 1; }
-        off += n;
+        while i < n && off.saturating_add(i) < data.len() { out.push(data[off.saturating_add(i)] ^ blk[i]); i = i.saturating_add(1); }
+        off = off.saturating_add(n);
         ctr = ctr.wrapping_add(1);
     }
     out
 }
 
 /// RFC 8439 §2.5 Poly1305 one-time authenticator (5×26-bit limbs in `u64`).
-pub fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] {
+#[partial] pub fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] {
     let t0 = rd_le32(otk, 0); let t1 = rd_le32(otk, 4);
     let t2 = rd_le32(otk, 8); let t3 = rd_le32(otk, 12);
     let r0 = (t0 & 0x03ff_ffff) as u64;
@@ -71,52 +73,50 @@ pub fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] {
     let r2 = (((t1 >> 20) | (t2 << 12)) & 0x03ff_c0ff) as u64;
     let r3 = (((t2 >> 14) | (t3 << 18)) & 0x03f0_3fff) as u64;
     let r4 = ((t3 >> 8) & 0x000f_ffff) as u64;
-    let s1 = r1 * 5; let s2 = r2 * 5; let s3 = r3 * 5; let s4 = r4 * 5;
+    let s1 = r1.wrapping_mul(5); let s2 = r2.wrapping_mul(5); let s3 = r3.wrapping_mul(5); let s4 = r4.wrapping_mul(5);
 
     let mut h0: u64 = 0; let mut h1: u64 = 0; let mut h2: u64 = 0; let mut h3: u64 = 0; let mut h4: u64 = 0;
     let mut off: usize = 0;
     while off < msg.len() {
-        let rem = msg.len() - off;
+        let rem = msg.len().saturating_sub(off);
         let take = if rem >= 16 { 16 } else { rem };
         let mut blk = [0u8; 17];
         let mut i: usize = 0;
-        while i < take { blk[i] = msg[off + i]; i += 1; }
-        blk[take] = 1;
-        let b0 = rd_le32(&blk, 0) as u64;
-        let b1 = rd_le32(&blk, 4) as u64;
-        let b2 = rd_le32(&blk, 8) as u64;
-        let b3 = rd_le32(&blk, 12) as u64;
+        while i < take && i < 16 && off.saturating_add(i) < msg.len() { blk[i] = msg[off.saturating_add(i)]; i = i.saturating_add(1); }
+        if take <= 16 { blk[take] = 1; }
+        let b0 = rd_le32(&blk, 0) as u64; let b1 = rd_le32(&blk, 4) as u64;
+        let b2 = rd_le32(&blk, 8) as u64; let b3 = rd_le32(&blk, 12) as u64;
         let hibit = (blk[16] as u64) << 24;
-        h0 += b0 & 0x03ff_ffff;
-        h1 += ((b0 >> 26) | (b1 << 6)) & 0x03ff_ffff;
-        h2 += ((b1 >> 20) | (b2 << 12)) & 0x03ff_ffff;
-        h3 += ((b2 >> 14) | (b3 << 18)) & 0x03ff_ffff;
-        h4 += (b3 >> 8) | hibit;
+        h0 = h0.wrapping_add(b0 & 0x03ff_ffff);
+        h1 = h1.wrapping_add(((b0 >> 26) | (b1 << 6)) & 0x03ff_ffff);
+        h2 = h2.wrapping_add(((b1 >> 20) | (b2 << 12)) & 0x03ff_ffff);
+        h3 = h3.wrapping_add(((b2 >> 14) | (b3 << 18)) & 0x03ff_ffff);
+        h4 = h4.wrapping_add((b3 >> 8) | hibit);
 
-        let d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
-        let d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
-        let d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
-        let d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
-        let d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+        let d0 = h0.wrapping_mul(r0).wrapping_add(h1.wrapping_mul(s4)).wrapping_add(h2.wrapping_mul(s3)).wrapping_add(h3.wrapping_mul(s2)).wrapping_add(h4.wrapping_mul(s1));
+        let d1 = h0.wrapping_mul(r1).wrapping_add(h1.wrapping_mul(r0)).wrapping_add(h2.wrapping_mul(s4)).wrapping_add(h3.wrapping_mul(s3)).wrapping_add(h4.wrapping_mul(s2));
+        let d2 = h0.wrapping_mul(r2).wrapping_add(h1.wrapping_mul(r1)).wrapping_add(h2.wrapping_mul(r0)).wrapping_add(h3.wrapping_mul(s4)).wrapping_add(h4.wrapping_mul(s3));
+        let d3 = h0.wrapping_mul(r3).wrapping_add(h1.wrapping_mul(r2)).wrapping_add(h2.wrapping_mul(r1)).wrapping_add(h3.wrapping_mul(r0)).wrapping_add(h4.wrapping_mul(s4));
+        let d4 = h0.wrapping_mul(r4).wrapping_add(h1.wrapping_mul(r3)).wrapping_add(h2.wrapping_mul(r2)).wrapping_add(h3.wrapping_mul(r1)).wrapping_add(h4.wrapping_mul(r0));
         let mut c = d0 >> 26; h0 = d0 & 0x03ff_ffff;
-        let d1c = d1 + c; c = d1c >> 26; h1 = d1c & 0x03ff_ffff;
-        let d2c = d2 + c; c = d2c >> 26; h2 = d2c & 0x03ff_ffff;
-        let d3c = d3 + c; c = d3c >> 26; h3 = d3c & 0x03ff_ffff;
-        let d4c = d4 + c; c = d4c >> 26; h4 = d4c & 0x03ff_ffff;
-        h0 += c * 5; c = h0 >> 26; h0 &= 0x03ff_ffff; h1 += c;
-        off += take;
+        let d1c = d1.wrapping_add(c); c = d1c >> 26; h1 = d1c & 0x03ff_ffff;
+        let d2c = d2.wrapping_add(c); c = d2c >> 26; h2 = d2c & 0x03ff_ffff;
+        let d3c = d3.wrapping_add(c); c = d3c >> 26; h3 = d3c & 0x03ff_ffff;
+        let d4c = d4.wrapping_add(c); c = d4c >> 26; h4 = d4c & 0x03ff_ffff;
+        h0 = h0.wrapping_add(c.wrapping_mul(5)); c = h0 >> 26; h0 &= 0x03ff_ffff; h1 = h1.wrapping_add(c);
+        off = off.saturating_add(take);
     }
 
-    let mut c = h1 >> 26; h1 &= 0x03ff_ffff; h2 += c;
-    c = h2 >> 26; h2 &= 0x03ff_ffff; h3 += c;
-    c = h3 >> 26; h3 &= 0x03ff_ffff; h4 += c;
-    c = h4 >> 26; h4 &= 0x03ff_ffff; h0 += c * 5;
-    c = h0 >> 26; h0 &= 0x03ff_ffff; h1 += c;
+    let mut c = h1 >> 26; h1 &= 0x03ff_ffff; h2 = h2.wrapping_add(c);
+    c = h2 >> 26; h2 &= 0x03ff_ffff; h3 = h3.wrapping_add(c);
+    c = h3 >> 26; h3 &= 0x03ff_ffff; h4 = h4.wrapping_add(c);
+    c = h4 >> 26; h4 &= 0x03ff_ffff; h0 = h0.wrapping_add(c.wrapping_mul(5));
+    c = h0 >> 26; h0 &= 0x03ff_ffff; h1 = h1.wrapping_add(c);
 
-    let mut g0 = h0 + 5; c = g0 >> 26; g0 &= 0x03ff_ffff;
-    let mut g1 = h1 + c; c = g1 >> 26; g1 &= 0x03ff_ffff;
-    let mut g2 = h2 + c; c = g2 >> 26; g2 &= 0x03ff_ffff;
-    let mut g3 = h3 + c; c = g3 >> 26; g3 &= 0x03ff_ffff;
+    let mut g0 = h0.wrapping_add(5); c = g0 >> 26; g0 &= 0x03ff_ffff;
+    let mut g1 = h1.wrapping_add(c); c = g1 >> 26; g1 &= 0x03ff_ffff;
+    let mut g2 = h2.wrapping_add(c); c = g2 >> 26; g2 &= 0x03ff_ffff;
+    let mut g3 = h3.wrapping_add(c); c = g3 >> 26; g3 &= 0x03ff_ffff;
     let g4 = h4.wrapping_add(c).wrapping_sub(1u64 << 26);
     let mask = ((g4 >> 63).wrapping_sub(1)) as u64;
     let nmask = !mask;
@@ -129,36 +129,41 @@ pub fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] {
     let f2 = ((h2 >> 12) | (h3 << 14)) & 0xffff_ffff;
     let f3 = ((h3 >> 18) | (h4 << 8)) & 0xffff_ffff;
 
-    let a0 = f0 + (rd_le32(otk, 16) as u64);
-    let a1 = f1 + (rd_le32(otk, 20) as u64) + (a0 >> 32);
-    let a2 = f2 + (rd_le32(otk, 24) as u64) + (a1 >> 32);
-    let a3 = f3 + (rd_le32(otk, 28) as u64) + (a2 >> 32);
+    let a0 = f0.wrapping_add(rd_le32(otk, 16) as u64);
+    let a1 = f1.wrapping_add(rd_le32(otk, 20) as u64).wrapping_add(a0 >> 32);
+    let a2 = f2.wrapping_add(rd_le32(otk, 24) as u64).wrapping_add(a1 >> 32);
+    let a3 = f3.wrapping_add(rd_le32(otk, 28) as u64).wrapping_add(a2 >> 32);
     let mut tag = [0u8; 16];
     let w0 = (a0 as u32).to_le_bytes(); let w1 = (a1 as u32).to_le_bytes();
     let w2 = (a2 as u32).to_le_bytes(); let w3 = (a3 as u32).to_le_bytes();
     let mut k: usize = 0;
-    while k < 4 { tag[k] = w0[k]; tag[4 + k] = w1[k]; tag[8 + k] = w2[k]; tag[12 + k] = w3[k]; k += 1; }
+    while k < 4 {
+        tag[k] = w0[k]; tag[4usize.saturating_add(k)] = w1[k];
+        tag[8usize.saturating_add(k)] = w2[k]; tag[12usize.saturating_add(k)] = w3[k];
+        k = k.saturating_add(1);
+    }
     tag
 }
 
-fn poly1305_aead_tag(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> [u8; 16] {
+#[partial] fn poly1305_aead_tag(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> [u8; 16] {
     let blk0 = chacha20_block(key, 0, nonce);
     let mut otk = [0u8; 32];
     otk.copy_from_slice(&blk0[..32]);
-    let pad_aad = (16 - (aad.len() & 15)) & 15;
-    let pad_ct = (16 - (ct.len() & 15)) & 15;
-    let mut mac_data = Vec::with_capacity(aad.len() + pad_aad + ct.len() + pad_ct + 16);
+    let pad_aad = (16usize.saturating_sub(aad.len() & 15)) & 15;
+    let pad_ct = (16usize.saturating_sub(ct.len() & 15)) & 15;
+    let cap = aad.len().saturating_add(pad_aad).saturating_add(ct.len()).saturating_add(pad_ct).saturating_add(16);
+    let mut mac_data = Vec::with_capacity(cap);
     mac_data.extend_from_slice(aad);
-    let mut i: usize = 0; while i < pad_aad { mac_data.push(0); i += 1; }
+    let mut i: usize = 0; while i < pad_aad { mac_data.push(0); i = i.saturating_add(1); }
     mac_data.extend_from_slice(ct);
-    let mut j: usize = 0; while j < pad_ct { mac_data.push(0); j += 1; }
+    let mut j: usize = 0; while j < pad_ct { mac_data.push(0); j = j.saturating_add(1); }
     mac_data.extend_from_slice(&(aad.len() as u64).to_le_bytes());
     mac_data.extend_from_slice(&(ct.len() as u64).to_le_bytes());
     poly1305_mac(&otk, mac_data.as_slice())
 }
 
 /// RFC 8439 §2.8 AEAD Seal -> returns `ciphertext || tag[16]`.
-pub fn chacha20_poly1305_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+#[partial] pub fn chacha20_poly1305_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
     let mut ct = chacha20_xor(key, 1, nonce, plaintext);
     let tag = poly1305_aead_tag(key, nonce, aad, ct.as_slice());
     ct.extend_from_slice(&tag);
@@ -166,7 +171,7 @@ pub fn chacha20_poly1305_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plai
 }
 
 /// RFC 8439 §2.8 AEAD Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check.
-pub fn chacha20_poly1305_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> {
+#[partial] pub fn chacha20_poly1305_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> {
     if ct_with_tag.len() < 16 { return None; }
     let ct_len = ct_with_tag.len() - 16;
     let ct = &ct_with_tag[..ct_len];

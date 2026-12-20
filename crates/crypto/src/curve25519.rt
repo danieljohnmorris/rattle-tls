@@ -16,17 +16,20 @@ pub const FE_ONE: Fe = Fe { l: [1, 0, 0, 0, 0] };
 pub fn fe_from_u64(v: u64) -> Fe { Fe { l: [v & M51, v >> 51, 0, 0, 0] } }
 
 pub fn fe_carry(mut f: Fe) -> Fe {
-    let mut c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] += c;
-    c = f.l[1] >> 51; f.l[1] &= M51; f.l[2] += c;
-    c = f.l[2] >> 51; f.l[2] &= M51; f.l[3] += c;
-    c = f.l[3] >> 51; f.l[3] &= M51; f.l[4] += c;
-    c = f.l[4] >> 51; f.l[4] &= M51; f.l[0] += c * 19;
-    c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] += c;
+    let mut c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] = f.l[1].wrapping_add(c);
+    c = f.l[1] >> 51; f.l[1] &= M51; f.l[2] = f.l[2].wrapping_add(c);
+    c = f.l[2] >> 51; f.l[2] &= M51; f.l[3] = f.l[3].wrapping_add(c);
+    c = f.l[3] >> 51; f.l[3] &= M51; f.l[4] = f.l[4].wrapping_add(c);
+    c = f.l[4] >> 51; f.l[4] &= M51; f.l[0] = f.l[0].wrapping_add(c.wrapping_mul(19));
+    c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] = f.l[1].wrapping_add(c);
     f
 }
 
 pub fn fe_add(a: Fe, b: Fe) -> Fe {
-    fe_carry(Fe { l: [a.l[0] + b.l[0], a.l[1] + b.l[1], a.l[2] + b.l[2], a.l[3] + b.l[3], a.l[4] + b.l[4]] })
+    fe_carry(Fe { l: [
+        a.l[0].wrapping_add(b.l[0]), a.l[1].wrapping_add(b.l[1]), a.l[2].wrapping_add(b.l[2]),
+        a.l[3].wrapping_add(b.l[3]), a.l[4].wrapping_add(b.l[4]),
+    ] })
 }
 
 pub fn fe_sub(a: Fe, b: Fe) -> Fe {
@@ -34,8 +37,9 @@ pub fn fe_sub(a: Fe, b: Fe) -> Fe {
     let p0: u64 = 0x001f_ffff_ffff_ffb4; // 4 * (2^51 - 19)
     let p1: u64 = 0x001f_ffff_ffff_fffc; // 4 * (2^51 - 1)
     fe_carry(Fe { l: [
-        a.l[0] + p0 - b.l[0], a.l[1] + p1 - b.l[1], a.l[2] + p1 - b.l[2],
-        a.l[3] + p1 - b.l[3], a.l[4] + p1 - b.l[4],
+        a.l[0].wrapping_add(p0).wrapping_sub(b.l[0]), a.l[1].wrapping_add(p1).wrapping_sub(b.l[1]),
+        a.l[2].wrapping_add(p1).wrapping_sub(b.l[2]), a.l[3].wrapping_add(p1).wrapping_sub(b.l[3]),
+        a.l[4].wrapping_add(p1).wrapping_sub(b.l[4]),
     ] })
 }
 
@@ -44,32 +48,32 @@ pub fn fe_neg(a: Fe) -> Fe { fe_sub(FE_ZERO, a) }
 pub fn fe_mul(a: Fe, b: Fe) -> Fe {
     let a0 = a.l[0] as u128; let a1 = a.l[1] as u128; let a2 = a.l[2] as u128; let a3 = a.l[3] as u128; let a4 = a.l[4] as u128;
     let b0 = b.l[0] as u128; let b1 = b.l[1] as u128; let b2 = b.l[2] as u128; let b3 = b.l[3] as u128; let b4 = b.l[4] as u128;
-    let b1_19 = b1 * 19; let b2_19 = b2 * 19; let b3_19 = b3 * 19; let b4_19 = b4 * 19;
-    let mut t0 = a0 * b0 + a1 * b4_19 + a2 * b3_19 + a3 * b2_19 + a4 * b1_19;
-    let mut t1 = a0 * b1 + a1 * b0 + a2 * b4_19 + a3 * b3_19 + a4 * b2_19;
-    let mut t2 = a0 * b2 + a1 * b1 + a2 * b0 + a3 * b4_19 + a4 * b3_19;
-    let mut t3 = a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * b4_19;
-    let mut t4 = a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0;
+    let b1_19 = b1.wrapping_mul(19); let b2_19 = b2.wrapping_mul(19); let b3_19 = b3.wrapping_mul(19); let b4_19 = b4.wrapping_mul(19);
+    let mut t0 = a0.wrapping_mul(b0).wrapping_add(a1.wrapping_mul(b4_19)).wrapping_add(a2.wrapping_mul(b3_19)).wrapping_add(a3.wrapping_mul(b2_19)).wrapping_add(a4.wrapping_mul(b1_19));
+    let mut t1 = a0.wrapping_mul(b1).wrapping_add(a1.wrapping_mul(b0)).wrapping_add(a2.wrapping_mul(b4_19)).wrapping_add(a3.wrapping_mul(b3_19)).wrapping_add(a4.wrapping_mul(b2_19));
+    let mut t2 = a0.wrapping_mul(b2).wrapping_add(a1.wrapping_mul(b1)).wrapping_add(a2.wrapping_mul(b0)).wrapping_add(a3.wrapping_mul(b4_19)).wrapping_add(a4.wrapping_mul(b3_19));
+    let mut t3 = a0.wrapping_mul(b3).wrapping_add(a1.wrapping_mul(b2)).wrapping_add(a2.wrapping_mul(b1)).wrapping_add(a3.wrapping_mul(b0)).wrapping_add(a4.wrapping_mul(b4_19));
+    let mut t4 = a0.wrapping_mul(b4).wrapping_add(a1.wrapping_mul(b3)).wrapping_add(a2.wrapping_mul(b2)).wrapping_add(a3.wrapping_mul(b1)).wrapping_add(a4.wrapping_mul(b0));
     let m = M51 as u128;
-    t1 += t0 >> 51; t0 &= m;
-    t2 += t1 >> 51; t1 &= m;
-    t3 += t2 >> 51; t2 &= m;
-    t4 += t3 >> 51; t3 &= m;
-    t0 += (t4 >> 51) * 19; t4 &= m;
-    t1 += t0 >> 51; t0 &= m;
+    t1 = t1.wrapping_add(t0 >> 51); t0 &= m;
+    t2 = t2.wrapping_add(t1 >> 51); t1 &= m;
+    t3 = t3.wrapping_add(t2 >> 51); t2 &= m;
+    t4 = t4.wrapping_add(t3 >> 51); t3 &= m;
+    t0 = t0.wrapping_add((t4 >> 51).wrapping_mul(19)); t4 &= m;
+    t1 = t1.wrapping_add(t0 >> 51); t0 &= m;
     Fe { l: [t0 as u64, t1 as u64, t2 as u64, t3 as u64, t4 as u64] }
 }
 
 pub fn fe_sq(a: Fe) -> Fe { fe_mul(a, a) }
 
-pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe {
+#[partial] pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe {
     let mut i: usize = 0;
-    while i < k { a = fe_sq(a); i += 1; }
+    while i < k { a = fe_sq(a); i = i.saturating_add(1); }
     a
 }
 
 /// Compute `z^(2^252 - 3)` — shared core for both `fe_inv` and Ed25519 square root!
-pub fn fe_pow22523(z: Fe) -> Fe {
+#[partial] pub fn fe_pow22523(z: Fe) -> Fe {
     let z2 = fe_sq(z);
     let z9 = fe_mul(fe_pow2k(z2, 2), z);
     let z11 = fe_mul(z9, z2);
@@ -85,7 +89,7 @@ pub fn fe_pow22523(z: Fe) -> Fe {
 }
 
 /// Multiplicative inverse `z^(p - 2) mod p` (`p - 2 = 2^255 - 21 = 8 * (2^252 - 3) + 3`).
-pub fn fe_inv(z: Fe) -> Fe {
+#[partial] pub fn fe_inv(z: Fe) -> Fe {
     let z3 = fe_mul(fe_sq(z), z);
     fe_mul(fe_pow2k(fe_pow22523(z), 3), z3)
 }
@@ -104,19 +108,18 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
     ] }
 }
 
-pub fn fe_to_bytes(f: Fe) -> [u8; 32] {
+#[partial] pub fn fe_to_bytes(f: Fe) -> [u8; 32] {
     let mut t = fe_carry(fe_carry(f));
-    // Conditional subtract p = 2^255 - 19 if t >= p
-    let mut q = (t.l[0] + 19) >> 51;
-    q = (t.l[1] + q) >> 51;
-    q = (t.l[2] + q) >> 51;
-    q = (t.l[3] + q) >> 51;
-    q = (t.l[4] + q) >> 51;
-    t.l[0] += 19 * q;
-    let mut c = t.l[0] >> 51; t.l[0] &= M51; t.l[1] += c;
-    c = t.l[1] >> 51; t.l[1] &= M51; t.l[2] += c;
-    c = t.l[2] >> 51; t.l[2] &= M51; t.l[3] += c;
-    c = t.l[3] >> 51; t.l[3] &= M51; t.l[4] += c;
+    let mut q = t.l[0].wrapping_add(19) >> 51;
+    q = t.l[1].wrapping_add(q) >> 51;
+    q = t.l[2].wrapping_add(q) >> 51;
+    q = t.l[3].wrapping_add(q) >> 51;
+    q = t.l[4].wrapping_add(q) >> 51;
+    t.l[0] = t.l[0].wrapping_add(19u64.wrapping_mul(q));
+    let mut c = t.l[0] >> 51; t.l[0] &= M51; t.l[1] = t.l[1].wrapping_add(c);
+    c = t.l[1] >> 51; t.l[1] &= M51; t.l[2] = t.l[2].wrapping_add(c);
+    c = t.l[2] >> 51; t.l[2] &= M51; t.l[3] = t.l[3].wrapping_add(c);
+    c = t.l[3] >> 51; t.l[3] &= M51; t.l[4] = t.l[4].wrapping_add(c);
     t.l[4] &= M51;
 
     let w0 = t.l[0] | (t.l[1] << 51);
@@ -127,22 +130,26 @@ pub fn fe_to_bytes(f: Fe) -> [u8; 32] {
     let b2 = w2.to_le_bytes(); let b3 = w3.to_le_bytes();
     let mut out = [0u8; 32];
     let mut i: usize = 0;
-    while i < 8 { out[i] = b0[i]; out[8 + i] = b1[i]; out[16 + i] = b2[i]; out[24 + i] = b3[i]; i += 1; }
+    while i < 8 {
+        out[i] = b0[i]; out[8usize.saturating_add(i)] = b1[i];
+        out[16usize.saturating_add(i)] = b2[i]; out[24usize.saturating_add(i)] = b3[i];
+        i = i.saturating_add(1);
+    }
     out
 }
 
-pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
+#[partial] pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
     let mask = 0u64.wrapping_sub(swap & 1);
     let mut i: usize = 0;
     while i < 5 {
         let d = (a.l[i] ^ b.l[i]) & mask;
         a.l[i] ^= d; b.l[i] ^= d;
-        i += 1;
+        i = i.saturating_add(1);
     }
 }
 
 /// RFC 7748 §5 X25519 scalar multiplication `k * u`.
-pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
+#[partial] pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
     let mut k = *scalar;
     k[0] &= 248; k[31] &= 127; k[31] |= 64;
     let mut ub = *u_bytes;
@@ -154,7 +161,8 @@ pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
     let mut swap: u64 = 0;
     let mut t: i32 = 254;
     while t >= 0 {
-        let kt = ((k[(t >> 3) as usize] >> (t & 7)) & 1) as u64;
+        let idx = (t >> 3) as usize;
+        let kt = if idx < 32 { ((k[idx].wrapping_shr((t & 7) as u32)) & 1) as u64 } else { 0 };
         swap ^= kt;
         fe_cswap(&mut x_2, &mut x_3, swap);
         fe_cswap(&mut z_2, &mut z_3, swap);
@@ -172,14 +180,14 @@ pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
         z_3 = fe_mul(x_1, fe_sq(fe_sub(da, cb)));
         x_2 = fe_mul(aa, bb);
         z_2 = fe_mul(e, fe_add(aa, fe_mul(a24, e)));
-        t -= 1;
+        t = t.wrapping_sub(1);
     }
     fe_cswap(&mut x_2, &mut x_3, swap);
     fe_cswap(&mut z_2, &mut z_3, swap);
     fe_to_bytes(fe_mul(x_2, fe_inv(z_2)))
 }
 
-pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
+#[partial] pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
     let mut base = [0u8; 32];
     base[0] = 9;
     x25519(secret, &base)

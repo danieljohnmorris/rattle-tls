@@ -67,12 +67,12 @@ fn push_u24(out: &mut Vec<u8>, v: u32) {
 }
 
 fn rd_u16(b: &[u8], off: usize) -> Result<u16, WireError> {
-    if off + 2 > b.len() { return Err(WireError::Truncated); }
+    if b.len() < 2 || off > b.len() - 2 { return Err(WireError::Truncated); }
     Ok(((b[off] as u16) << 8) | (b[off + 1] as u16))
 }
 
 fn rd_u24(b: &[u8], off: usize) -> Result<usize, WireError> {
-    if off + 3 > b.len() { return Err(WireError::Truncated); }
+    if b.len() < 3 || off > b.len() - 3 { return Err(WireError::Truncated); }
     Ok(((b[off] as usize) << 16) | ((b[off + 1] as usize) << 8) | (b[off + 2] as usize))
 }
 
@@ -81,7 +81,7 @@ pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireEr
     if payload.len() > (MAX_RECORD_CIPHERTEXT as usize) { return Err(WireError::RecordOverflow); }
     let clen = payload.len() as u32;
     if validate_record_lengths(0, clen) == 0 { return Err(WireError::RecordOverflow); }
-    let mut out = Vec::with_capacity(5 + payload.len());
+    let mut out = Vec::with_capacity(payload.len().saturating_add(5));
     out.push(content_type);
     out.push(0x03);
     out.push(0x03);
@@ -99,18 +99,19 @@ pub fn build_record_aad(ciphertext_len: usize) -> Result<[u8; 5], WireError> {
 /// Build TLSInnerPlaintext (`content || content_type`) with proved plaintext length check.
 pub fn build_inner_plaintext(content: &[u8], content_type: u8) -> Result<Vec<u8>, WireError> {
     if content.len() > (MAX_RECORD_PLAINTEXT as usize) { return Err(WireError::RecordOverflow); }
-    let mut out = Vec::with_capacity(content.len() + 1);
+    let mut out = Vec::with_capacity(content.len().saturating_add(1));
     out.extend_from_slice(content);
     out.push(content_type);
     Ok(out)
 }
 
 /// Strip RFC 8446 §5.4 trailing zero padding from decrypted TLSInnerPlaintext -> `(content_type, payload_len)`.
+#[partial]
 pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError> {
     let mut i = decrypted.len();
     while i > 0 {
-        i -= 1;
-        if decrypted[i] != 0 {
+        i = i.saturating_sub(1);
+        if i < decrypted.len() && decrypted[i] != 0 {
             return Ok((decrypted[i], i));
         }
     }
@@ -119,7 +120,7 @@ pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError>
 
 /// Wrap a handshake payload with its 4-byte `[hs_type, u24 len]` header.
 pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4 + body.len());
+    let mut out = Vec::with_capacity(body.len().saturating_add(4));
     out.push(hs_type);
     push_u24(&mut out, body.len() as u32);
     out.extend_from_slice(body);
@@ -132,7 +133,7 @@ pub fn peek_handshake(buf: &[u8]) -> Result<Option<(u8, usize)>, WireError> {
     let hs_type = buf[0];
     let body_len = rd_u24(buf, 1)?;
     if body_len > 65_536 { return Err(WireError::RecordOverflow); }
-    let total = 4 + body_len;
+    let total = body_len.saturating_add(4);
     if buf.len() < total { return Ok(None); }
     Ok(Some((hs_type, total)))
 }
@@ -164,9 +165,9 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
     // 1. SNI extension (0x0000)
     if !sni.is_empty() && sni.len() < 256 {
         let sb = sni.as_bytes();
-        let entry_len = (sb.len() + 3) as u16;
+        let entry_len = (sb.len() as u16).saturating_add(3);
         push_u16(&mut exts, EXT_SERVER_NAME);
-        push_u16(&mut exts, entry_len + 2);
+        push_u16(&mut exts, entry_len.saturating_add(2));
         push_u16(&mut exts, entry_len);
         exts.push(0); // host_name
         push_u16(&mut exts, sb.len() as u16);
@@ -203,73 +204,89 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
 }
 
 /// Decode a `ClientHello` handshake body (without the 4-byte handshake header).
+#[partial]
 pub fn decode_client_hello(body: &[u8]) -> Result<ParsedClientHello, WireError> {
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
     let mut off: usize = 34;
-    let sid_len = body[off] as usize; off += 1;
-    if off + sid_len + 2 > body.len() { return Err(WireError::Truncated); }
-    let session_id = body[off..off + sid_len].to_vec();
-    off += sid_len;
+    let sid_len = body[off] as usize;
+    off = off.saturating_add(1);
+    let Some(sid_end) = off.checked_add(sid_len) else { return Err(WireError::Truncated); };
+    let Some(min_end) = sid_end.checked_add(2) else { return Err(WireError::Truncated); };
+    if min_end > body.len() { return Err(WireError::Truncated); }
+    let session_id = body[off..sid_end].to_vec();
+    off = sid_end;
 
-    let cs_len = rd_u16(body, off)? as usize; off += 2;
-    if off + cs_len > body.len() || (cs_len & 1) != 0 { return Err(WireError::InvalidHandshake); }
+    let cs_len = rd_u16(body, off)? as usize;
+    off = off.saturating_add(2);
+    let Some(cs_end) = off.checked_add(cs_len) else { return Err(WireError::InvalidHandshake); };
+    if cs_end > body.len() || (cs_len & 1) != 0 { return Err(WireError::InvalidHandshake); }
     let mut has_chacha = false;
     let mut i: usize = 0;
     while i < cs_len {
-        if rd_u16(body, off + i)? == CIPHER_CHACHA20_POLY1305_SHA256 { has_chacha = true; }
-        i += 2;
+        if rd_u16(body, off.saturating_add(i))? == CIPHER_CHACHA20_POLY1305_SHA256 { has_chacha = true; }
+        i = i.saturating_add(2);
     }
     if !has_chacha { return Err(WireError::UnsupportedCipher); }
-    off += cs_len;
+    off = cs_end;
 
     if off >= body.len() { return Err(WireError::Truncated); }
-    let comp_len = body[off] as usize; off += 1 + comp_len;
-    if off + 2 > body.len() { return Err(WireError::Truncated); }
-    let exts_len = rd_u16(body, off)? as usize; off += 2;
-    if off + exts_len > body.len() { return Err(WireError::Truncated); }
-    let exts_end = off + exts_len;
+    let comp_len = body[off] as usize;
+    let Some(after_comp) = off.checked_add(comp_len.saturating_add(1)) else { return Err(WireError::Truncated); };
+    off = after_comp;
+    let Some(exts_hdr_end) = off.checked_add(2) else { return Err(WireError::Truncated); };
+    if exts_hdr_end > body.len() { return Err(WireError::Truncated); }
+    let exts_len = rd_u16(body, off)? as usize;
+    off = exts_hdr_end;
+    let Some(exts_end) = off.checked_add(exts_len) else { return Err(WireError::Truncated); };
+    if exts_end > body.len() { return Err(WireError::Truncated); }
 
     let mut has_tls13 = false;
     let mut has_x25519 = false;
     let mut x25519_pub = [0u8; 32];
     let mut sni = String::new();
-    while off + 4 <= exts_end {
+    while off <= exts_end && exts_end - off >= 4 {
         let etype = rd_u16(body, off)?;
-        let elen = rd_u16(body, off + 2)? as usize;
-        off += 4;
-        if off + elen > exts_end { return Err(WireError::Truncated); }
-        let eb = &body[off..off + elen];
+        let elen = rd_u16(body, off.saturating_add(2))? as usize;
+        off = off.saturating_add(4);
+        let Some(eend) = off.checked_add(elen) else { return Err(WireError::Truncated); };
+        if eend > exts_end || eend > body.len() { return Err(WireError::Truncated); }
+        let eb = &body[off..eend];
         if etype == EXT_SUPPORTED_VERSIONS && eb.len() >= 3 {
             let vlen = eb[0] as usize;
+            let limit = vlen.saturating_add(1);
             let mut k: usize = 1;
-            while k + 1 < eb.len() && k < 1 + vlen {
+            while k.saturating_add(1) < eb.len() && k < limit {
                 if check_tls13_version(rd_u16(eb, k)?) == 1 { has_tls13 = true; }
-                k += 2;
+                k = k.saturating_add(2);
             }
         } else if etype == EXT_KEY_SHARE && eb.len() >= 2 {
             let list_len = rd_u16(eb, 0)? as usize;
             let mut k: usize = 2;
-            let end = if 2 + list_len <= eb.len() { 2 + list_len } else { eb.len() };
-            while k + 4 <= end {
+            let raw_end = list_len.saturating_add(2);
+            let end = if raw_end <= eb.len() { raw_end } else { eb.len() };
+            while k <= end && end - k >= 4 {
                 let grp = rd_u16(eb, k)?;
-                let klen = rd_u16(eb, k + 2)? as usize;
-                k += 4;
-                if k + klen > end { break; }
-                if grp == GROUP_X25519 && klen == 32 {
-                    x25519_pub.copy_from_slice(&eb[k..k + 32]);
+                let klen = rd_u16(eb, k.saturating_add(2))? as usize;
+                k = k.saturating_add(4);
+                let Some(kend) = k.checked_add(klen) else { break; };
+                if kend > end || kend > eb.len() { break; }
+                if grp == GROUP_X25519 && klen == 32 && kend - k == 32 {
+                    x25519_pub.copy_from_slice(&eb[k..kend]);
                     has_x25519 = true;
                 }
-                k += klen;
+                k = kend;
             }
         } else if etype == EXT_SERVER_NAME && eb.len() >= 5 {
             let nlen = rd_u16(eb, 3)? as usize;
-            if 5 + nlen <= eb.len() {
-                if let Ok(s) = core::str::from_utf8(&eb[5..5 + nlen]) { sni = String::from(s); }
+            if let Some(nend) = nlen.checked_add(5) {
+                if nend <= eb.len() {
+                    if let Ok(s) = core::str::from_utf8(&eb[5..nend]) { sni = String::from(s); }
+                }
             }
         }
-        off += elen;
+        off = eend;
     }
     if !has_tls13 { return Err(WireError::UnsupportedVersion); }
     if !has_x25519 { return Err(WireError::MissingKeyShare); }
@@ -304,28 +321,35 @@ pub fn encode_server_hello(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u
 }
 
 /// Decode a `ServerHello` handshake body, enforcing TLS 1.3 anti-downgrade via proved `check_tls13_version`.
+#[partial]
 pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> {
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
     let mut off: usize = 34;
-    let sid_len = body[off] as usize; off += 1 + sid_len;
-    if off + 5 > body.len() { return Err(WireError::Truncated); }
-    let cipher = rd_u16(body, off)?; off += 2;
+    let sid_len = body[off] as usize;
+    let Some(after_sid) = off.checked_add(sid_len.saturating_add(1)) else { return Err(WireError::Truncated); };
+    off = after_sid;
+    let Some(hdr_end) = off.checked_add(5) else { return Err(WireError::Truncated); };
+    if hdr_end > body.len() { return Err(WireError::Truncated); }
+    let cipher = rd_u16(body, off)?;
+    off = off.saturating_add(2);
     if cipher != CIPHER_CHACHA20_POLY1305_SHA256 { return Err(WireError::UnsupportedCipher); }
-    off += 1; // legacy_compression_method
-    let exts_len = rd_u16(body, off)? as usize; off += 2;
-    if off + exts_len > body.len() { return Err(WireError::Truncated); }
-    let end = off + exts_len;
+    off = off.saturating_add(1); // legacy_compression_method
+    let exts_len = rd_u16(body, off)? as usize;
+    off = off.saturating_add(2);
+    let Some(end) = off.checked_add(exts_len) else { return Err(WireError::Truncated); };
+    if end > body.len() { return Err(WireError::Truncated); }
     let mut ver_ok = false;
     let mut has_ks = false;
     let mut x25519_pub = [0u8; 32];
-    while off + 4 <= end {
+    while off <= end && end - off >= 4 {
         let etype = rd_u16(body, off)?;
-        let elen = rd_u16(body, off + 2)? as usize;
-        off += 4;
-        if off + elen > end { return Err(WireError::Truncated); }
-        let eb = &body[off..off + elen];
+        let elen = rd_u16(body, off.saturating_add(2))? as usize;
+        off = off.saturating_add(4);
+        let Some(eend) = off.checked_add(elen) else { return Err(WireError::Truncated); };
+        if eend > end || eend > body.len() { return Err(WireError::Truncated); }
+        let eb = &body[off..eend];
         if etype == EXT_SUPPORTED_VERSIONS && eb.len() == 2 {
             if check_tls13_version(rd_u16(eb, 0)?) == 1 { ver_ok = true; }
         } else if etype == EXT_KEY_SHARE && eb.len() == 36 {
@@ -336,7 +360,7 @@ pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> 
                 has_ks = true;
             }
         }
-        off += elen;
+        off = eend;
     }
     if !ver_ok { return Err(WireError::UnsupportedVersion); }
     if !has_ks { return Err(WireError::MissingKeyShare); }
@@ -346,8 +370,8 @@ pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> 
 pub fn encode_encrypted_extensions() -> Vec<u8> { wrap_handshake(HS_ENCRYPTED_EXTENSIONS, &[0u8, 0u8]) }
 
 pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
-    let entry_len = 3 + cert_der.len() + 2;
-    let mut body: Vec<u8> = Vec::with_capacity(4 + entry_len);
+    let entry_len = cert_der.len().saturating_add(5);
+    let mut body: Vec<u8> = Vec::with_capacity(entry_len.saturating_add(4));
     body.push(0); // certificate_request_context len = 0
     push_u24(&mut body, entry_len as u32);
     push_u24(&mut body, cert_der.len() as u32);
@@ -360,17 +384,20 @@ pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
 pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> {
     if body.is_empty() { return Err(WireError::Truncated); }
     let ctx_len = body[0] as usize;
-    let off = 1 + ctx_len;
+    let off = ctx_len.saturating_add(1);
     let list_len = rd_u24(body, off)?;
-    if off + 3 + list_len > body.len() || list_len < 5 { return Err(WireError::InvalidHandshake); }
-    let cert_len = rd_u24(body, off + 3)?;
-    let start = off + 6;
-    if start + cert_len > body.len() { return Err(WireError::Truncated); }
-    Ok(body[start..start + cert_len].to_vec())
+    let Some(list_start) = off.checked_add(3) else { return Err(WireError::InvalidHandshake); };
+    let Some(list_end) = list_start.checked_add(list_len) else { return Err(WireError::InvalidHandshake); };
+    if list_end > body.len() || list_len < 5 { return Err(WireError::InvalidHandshake); }
+    let cert_len = rd_u24(body, list_start)?;
+    let Some(start) = list_start.checked_add(3) else { return Err(WireError::Truncated); };
+    let Some(cend) = start.checked_add(cert_len) else { return Err(WireError::Truncated); };
+    if cend > body.len() { return Err(WireError::Truncated); }
+    Ok(body[start..cend].to_vec())
 }
 
 pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> {
-    let mut body: Vec<u8> = Vec::with_capacity(4 + sig.len());
+    let mut body: Vec<u8> = Vec::with_capacity(sig.len().saturating_add(4));
     push_u16(&mut body, sig_scheme);
     push_u16(&mut body, sig.len() as u16);
     body.extend_from_slice(sig);
@@ -381,17 +408,19 @@ pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireErro
     if body.len() < 4 { return Err(WireError::Truncated); }
     let scheme = rd_u16(body, 0)?;
     let slen = rd_u16(body, 2)? as usize;
-    if 4 + slen > body.len() { return Err(WireError::Truncated); }
-    Ok((scheme, body[4..4 + slen].to_vec()))
+    let Some(send) = slen.checked_add(4) else { return Err(WireError::Truncated); };
+    if send > body.len() { return Err(WireError::Truncated); }
+    Ok((scheme, body[4..send].to_vec()))
 }
 
 /// Build the exact RFC 8446 §4.4.3 `CertificateVerify` signing transcript:
 /// `64 × 0x20 || context_string || 0x00 || transcript_hash`.
+#[partial]
 pub fn build_cert_verify_input(server: bool, transcript_hash: &[u8; 32]) -> Vec<u8> {
     let ctx: &[u8] = if server { b"TLS 1.3, server CertificateVerify" } else { b"TLS 1.3, client CertificateVerify" };
-    let mut out = Vec::with_capacity(64 + ctx.len() + 1 + 32);
+    let mut out = Vec::with_capacity(ctx.len().saturating_add(97));
     let mut i: usize = 0;
-    while i < 64 { out.push(0x20); i += 1; }
+    while i < 64 { out.push(0x20); i = i.saturating_add(1); }
     out.extend_from_slice(ctx);
     out.push(0x00);
     out.extend_from_slice(transcript_hash);

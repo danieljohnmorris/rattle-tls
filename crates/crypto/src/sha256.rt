@@ -15,21 +15,26 @@ const K256: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-fn rotr32(x: u32, n: u32) -> u32 { (x >> n) | (x << (32 - n)) }
+fn rotr32(x: u32, n: u32) -> u32 { x.wrapping_shr(n) | x.wrapping_shl(32u32.wrapping_sub(n)) }
 
-fn sha256_compress(st: &mut [u32; 8], blk: &[u8]) {
+#[partial] fn sha256_compress(st: &mut [u32; 8], blk: &[u8]) {
+    if blk.len() < 64 { return; }
     let mut w = [0u32; 64];
     let mut i: usize = 0;
     while i < 16 {
-        let b = i * 4;
-        w[i] = ((blk[b] as u32) << 24) | ((blk[b + 1] as u32) << 16) | ((blk[b + 2] as u32) << 8) | (blk[b + 3] as u32);
-        i += 1;
+        let b = i.wrapping_mul(4);
+        if b.saturating_add(3) < blk.len() {
+            w[i] = ((blk[b] as u32) << 24) | ((blk[b + 1] as u32) << 16) | ((blk[b + 2] as u32) << 8) | (blk[b + 3] as u32);
+        }
+        i = i.saturating_add(1);
     }
-    while i < 64 {
-        let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
-        let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        i += 1;
+    let mut wi: usize = 16;
+    while wi < 64 {
+        let w15 = w[wi.saturating_sub(15)]; let w2 = w[wi.saturating_sub(2)];
+        let s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >> 3);
+        let s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >> 10);
+        w[wi] = w[wi.saturating_sub(16)].wrapping_add(s0).wrapping_add(w[wi.saturating_sub(7)]).wrapping_add(s1);
+        wi = wi.saturating_add(1);
     }
     let mut a = st[0]; let mut b = st[1]; let mut c = st[2]; let mut d = st[3];
     let mut e = st[4]; let mut f = st[5]; let mut g = st[6]; let mut h = st[7];
@@ -43,7 +48,7 @@ fn sha256_compress(st: &mut [u32; 8], blk: &[u8]) {
         let t2 = s0.wrapping_add(maj);
         h = g; g = f; f = e; e = d.wrapping_add(t1);
         d = c; c = b; b = a; a = t1.wrapping_add(t2);
-        r += 1;
+        r = r.saturating_add(1);
     }
     st[0] = st[0].wrapping_add(a); st[1] = st[1].wrapping_add(b);
     st[2] = st[2].wrapping_add(c); st[3] = st[3].wrapping_add(d);
@@ -52,152 +57,116 @@ fn sha256_compress(st: &mut [u32; 8], blk: &[u8]) {
 }
 
 /// Compute FIPS 180-4 SHA-256 digest of `data`.
-pub fn sha256(data: &[u8]) -> [u8; 32] {
+#[partial] pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut st: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
     ];
     let mut off: usize = 0;
-    while off + 64 <= data.len() {
-        sha256_compress(&mut st, &data[off..off + 64]);
-        off += 64;
+    while off <= data.len() && data.len() - off >= 64 {
+        let end = off.saturating_add(64);
+        if end <= data.len() { sha256_compress(&mut st, &data[off..end]); }
+        off = end;
     }
-    let rem = data.len() - off;
+    let rem = data.len().saturating_sub(off);
     let mut pad = [0u8; 128];
     let mut i: usize = 0;
-    while i < rem { pad[i] = data[off + i]; i += 1; }
-    pad[rem] = 0x80;
+    while i < rem && i < 127 && off.saturating_add(i) < data.len() {
+        pad[i] = data[off.saturating_add(i)]; i = i.saturating_add(1);
+    }
+    if rem < 128 { pad[rem] = 0x80; }
     let total_blk = if rem < 56 { 64usize } else { 128usize };
     let bits = (data.len() as u64).wrapping_mul(8);
     let bb = bits.to_be_bytes();
+    let base = total_blk.saturating_sub(8);
     let mut k: usize = 0;
-    while k < 8 { pad[total_blk - 8 + k] = bb[k]; k += 1; }
+    while k < 8 { let idx = base.saturating_add(k); if idx < 128 { pad[idx] = bb[k]; } k = k.saturating_add(1); }
     sha256_compress(&mut st, &pad[..64]);
     if total_blk == 128 { sha256_compress(&mut st, &pad[64..128]); }
     let mut out = [0u8; 32];
     let mut j: usize = 0;
     while j < 8 {
-        let b = st[j].to_be_bytes();
-        out[j * 4] = b[0]; out[j * 4 + 1] = b[1]; out[j * 4 + 2] = b[2]; out[j * 4 + 3] = b[3];
-        j += 1;
+    let b = st[j].to_be_bytes(); let o = j.wrapping_mul(4);
+        if o.saturating_add(3) < 32 { out[o] = b[0]; out[o + 1] = b[1]; out[o + 2] = b[2]; out[o + 3] = b[3]; }
+        j = j.saturating_add(1);
     }
     out
 }
-
-/// Constant-time byte-slice equality comparison.
-pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+#[partial] pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() { return false; }
-    let mut diff: u8 = 0;
-    let mut i: usize = 0;
-    while i < a.len() { diff |= a[i] ^ b[i]; i += 1; }
+    let mut diff: u8 = 0; let mut i: usize = 0;
+    while i < a.len() && i < b.len() { diff |= a[i] ^ b[i]; i = i.saturating_add(1); }
     diff == 0
 }
-
-/// RFC 2104 HMAC-SHA256.
-pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+#[partial] pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut k_blk = [0u8; 64];
     if key.len() > 64 {
-        let kh = sha256(key);
-        let mut i: usize = 0;
-        while i < 32 { k_blk[i] = kh[i]; i += 1; }
+        let kh = sha256(key); let mut i: usize = 0;
+        while i < 32 { k_blk[i] = kh[i]; i = i.saturating_add(1); }
     } else {
         let mut i: usize = 0;
-        while i < key.len() { k_blk[i] = key[i]; i += 1; }
+        while i < key.len() && i < 64 { k_blk[i] = key[i]; i = i.saturating_add(1); }
     }
-    let mut inner = Vec::with_capacity(64 + msg.len());
-    let mut i: usize = 0;
-    while i < 64 { inner.push(k_blk[i] ^ 0x36); i += 1; }
+    let mut inner = Vec::with_capacity(msg.len().saturating_add(64)); let mut i: usize = 0;
+    while i < 64 { inner.push(k_blk[i] ^ 0x36); i = i.saturating_add(1); }
     inner.extend_from_slice(msg);
     let ih = sha256(inner.as_slice());
-
-    let mut outer = [0u8; 96];
-    let mut j: usize = 0;
-    while j < 64 { outer[j] = k_blk[j] ^ 0x5c; j += 1; }
+    let mut outer = [0u8; 96]; let mut j: usize = 0;
+    while j < 64 { outer[j] = k_blk[j] ^ 0x5c; j = j.saturating_add(1); }
     let mut m: usize = 0;
-    while m < 32 { outer[64 + m] = ih[m]; m += 1; }
+    while m < 32 { outer[64usize.saturating_add(m)] = ih[m]; m = m.saturating_add(1); }
     sha256(&outer)
 }
-
-/// RFC 5869 HKDF-Extract (SHA-256).
-pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
-    if salt.is_empty() { let z = [0u8; 32]; hmac_sha256(&z, ikm) }
-    else { hmac_sha256(salt, ikm) }
+#[partial] pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
+    if salt.is_empty() { let z = [0u8; 32]; hmac_sha256(&z, ikm) } else { hmac_sha256(salt, ikm) }
 }
-
-/// RFC 5869 HKDF-Expand (SHA-256).
-pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(out_len);
-    let mut prev: Vec<u8> = Vec::new();
-    let mut ctr: u8 = 1;
+#[partial] pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(out_len); let mut prev: Vec<u8> = Vec::new(); let mut ctr: u8 = 1;
     while out.len() < out_len {
-        let mut input = Vec::with_capacity(prev.len() + info.len() + 1);
-        input.extend_from_slice(prev.as_slice());
-        input.extend_from_slice(info);
-        input.push(ctr);
-        let t = hmac_sha256(prk, input.as_slice());
-        prev = t.to_vec();
-        let need = out_len - out.len();
-        let take = if need < 32 { need } else { 32 };
+        let mut input = Vec::with_capacity(prev.len().saturating_add(info.len()).saturating_add(1));
+        input.extend_from_slice(prev.as_slice()); input.extend_from_slice(info); input.push(ctr);
+        let t = hmac_sha256(prk, input.as_slice()); prev = t.to_vec();
+        let need = out_len.saturating_sub(out.len()); let take = if need < 32 { need } else { 32 };
         out.extend_from_slice(&t[..take]);
         if ctr == 255 { break; }
-        ctr += 1;
+        ctr = ctr.saturating_add(1);
     }
     out
 }
-
-/// RFC 8446 §7.1 `HKDF-Expand-Label(Secret, Label, Context, Length)`.
-pub fn hkdf_expand_label(secret: &[u8; 32], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
-    let mut info = Vec::with_capacity(2 + 1 + 6 + label.len() + 1 + context.len());
-    info.push(((out_len >> 8) & 0xff) as u8);
-    info.push((out_len & 0xff) as u8);
-    info.push((6 + label.len()) as u8);
-    info.extend_from_slice(b"tls13 ");
-    info.extend_from_slice(label);
-    info.push(context.len() as u8);
-    info.extend_from_slice(context);
+#[partial] pub fn hkdf_expand_label(secret: &[u8; 32], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
+    let mut info = Vec::with_capacity(label.len().saturating_add(context.len()).saturating_add(10));
+    info.push(((out_len >> 8) & 0xff) as u8); info.push((out_len & 0xff) as u8);
+    info.push((label.len().saturating_add(6)) as u8); info.extend_from_slice(b"tls13 ");
+    info.extend_from_slice(label); info.push(context.len() as u8); info.extend_from_slice(context);
     hkdf_expand(secret, info.as_slice(), out_len)
 }
-
-/// RFC 8446 §7.1 `Derive-Secret(Secret, Label, Transcript-Hash)`.
-pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]) -> [u8; 32] {
-    let v = hkdf_expand_label(secret, label, transcript_hash, 32);
-    let mut out = [0u8; 32];
+#[partial] pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]) -> [u8; 32] {
+    let v = hkdf_expand_label(secret, label, transcript_hash, 32); let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
     out
 }
-
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
 pub struct TrafficKeys { pub key: [u8; 32], pub iv: [u8; 12] }
-
-pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys {
+#[partial] pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys {
     let kv = hkdf_expand_label(traffic_secret, b"key", &[], 32);
     let ivv = hkdf_expand_label(traffic_secret, b"iv", &[], 12);
-    let mut key = [0u8; 32];
-    let mut iv = [0u8; 12];
+    let mut key = [0u8; 32]; let mut iv = [0u8; 12];
     if kv.len() >= 32 { key.copy_from_slice(&kv[..32]); }
     if ivv.len() >= 12 { iv.copy_from_slice(&ivv[..12]); }
     TrafficKeys { key, iv }
 }
-
-/// RFC 8446 §5.3 per-record AEAD nonce (`iv XOR padded_u64_be(seq)`).
-pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12] {
-    let mut nonce = *iv;
-    let sb = seq.to_be_bytes();
-    let mut i: usize = 0;
-    while i < 8 { nonce[4 + i] ^= sb[i]; i += 1; }
+#[partial] pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12] {
+    let mut nonce = *iv; let sb = seq.to_be_bytes(); let mut i: usize = 0;
+    while i < 8 { let idx = 4usize.saturating_add(i); if idx < 12 { nonce[idx] ^= sb[i]; } i = i.saturating_add(1); }
     nonce
 }
-
-pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32] {
-    let v = hkdf_expand_label(base_secret, b"finished", &[], 32);
-    let mut out = [0u8; 32];
+#[partial] pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32] {
+    let v = hkdf_expand_label(base_secret, b"finished", &[], 32); let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
     out
 }
-
-pub fn compute_verify_data(base_secret: &[u8; 32], transcript_hash: &[u8; 32]) -> [u8; 32] {
-    let fk = derive_finished_key(base_secret);
-    hmac_sha256(&fk, transcript_hash)
+#[partial] pub fn compute_verify_data(base_secret: &[u8; 32], transcript_hash: &[u8; 32]) -> [u8; 32] {
+    let fk = derive_finished_key(base_secret); hmac_sha256(&fk, transcript_hash)
 }
 
 #[derive(Clone, Copy, Drop)]
@@ -207,7 +176,7 @@ pub struct HandshakeSecrets {
     pub server_hs_traffic: [u8; 32],
 }
 
-pub fn tls13_handshake_secrets(shared_secret: &[u8; 32], ch_sh_hash: &[u8; 32]) -> HandshakeSecrets {
+#[partial] pub fn tls13_handshake_secrets(shared_secret: &[u8; 32], ch_sh_hash: &[u8; 32]) -> HandshakeSecrets {
     let zero = [0u8; 32];
     let empty_hash = sha256(&[]);
     let early = hkdf_extract(&zero, &zero);
@@ -225,7 +194,7 @@ pub struct AppSecrets {
     pub server_app_traffic: [u8; 32],
 }
 
-pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]) -> AppSecrets {
+#[partial] pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]) -> AppSecrets {
     let zero = [0u8; 32];
     let empty_hash = sha256(&[]);
     let derived_hs = derive_secret(handshake_secret, b"derived", &empty_hash);
