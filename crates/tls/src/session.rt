@@ -149,7 +149,8 @@ pub fn alpn_name(code: u8) -> Option<&'static str> {
 #[derive(Clone, Drop)]
 pub struct ClientConfig {
     pub server_name: String,
-    pub verify_ed25519_sig: bool,
+    /// DANGEROUS, testing only: see `ClientConfig::dangerous_accept_any_server_certificate`.
+    pub dangerous_accept_any_server_certificate: bool,
     pub entropy_seed: u64,
     pub os_entropy: Option<[u8; 32]>,
     pub alpn_mask: u8,
@@ -160,7 +161,7 @@ pub struct ClientConfig {
 impl ClientConfig {
     pub fn new(server_name: &str, entropy_seed: u64) -> ClientConfig {
         ClientConfig {
-            server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed,
+            server_name: String::from(server_name), dangerous_accept_any_server_certificate: false, entropy_seed,
             os_entropy: None, alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
         }
     }
@@ -168,11 +169,17 @@ impl ClientConfig {
     #[partial] #[unconfined]
     pub fn with_os_random(server_name: &str) -> ClientConfig {
         ClientConfig {
-            server_name: String::from(server_name), verify_ed25519_sig: true, entropy_seed: 0,
+            server_name: String::from(server_name), dangerous_accept_any_server_certificate: false, entropy_seed: 0,
             os_entropy: os_random_32(), alpn_mask: ALPN_MASK_NONE, offer_aes128: true, offer_chacha: true,
         }
     }
 
+    /// DANGEROUS, for testing only. Disables fail-closed CertificateVerify handling: ECDSA/RSA-PSS are also
+    /// advertised, and a server that signs with a scheme this client cannot verify is accepted. There is
+    /// no X.509 chain or hostname validation either way, so this lets any server (or MITM) through.
+    pub fn dangerous_accept_any_server_certificate(mut self) -> ClientConfig {
+        self.dangerous_accept_any_server_certificate = true; self
+    }
     pub fn with_alpn_mask(mut self, mask: u8) -> ClientConfig { self.alpn_mask = mask & 3; self }
     pub fn with_alpn_h2(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
     pub fn with_alpn_h2_only(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2; self }

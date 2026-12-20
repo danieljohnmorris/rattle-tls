@@ -356,27 +356,29 @@ fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
     der_tlv(0x30, cb.as_slice())
 }
 
-/// Extract a 32-byte Ed25519 SubjectPublicKeyInfo public key from an X.509 DER certificate.
+/// Read one DER TLV at `off` (definite length, <= 2 length bytes): `(tag, body_start, body_end)`.
+fn der_tlv_at(b: &[u8], off: usize) -> Option<(u8, usize, usize)> {
+    let l0 = *b.get(off.checked_add(1)?)? as usize;
+    let (n, hdr) = if l0 < 0x80 { (l0, 2) }
+        else if l0 == 0x81 { (*b.get(off.checked_add(2)?)? as usize, 3) }
+        else if l0 == 0x82 { ((*b.get(off.checked_add(2)?)? as usize) << 8 | *b.get(off.checked_add(3)?)? as usize, 4) }
+        else { return None; };
+    let s = off.checked_add(hdr)?; let e = s.checked_add(n)?;
+    if e > b.len() { None } else { Some((b[off], s, e)) }
+}
+
+/// Ed25519 key from the certificate's SubjectPublicKeyInfo (RFC 5280/8410): walks Certificate -> TBSCertificate
+/// -> SPKI; needs OID 1.3.101.112 (no params) + 32-byte BIT STRING, 0 unused bits. Malformed input -> `None`.
 #[partial] pub fn extract_ed25519_spki_pubkey(cert_der: &[u8]) -> Option<[u8; 32]> {
-    let pat: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
-    if cert_der.len() < 44 { return None; }
-    let limit = cert_der.len() - 44;
-    let mut i: usize = 0;
-    while i <= limit {
-        let mut ok = true; let mut k: usize = 0;
-        while k < 12 {
-            let idx = i.saturating_add(k);
-            if idx >= cert_der.len() || cert_der[idx] != pat[k] { ok = false; break; }
-            k = k.saturating_add(1);
-        }
-        if ok {
-            let s = i.saturating_add(12); let e = i.saturating_add(44);
-            if e <= cert_der.len() && e - s == 32 {
-                let mut pk = [0u8; 32]; pk.copy_from_slice(&cert_der[s..e]); return Some(pk);
-            }
-        }
-        if i == limit { break; }
-        i = i.saturating_add(1);
-    }
-    None
+    let (t, s, e) = der_tlv_at(cert_der, 0)?;
+    if t != 0x30 || e != cert_der.len() { return None; }
+    let (t, mut p, tbs_end) = der_tlv_at(cert_der, s)?;
+    if t != 0x30 { return None; }
+    if der_tlv_at(cert_der, p)?.0 == 0xa0 { p = der_tlv_at(cert_der, p)?.2; } // [0] version
+    let mut skip: usize = 0; while skip < 5 { p = der_tlv_at(cert_der, p)?.2; skip += 1; } // serial..subject
+    let (t, s, e) = der_tlv_at(cert_der, p)?;
+    if t != 0x30 || e > tbs_end { return None; }
+    let hdr: [u8; 10] = [0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    if e - s != 42 || cert_der[s..s + 10] != hdr { return None; }
+    let mut pk = [0u8; 32]; pk.copy_from_slice(&cert_der[s + 10..e]); Some(pk)
 }

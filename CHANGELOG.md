@@ -2,6 +2,18 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## [Unreleased]
+
+### Security
+- The client now fails closed: a `CertificateVerify` scheme other than Ed25519 aborts the handshake with `handshake_failure`; a bad Ed25519 key or signature aborts with `decrypt_error` (was `handshake_failure`, and unsupported schemes were silently accepted).
+- `signature_algorithms` advertises only Ed25519 by default (ECDSA P-256 and RSA-PSS were advertised but never verified).
+- `extract_ed25519_spki_pubkey` parses the certificate DER down to the `SubjectPublicKeyInfo` instead of searching for a byte pattern; malformed input and other key algorithms are rejected.
+- README and SECURITY.md state that server authentication (X.509 chain, hostname, ECDSA/RSA) is not implemented yet.
+
+### Added
+- `ClientConfig::dangerous_accept_any_server_certificate()`: explicit, off-by-default, testing-only opt-in (replaces the `verify_ed25519_sig` field). `tls_interop client` takes a `dangerous` argument.
+- `encode_client_hello_sigs` (`rattle_tls_core`), `tests/test_tls_fail_closed.rt`, SPKI parser negative tests, and ECDSA/RSA fail-closed cases in `scripts/test_openssl_interop.sh`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

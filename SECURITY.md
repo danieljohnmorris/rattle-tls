@@ -13,7 +13,8 @@
   - Mandatory transition to terminal `Closed` state on any fatal alert or authentication failure
 - **Verified by Known-Answer & Live Interop Tests (Not Side-Channel Constant-Time Proved in Hardware):**
   - Cryptographic primitives in `rattle_tls_crypto` are verified against NIST/RFC test vectors and live OpenSSL 4.1.0 interop, and use XOR-accumulate tag comparison for Poly1305. Microarchitectural timing side-channel hardening of pure-Rattle field arithmetic is out of scope for the `v0.1.0` AnTT theorem.
-  - Certificate chain/PKI WebPKI trust-store validation is intentionally minimal in `v0.1.0` (peer signature verification is enforced on `CertificateVerify`; full X.509 path/CT/OCSP validation is planned for `v0.2.0`).
+  - **Server authentication is not implemented yet.** There is no X.509 chain, trust-store, validity-date or hostname validation, and ECDSA P-256 / RSA-PSS `CertificateVerify` signatures cannot be verified. Only Ed25519 `CertificateVerify` is checked, against the key in the leaf certificate's `SubjectPublicKeyInfo` (parsed from DER), which does not tie the connection to the intended server. Do not use `rattle-tls` against untrusted networks. Full X.509 path/CT/OCSP validation is planned.
+  - **Fail closed.** The client advertises only Ed25519 in `signature_algorithms` and aborts the handshake if the server uses another scheme (`handshake_failure`) or if the Ed25519 signature or key is bad (`decrypt_error`). `ClientConfig::dangerous_accept_any_server_certificate()` is an explicit, off-by-default opt-in for interop testing only; it also advertises ECDSA/RSA-PSS and accepts them unverified, so any server or man-in-the-middle is accepted.
 
 ## Reporting a Vulnerability
 

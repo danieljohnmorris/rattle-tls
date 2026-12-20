@@ -17,6 +17,9 @@
 
 Every state transition of the RFC 8446 handshake state machine, every 64-bit AEAD record sequence number update (forbidding nonce reuse), every record length guard (`<= 16,384` plaintext / `<= 16,640` ciphertext), and fatal-alert teardown is formally proved in Rattle's native proof assistant (**AnTT**) with **`0 axioms`, `0 holes`**, and verified across `arm64-macos`, `aarch64-linux` (`FROM scratch`, `0` ARMv8.1 LSE opcodes), and `x86_64-linux`.
 
+> [!WARNING]
+> **Server authentication is not implemented yet.** The client does not validate the X.509 chain, trust anchors, validity dates or hostname, and it cannot verify ECDSA or RSA signatures. The only `CertificateVerify` scheme it checks is Ed25519, and that proves possession of the key in the presented certificate, not that the certificate belongs to the server you meant to reach. Do not use `rattle-tls` against untrusted networks. By default the client advertises only Ed25519 and aborts the handshake (`handshake_failure` / `decrypt_error`) if the server signs with anything else. `ClientConfig::dangerous_accept_any_server_certificate()` turns that off for interop testing only. See [SECURITY.md](SECURITY.md).
+
 ---
 
 ## Install (`maraca.dev`)

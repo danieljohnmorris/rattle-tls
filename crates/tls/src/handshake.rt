@@ -7,7 +7,7 @@
 
 use rattle_async_core::traits::{AsyncRead, AsyncWrite, read_exact, write_all};
 use rattle_tls_core::{
-    ALERT_BAD_RECORD_MAC, ALERT_FATAL, ALERT_HANDSHAKE_FAILURE, ALPN_H2, ALPN_HTTP11, ALPN_MASK_H2,
+    ALERT_BAD_RECORD_MAC, ALERT_DECRYPT_ERROR, ALERT_FATAL, ALERT_HANDSHAKE_FAILURE, ALPN_H2, ALPN_HTTP11, ALPN_MASK_H2,
     ALPN_MASK_HTTP11, ALPN_NONE, C_CONNECTED, C_START, C_WAIT_CERT, C_WAIT_CV, C_WAIT_EE,
     C_WAIT_FIN, CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, EV_RECV_CERT,
     EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH, EV_SEND_CH, HS_CERTIFICATE,
@@ -16,7 +16,7 @@ use rattle_tls_core::{
     build_cert_verify_input, can_exchange_app_data, client_fsm_step, decode_certificate_verify,
     decode_client_hello, decode_encrypted_extensions_alpn, decode_finished,
     decode_leaf_certificate, decode_server_hello, encode_alert, encode_certificate,
-    encode_certificate_verify, encode_client_hello_ext, encode_encrypted_extensions_alpn,
+    encode_certificate_verify, encode_client_hello_sigs, encode_encrypted_extensions_alpn,
     encode_finished, encode_record, encode_server_hello_cipher, peek_handshake,
     select_alpn_protocol, select_cipher_suite, server_fsm_step,
 };
@@ -73,9 +73,9 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     let eph_priv = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 3);
     let eph_pub = x25519_public_key(&eph_priv);
 
-    let ch_msg = encode_client_hello_ext(
+    let ch_msg = encode_client_hello_sigs(
         &client_random, &session_id, cfg.server_name.as_str(), &eph_pub,
-        cfg.alpn_mask & 3, cfg.offer_aes128, cfg.offer_chacha,
+        cfg.alpn_mask & 3, cfg.offer_aes128, cfg.offer_chacha, cfg.dangerous_accept_any_server_certificate,
     );
     let ch_rec = match encode_record(CT_HANDSHAKE, ch_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
     if write_all(&pin mut *stream, ch_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
@@ -158,14 +158,21 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
             transcript.extend_from_slice(msg.as_slice());
         } else if fsm == C_WAIT_CV && ht == HS_CERTIFICATE_VERIFY {
             let (scheme, sig) = match decode_certificate_verify(body) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
-            if cfg.verify_ed25519_sig && scheme == SIG_ED25519 {
-                let Some(pk) = extract_ed25519_spki_pubkey(leaf_cert.as_slice()) else { return Err(TlsError::CertificateVerifyFailed); };
-                if sig.len() != 64 { return Err(TlsError::CertificateVerifyFailed); }
-                let mut sig64 = [0u8; 64]; sig64.copy_from_slice(sig.as_slice());
-                let th_cv = sha256(transcript.as_slice());
-                let cv_in = build_cert_verify_input(true, &th_cv);
-                if !ed25519_verify(&pk, cv_in.as_slice(), &sig64) {
-                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+            if scheme != SIG_ED25519 && !cfg.dangerous_accept_any_server_certificate {
+                // Fail closed: only Ed25519 is verified (and advertised); RFC 8446 §6.2 handshake_failure.
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                return Err(TlsError::CertificateVerifyFailed);
+            }
+            if scheme == SIG_ED25519 {
+                // RFC 8446 §4.4.3: a bad key, signature length or signature is a decrypt_error.
+                let pk = extract_ed25519_spki_pubkey(leaf_cert.as_slice());
+                let mut sig64 = [0u8; 64];
+                let shape_ok = pk.is_some() && sig.len() == 64;
+                if shape_ok { sig64.copy_from_slice(sig.as_slice()); }
+                let cv_in = build_cert_verify_input(true, &sha256(transcript.as_slice()));
+                let sig_ok = match pk { Some(k) => shape_ok && ed25519_verify(&k, cv_in.as_slice(), &sig64), None => false };
+                if !sig_ok {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_DECRYPT_ERROR).await;
                     return Err(TlsError::CertificateVerifyFailed);
                 }
             }

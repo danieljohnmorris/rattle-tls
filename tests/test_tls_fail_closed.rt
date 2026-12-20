@@ -1,0 +1,132 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Fail-closed server authentication test. A rogue TLS 1.3 server (real key schedule, self-signed Ed25519 cert)
+//! sends a CertificateVerify the client must not accept, and reports which alert the client answered with:
+//!   1. ecdsa_secp256r1_sha256 / rsa_pss_rsae_sha256 CertificateVerify -> `handshake_failure` (40), `CertificateVerifyFailed`
+//!   2. Ed25519 CertificateVerify with a bad signature                 -> `decrypt_error` (51), `CertificateVerifyFailed`
+//!   3. the explicit `dangerous_accept_any_server_certificate()` opt-in skips (1), so the handshake proceeds to Finished
+//!   4. the default ClientHello advertises only Ed25519 in `signature_algorithms`
+
+use rattle_async::io::{read_exact, write_all};
+use rattle_async::net::SocketAddrV4;
+use rattle_async::RuntimeBuilder;
+use rattle_tls::core::{
+    CIPHER_AES_128_GCM_SHA256, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, SIG_ECDSA_P256_SHA256,
+    SIG_ED25519, SIG_RSA_PSS_RSAE_SHA256, decode_client_hello, encode_certificate, encode_certificate_verify,
+    encode_encrypted_extensions, encode_finished, encode_record, encode_server_hello_cipher,
+};
+use rattle_tls::crypto::{
+    build_self_signed_ed25519_cert, sha256, tls13_handshake_secrets, x25519, x25519_public_key,
+};
+use rattle_tls::{ClientConfig, TlsConnector, TlsError, TlsRecordCipher};
+
+/// Reads one raw record: (content type, payload).
+#[partial]
+async fn rec<S: rattle_async::io::AsyncRead>(s: &pin mut S) -> Option<(u8, Vec<u8>)> {
+    let mut h = [0u8; 5];
+    if read_exact(&pin mut *s, &mut h).await.is_err() { return None; }
+    let n = ((h[3] as usize) << 8) | (h[4] as usize);
+    let mut p: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < n { p.push(0); i += 1; }
+    if n > 0 && read_exact(&pin mut *s, p.as_mut_slice()).await.is_err() { return None; }
+    Some((h[0], p))
+}
+
+/// Rogue server: sends `scheme` + a junk signature, returns (alert description the client sent, ClientHello sig list).
+#[partial]
+async fn rogue_server<S: rattle_async::io::AsyncRead + rattle_async::io::AsyncWrite>(s: &pin mut S, scheme: u16) -> (u8, Vec<u8>) {
+    let none = (0u8, Vec::new());
+    let Some((ct, ch_rec)) = rec(&pin mut *s).await else { return none; };
+    if ct != CT_HANDSHAKE || ch_rec.len() < 4 { return none; }
+    let Ok(ch) = decode_client_hello(&ch_rec[4..]) else { return none; };
+    let sigs = sigalgs_of(ch_rec.as_slice());
+    let mut tr: Vec<u8> = Vec::new();
+    tr.extend_from_slice(ch_rec.as_slice());
+    let eph = [7u8; 32];
+    let sh = encode_server_hello_cipher(&[9u8; 32], ch.session_id.as_slice(), &x25519_public_key(&eph), CIPHER_AES_128_GCM_SHA256);
+    tr.extend_from_slice(sh.as_slice());
+    let hs = tls13_handshake_secrets(&x25519(&eph, &ch.x25519_pub), &sha256(tr.as_slice()));
+    let mut wr = TlsRecordCipher::from_secret(&hs.server_hs_traffic, CIPHER_AES_128_GCM_SHA256);
+    let mut rd = TlsRecordCipher::from_secret(&hs.client_hs_traffic, CIPHER_AES_128_GCM_SHA256);
+    let Ok(sh_rec) = encode_record(CT_HANDSHAKE, sh.as_slice()) else { return none; };
+    if write_all(&pin mut *s, sh_rec.as_slice()).await.is_err() { return none; }
+    let _ = write_all(&pin mut *s, &[CT_CHANGE_CIPHER_SPEC, 3, 3, 0, 1, 1]).await;
+    let cert = build_self_signed_ed25519_cert(&[0x44u8; 32], "rogue.invalid");
+    let mut flight: Vec<u8> = Vec::new();
+    flight.extend_from_slice(encode_encrypted_extensions().as_slice());
+    flight.extend_from_slice(encode_certificate(cert.as_slice()).as_slice());
+    flight.extend_from_slice(encode_certificate_verify(scheme, &[0x55u8; 64]).as_slice());
+    flight.extend_from_slice(encode_finished(&[0u8; 32]).as_slice());
+    let Ok(enc) = wr.encrypt_record(CT_HANDSHAKE, flight.as_slice()) else { return none; };
+    if write_all(&pin mut *s, enc.as_slice()).await.is_err() { return none; }
+    loop {
+        let Some((ct, p)) = rec(&pin mut *s).await else { return (0, sigs); };
+        if ct == CT_CHANGE_CIPHER_SPEC { continue; }
+        if ct != CT_APPLICATION_DATA { return (0, sigs); }
+        let Ok((_, plain)) = rd.decrypt_record(p.as_slice()) else { return (0, sigs); };
+        return (if plain.len() >= 2 { plain[1] } else { 0 }, sigs);
+    }
+}
+
+/// The `signature_algorithms` list (u16 pairs, big endian) of a raw ClientHello handshake message.
+fn sigalgs_of(m: &[u8]) -> Vec<u8> {
+    let mut o = 4 + 2 + 32; // header, legacy_version, random
+    o += 1 + (m[o] as usize); // session id
+    o += 2 + (((m[o] as usize) << 8) | (m[o + 1] as usize)); // cipher suites
+    o += 1 + (m[o] as usize); // compression
+    o += 2; // extensions length
+    while o + 4 <= m.len() {
+        let t = ((m[o] as usize) << 8) | (m[o + 1] as usize);
+        let l = ((m[o + 2] as usize) << 8) | (m[o + 3] as usize);
+        if t == 13 { return m[o + 6..o + 4 + l].to_vec(); }
+        o += 4 + l;
+    }
+    Vec::new()
+}
+
+/// One handshake against the rogue server: (client error, alert the server saw, advertised signature schemes).
+#[partial] #[unconfined]
+fn attempt(scheme: u16, dangerous: bool) -> Option<(TlsError, u8, Vec<u8>)> {
+    let Ok(rt) = RuntimeBuilder::new_current_thread().build_local() else { return None; };
+    rt.block_on_with(|h| async move {
+        let Ok(listener) = h.tcp_bind(SocketAddrV4::localhost(0)) else { return None; };
+        let Ok(addr) = listener.local_addr() else { return None; };
+        let srv = h.spawn(async move {
+            let Ok((mut tcp, _)) = listener.accept().await else { return (0u8, Vec::new()); };
+            rogue_server(&pin mut tcp, scheme).await
+        });
+        let Ok(tcp) = h.tcp_connect(addr).await else { return None; };
+        let mut cfg = ClientConfig::new("example.com", 5);
+        if dangerous { cfg = cfg.dangerous_accept_any_server_certificate(); }
+        let err = match TlsConnector::new(cfg).connect(tcp).await { Err(e) => e, Ok(_) => return None };
+        let Ok((alert, sigs)) = srv.await else { return None; };
+        Some((err, alert, sigs))
+    })
+}
+
+#[partial] #[unconfined]
+fn main() -> u8 {
+    let mut fails: u8 = 0;
+    for scheme in [SIG_ECDSA_P256_SHA256, SIG_RSA_PSS_RSAE_SHA256] {
+        match attempt(scheme, false) {
+            Some((TlsError::CertificateVerifyFailed, 40, sigs)) => {
+                println!("  scheme 0x{scheme:04x}: fail closed with handshake_failure(40); advertised {sigs:?}");
+                if sigs != [0x08u8, 0x07] { println!("FAIL: default signature_algorithms is not Ed25519 only"); fails += 1; }
+            }
+            _ => { println!("FAIL: scheme 0x{scheme:04x} not rejected with CertificateVerifyFailed + alert 40"); fails += 1; }
+        }
+        match attempt(scheme, true) {
+            Some((TlsError::BadRecordMac, 20, sigs)) if sigs == [0x08u8, 0x07, 0x04, 0x03, 0x08, 0x04] => {
+                println!("  scheme 0x{scheme:04x}: dangerous opt-in passes CertificateVerify, stops at the bogus Finished");
+            }
+            _ => { println!("FAIL: dangerous opt-in did not skip CertificateVerify for 0x{scheme:04x}"); fails += 1; }
+        }
+    }
+    match attempt(SIG_ED25519, false) {
+        Some((TlsError::CertificateVerifyFailed, 51, _)) => println!("  Ed25519 bad signature: decrypt_error(51)"),
+        _ => { println!("FAIL: bad Ed25519 CertificateVerify not rejected with alert 51"); fails += 1; }
+    }
+    if fails == 0 { println!("PASS: rattle-tls fail-closed server authentication"); 0 } else { 1 }
+}

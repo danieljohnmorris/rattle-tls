@@ -157,14 +157,18 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
 }
 
 /// Encode an RFC 8446 `ClientHello` with configurable ALPN (`bit0=http/1.1`, `bit1=h2`) and cipher suites.
+/// `signature_algorithms` advertises only Ed25519, the one scheme the client verifies.
 pub fn encode_client_hello_ext(
-    random: &[u8; 32],
-    session_id: &[u8],
-    sni: &str,
-    x25519_pub: &[u8; 32],
-    alpn_mask: u8,
-    offer_aes128: bool,
-    offer_chacha: bool,
+    random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32],
+    alpn_mask: u8, offer_aes128: bool, offer_chacha: bool,
+) -> Vec<u8> {
+    encode_client_hello_sigs(random, session_id, sni, x25519_pub, alpn_mask, offer_aes128, offer_chacha, false)
+}
+
+/// Like `encode_client_hello_ext`; `offer_unverified_sigs` also advertises ECDSA-P256 and RSA-PSS (testing only).
+pub fn encode_client_hello_sigs(
+    random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32],
+    alpn_mask: u8, offer_aes128: bool, offer_chacha: bool, offer_unverified_sigs: bool,
 ) -> Vec<u8> {
     let mut body: Vec<u8> = Vec::with_capacity(288);
     push_u16(&mut body, 0x0303); // legacy_version = TLS 1.2
@@ -216,13 +220,15 @@ pub fn encode_client_hello_ext(
     push_u16(&mut exts, 4);
     push_u16(&mut exts, 2);
     push_u16(&mut exts, GROUP_X25519);
-    // 4. signature_algorithms (0x000d): ed25519, ecdsa_p256_sha256, rsa_pss_rsae_sha256
+    // 4. signature_algorithms (0x000d): ed25519 only, unless the dangerous opt-in also lists ecdsa/rsa-pss
     push_u16(&mut exts, EXT_SIGNATURE_ALGORITHMS);
-    push_u16(&mut exts, 8);
-    push_u16(&mut exts, 6);
+    push_u16(&mut exts, if offer_unverified_sigs { 8 } else { 4 });
+    push_u16(&mut exts, if offer_unverified_sigs { 6 } else { 2 });
     push_u16(&mut exts, SIG_ED25519);
-    push_u16(&mut exts, SIG_ECDSA_P256_SHA256);
-    push_u16(&mut exts, SIG_RSA_PSS_RSAE_SHA256);
+    if offer_unverified_sigs {
+        push_u16(&mut exts, SIG_ECDSA_P256_SHA256);
+        push_u16(&mut exts, SIG_RSA_PSS_RSAE_SHA256);
+    }
     // 5. supported_versions (0x002b): TLS 1.3 (0x0304)
     push_u16(&mut exts, EXT_SUPPORTED_VERSIONS);
     push_u16(&mut exts, 3);

@@ -28,7 +28,7 @@ pub use wire::{
     build_record_aad, decode_certificate_verify, decode_client_hello,
     decode_encrypted_extensions_alpn, decode_finished, decode_leaf_certificate,
     decode_server_hello, encode_alert, encode_certificate, encode_certificate_verify,
-    encode_client_hello, encode_client_hello_ext, encode_encrypted_extensions,
+    encode_client_hello, encode_client_hello_ext, encode_client_hello_sigs, encode_encrypted_extensions,
     encode_encrypted_extensions_alpn, encode_finished, encode_record, encode_server_hello,
     encode_server_hello_cipher, peek_handshake, strip_inner_plaintext, wrap_handshake,
 };
