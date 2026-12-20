@@ -20,6 +20,8 @@ NEGATIVE_MUTATIONS = [
     ("skip-server-finished", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_WAIT_FIN }", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_CONNECTED }"),
     ("downgrade-tls12-accepted", "if version == TLS_VERSION_1_3 { 1 } else { 0 }", "if version >= 0x0303 { 1 } else { 0 }"),
     ("alert-ignored", "if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }", "if state == C_CLOSED { C_CLOSED }"),
+    ("unoffered-cipher-selected", "if offered_aes128 == 1 { CIPHER_AES_128_GCM_SHA256 }", "if offered_aes128 <= 1 { CIPHER_AES_128_GCM_SHA256 }"),
+    ("unoffered-alpn-selected", "if client_mask >= 2 && server_mask >= 2 { ALPN_H2 }", "if server_mask >= 2 { ALPN_H2 }"),
 ]
 
 

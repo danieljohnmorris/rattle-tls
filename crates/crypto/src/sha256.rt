@@ -155,6 +155,14 @@ pub struct TrafficKeys { pub key: [u8; 32], pub iv: [u8; 12] }
     if ivv.len() >= 12 { iv.copy_from_slice(&ivv[..12]); }
     TrafficKeys { key, iv }
 }
+#[partial] pub fn derive_traffic_keys_16(traffic_secret: &[u8; 32]) -> TrafficKeys {
+    let kv = hkdf_expand_label(traffic_secret, b"key", &[], 16);
+    let ivv = hkdf_expand_label(traffic_secret, b"iv", &[], 12);
+    let mut key = [0u8; 32]; let mut iv = [0u8; 12];
+    if kv.len() >= 16 { key[..16].copy_from_slice(&kv[..16]); }
+    if ivv.len() >= 12 { iv.copy_from_slice(&ivv[..12]); }
+    TrafficKeys { key, iv }
+}
 #[partial] pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12] {
     let mut nonce = *iv; let sb = seq.to_be_bytes(); let mut i: usize = 0;
     while i < 8 { let idx = 4usize.saturating_add(i); if idx < 12 { nonce[idx] ^= sb[i]; } i = i.saturating_add(1); }

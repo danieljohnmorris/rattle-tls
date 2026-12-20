@@ -1,29 +1,34 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle_tls_core` — Zero-OS-dependency, `#![total]` AnTT-verified RFC 8446 TLS 1.3 FSM & wire codec.
+//! `rattle_tls_core` — Zero-OS-dependency, `#![total]` AnTT-verified RFC 8446 TLS 1.3 FSM,
+//! RFC 7301 ALPN + dual-cipher selector, and wire codec.
 
 pub mod fsm;
 pub mod wire;
 
 pub use fsm::{
-    C_CLOSED, C_CONNECTED, C_START, C_WAIT_CERT, C_WAIT_CV, C_WAIT_EE, C_WAIT_FIN, C_WAIT_SH,
-    CIPHER_CHACHA20_POLY1305_SHA256, EV_FATAL_ALERT, EV_RECV_CERT, EV_RECV_CH, EV_RECV_CV,
-    EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH, EV_SEND_CH, MAX_RECORD_CIPHERTEXT, MAX_RECORD_PLAINTEXT,
-    ROLE_CLIENT, ROLE_SERVER, S_CLOSED, S_CONNECTED, S_WAIT_CH, S_WAIT_FIN, SeqStep,
-    TLS_VERSION_1_3, can_exchange_app_data, check_tls13_version, client_fsm_step, next_record_seq,
-    on_fatal_alert, server_fsm_step, validate_record_lengths,
+    ALPN_H2, ALPN_HTTP11, ALPN_MASK_H2, ALPN_MASK_H2_HTTP11, ALPN_MASK_HTTP11, ALPN_MASK_NONE,
+    ALPN_NONE, C_CLOSED, C_CONNECTED, C_START, C_WAIT_CERT, C_WAIT_CV, C_WAIT_EE, C_WAIT_FIN,
+    C_WAIT_SH, CIPHER_AES_128_GCM_SHA256, CIPHER_CHACHA20_POLY1305_SHA256, EV_FATAL_ALERT,
+    EV_RECV_CERT, EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH, EV_SEND_CH,
+    MAX_RECORD_CIPHERTEXT, MAX_RECORD_PLAINTEXT, ROLE_CLIENT, ROLE_SERVER, S_CLOSED, S_CONNECTED,
+    S_WAIT_CH, S_WAIT_FIN, SeqStep, TLS_VERSION_1_3, can_exchange_app_data, check_tls13_version,
+    client_fsm_step, next_record_seq, on_fatal_alert, select_alpn_protocol, select_cipher_suite,
+    server_fsm_step, validate_record_lengths,
 };
 pub use wire::{
     ALERT_BAD_RECORD_MAC, ALERT_CLOSE_NOTIFY, ALERT_DECODE_ERROR, ALERT_DECRYPT_ERROR, ALERT_FATAL,
     ALERT_HANDSHAKE_FAILURE, ALERT_PROTOCOL_VERSION, ALERT_RECORD_OVERFLOW,
     ALERT_UNEXPECTED_MESSAGE, ALERT_WARNING, CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC,
-    CT_HANDSHAKE, GROUP_X25519, HS_CERTIFICATE, HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO,
+    CT_HANDSHAKE, EXT_ALPN, GROUP_X25519, HS_CERTIFICATE, HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO,
     HS_ENCRYPTED_EXTENSIONS, HS_FINISHED, HS_KEY_UPDATE, HS_NEW_SESSION_TICKET, HS_SERVER_HELLO,
     ParsedClientHello, ParsedServerHello, SIG_ECDSA_P256_SHA256, SIG_ED25519,
     SIG_RSA_PSS_RSAE_SHA256, WireError, build_cert_verify_input, build_inner_plaintext,
-    build_record_aad, decode_certificate_verify, decode_client_hello, decode_finished,
-    decode_leaf_certificate, decode_server_hello, encode_alert, encode_certificate,
-    encode_certificate_verify, encode_client_hello, encode_encrypted_extensions, encode_finished,
-    encode_record, encode_server_hello, peek_handshake, strip_inner_plaintext, wrap_handshake,
+    build_record_aad, decode_certificate_verify, decode_client_hello,
+    decode_encrypted_extensions_alpn, decode_finished, decode_leaf_certificate,
+    decode_server_hello, encode_alert, encode_certificate, encode_certificate_verify,
+    encode_client_hello, encode_client_hello_ext, encode_encrypted_extensions,
+    encode_encrypted_extensions_alpn, encode_finished, encode_record, encode_server_hello,
+    encode_server_hello_cipher, peek_handshake, strip_inner_plaintext, wrap_handshake,
 };

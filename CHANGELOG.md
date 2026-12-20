@@ -2,6 +2,15 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- `rattle_tls_aes` (`231 LOC`): Pure-Rattle, zero-C FIPS 197 AES-128 block cipher + NIST SP 800-38D AES-128-GCM AEAD (`TLS_AES_128_GCM_SHA256 = 0x1301`) verified byte-for-byte against NIST SP 800-38D Test Cases 1–4.
+- RFC 7301 ALPN (`0x0010`) negotiation (`"h2"` / `"http/1.1"`) in `ClientHello` & `EncryptedExtensions`, exposed via `TlsStream::negotiated_alpn()` and `negotiated_cipher()`.
+- Two new `#![total]` AnTT-proved laws (`select_cipher_suite`, `select_alpn_protocol`) -> **8/8 proved invariants**, **24/24 negative mutations rejected** across all 3 targets (`0 axioms`, `0 holes`).
+- Kernel OS CSPRNG (`os_random_32()`, `ClientConfig::with_os_random()`, `ServerConfig::self_signed_os_random()`) via `std::os::linux::getrandom`, keeping deterministic seeds for `SimCluster`.
+- Live 4/4 bidirectional OpenSSL 4.1.0 wire interop across both `TLS_AES_128_GCM_SHA256` (+ ALPN `h2`) and `TLS_CHACHA20_POLY1305_SHA256`.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

@@ -3,28 +3,40 @@
 
 //! Generic async RFC 8446 TLS 1.3 client & server handshakes over any `AsyncRead + AsyncWrite`.
 //! Executes the AnTT-proved `client_fsm_step`, `server_fsm_step`, `can_exchange_app_data`,
-//! `check_tls13_version`, and `on_fatal_alert` functions directly on every message.
+//! `check_tls13_version`, `select_cipher_suite`, and `select_alpn_protocol` functions directly.
 
 use rattle_async_core::traits::{AsyncRead, AsyncWrite, read_exact, write_all};
 use rattle_tls_core::{
-    ALERT_BAD_RECORD_MAC, ALERT_FATAL, ALERT_HANDSHAKE_FAILURE, C_CONNECTED, C_START, C_WAIT_CERT,
-    C_WAIT_CV, C_WAIT_EE, C_WAIT_FIN, CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC,
-    CT_HANDSHAKE, EV_RECV_CERT, EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH,
-    EV_SEND_CH, HS_CERTIFICATE, HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO, HS_ENCRYPTED_EXTENSIONS,
-    HS_FINISHED, HS_SERVER_HELLO, MAX_RECORD_CIPHERTEXT, ROLE_CLIENT, ROLE_SERVER, S_CONNECTED,
-    S_WAIT_CH, SIG_ED25519, build_cert_verify_input, can_exchange_app_data, client_fsm_step,
-    decode_certificate_verify, decode_client_hello, decode_finished, decode_leaf_certificate,
-    decode_server_hello, encode_alert, encode_certificate, encode_certificate_verify,
-    encode_client_hello, encode_encrypted_extensions, encode_finished, encode_record,
-    encode_server_hello, peek_handshake, server_fsm_step,
+    ALERT_BAD_RECORD_MAC, ALERT_FATAL, ALERT_HANDSHAKE_FAILURE, ALPN_H2, ALPN_HTTP11, ALPN_MASK_H2,
+    ALPN_MASK_HTTP11, ALPN_NONE, C_CONNECTED, C_START, C_WAIT_CERT, C_WAIT_CV, C_WAIT_EE,
+    C_WAIT_FIN, CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, EV_RECV_CERT,
+    EV_RECV_CH, EV_RECV_CV, EV_RECV_EE, EV_RECV_FIN, EV_RECV_SH, EV_SEND_CH, HS_CERTIFICATE,
+    HS_CERTIFICATE_VERIFY, HS_CLIENT_HELLO, HS_ENCRYPTED_EXTENSIONS, HS_FINISHED, HS_SERVER_HELLO,
+    MAX_RECORD_CIPHERTEXT, ROLE_CLIENT, ROLE_SERVER, S_CONNECTED, S_WAIT_CH, SIG_ED25519,
+    build_cert_verify_input, can_exchange_app_data, client_fsm_step, decode_certificate_verify,
+    decode_client_hello, decode_encrypted_extensions_alpn, decode_finished,
+    decode_leaf_certificate, decode_server_hello, encode_alert, encode_certificate,
+    encode_certificate_verify, encode_client_hello_ext, encode_encrypted_extensions_alpn,
+    encode_finished, encode_record, encode_server_hello_cipher, peek_handshake,
+    select_alpn_protocol, select_cipher_suite, server_fsm_step,
 };
 use rattle_tls_crypto::{
-    compute_verify_data, ct_eq, derive_traffic_keys, ed25519_sign, ed25519_verify,
-    extract_ed25519_spki_pubkey, sha256, tls13_app_secrets, tls13_handshake_secrets, x25519,
-    x25519_public_key,
+    compute_verify_data, ct_eq, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey, sha256,
+    tls13_app_secrets, tls13_handshake_secrets, x25519, x25519_public_key,
 };
 
-use crate::session::{ClientConfig, ServerConfig, TlsError, TlsRecordCipher, derive_random_32};
+use crate::session::{
+    ClientConfig, ServerConfig, TlsError, TlsRecordCipher, derive_handshake_entropy,
+};
+
+#[derive(Clone, Copy, Drop)]
+pub(crate) struct HandshakeOutput {
+    pub app_rd: TlsRecordCipher,
+    pub app_wr: TlsRecordCipher,
+    pub fsm: u8,
+    pub cipher: u16,
+    pub alpn: u8,
+}
 
 #[partial]
 pub(crate) async fn read_raw_record<S: AsyncRead>(stream: &pin mut S) -> Result<(u8, Vec<u8>), TlsError> {
@@ -54,14 +66,17 @@ async fn send_fatal_alert<S: AsyncWrite>(stream: &pin mut S, cipher: Option<&mut
 pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     stream: &pin mut S,
     cfg: &ClientConfig,
-) -> Result<(TlsRecordCipher, TlsRecordCipher, u8), TlsError> {
+) -> Result<HandshakeOutput, TlsError> {
     let mut fsm = C_START;
-    let client_random = derive_random_32(cfg.entropy_seed, 1);
-    let session_id = derive_random_32(cfg.entropy_seed, 2);
-    let eph_priv = derive_random_32(cfg.entropy_seed, 3);
+    let client_random = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 1);
+    let session_id = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 2);
+    let eph_priv = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 3);
     let eph_pub = x25519_public_key(&eph_priv);
 
-    let ch_msg = encode_client_hello(&client_random, &session_id, cfg.server_name.as_str(), &eph_pub);
+    let ch_msg = encode_client_hello_ext(
+        &client_random, &session_id, cfg.server_name.as_str(), &eph_pub,
+        cfg.alpn_mask & 3, cfg.offer_aes128, cfg.offer_chacha,
+    );
     let ch_rec = match encode_record(CT_HANDSHAKE, ch_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
     if write_all(&pin mut *stream, ch_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
     fsm = client_fsm_step(fsm, EV_SEND_CH);
@@ -81,18 +96,20 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     };
     if sh_type != HS_SERVER_HELLO || sh_tot < 4 || sh_tot > sh_msg.len() { return Err(TlsError::UnexpectedMessage); }
     let sh = match decode_server_hello(&sh_msg[4..sh_tot]) { Ok(s) => s, Err(e) => return Err(TlsError::Wire(e)) };
+    let cipher = sh.cipher;
     fsm = client_fsm_step(fsm, EV_RECV_SH);
     transcript.extend_from_slice(&sh_msg[..sh_tot]);
 
     let shared = x25519(&eph_priv, &sh.x25519_pub);
     let ch_sh_hash = sha256(transcript.as_slice());
     let hs_sec = tls13_handshake_secrets(&shared, &ch_sh_hash);
-    let mut hs_rd = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.server_hs_traffic));
-    let mut hs_wr = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.client_hs_traffic));
+    let mut hs_rd = TlsRecordCipher::from_secret(&hs_sec.server_hs_traffic, cipher);
+    let mut hs_wr = TlsRecordCipher::from_secret(&hs_sec.client_hs_traffic, cipher);
 
     let mut hs_buf: Vec<u8> = Vec::new();
     let mut leaf_cert: Vec<u8> = Vec::new();
     let mut server_fin_hash = [0u8; 32];
+    let mut negotiated_alpn = ALPN_NONE;
 
     while fsm != C_CONNECTED {
         while hs_buf.len() < 4 || match peek_handshake(hs_buf.as_slice()) { Ok(None) => true, Ok(Some(_)) => false, Err(_) => false } {
@@ -122,6 +139,17 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
         let body = &msg[4..];
 
         if fsm == C_WAIT_EE && ht == HS_ENCRYPTED_EXTENSIONS {
+            let got_alpn = match decode_encrypted_extensions_alpn(body) { Ok(a) => a, Err(e) => return Err(TlsError::Wire(e)) };
+            // Enforce proved ALPN mutual-offer invariant on client side too!
+            if got_alpn == ALPN_H2 && (cfg.alpn_mask & ALPN_MASK_H2) == 0 {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                return Err(TlsError::HandshakeFailed);
+            }
+            if got_alpn == ALPN_HTTP11 && (cfg.alpn_mask & ALPN_MASK_HTTP11) == 0 {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_HANDSHAKE_FAILURE).await;
+                return Err(TlsError::HandshakeFailed);
+            }
+            negotiated_alpn = got_alpn;
             fsm = client_fsm_step(fsm, EV_RECV_EE);
             transcript.extend_from_slice(msg.as_slice());
         } else if fsm == C_WAIT_CERT && ht == HS_CERTIFICATE {
@@ -167,16 +195,16 @@ pub(crate) async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
     if write_all(&pin mut *stream, c_fin_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
 
     let app_sec = tls13_app_secrets(&hs_sec.handshake_secret, &server_fin_hash);
-    let app_rd = TlsRecordCipher::new(derive_traffic_keys(&app_sec.server_app_traffic));
-    let app_wr = TlsRecordCipher::new(derive_traffic_keys(&app_sec.client_app_traffic));
-    Ok((app_rd, app_wr, fsm))
+    let app_rd = TlsRecordCipher::from_secret(&app_sec.server_app_traffic, cipher);
+    let app_wr = TlsRecordCipher::from_secret(&app_sec.client_app_traffic, cipher);
+    Ok(HandshakeOutput { app_rd, app_wr, fsm, cipher, alpn: negotiated_alpn })
 }
 
 #[partial]
 pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     stream: &pin mut S,
     cfg: &ServerConfig,
-) -> Result<(TlsRecordCipher, TlsRecordCipher, u8), TlsError> {
+) -> Result<HandshakeOutput, TlsError> {
     let mut fsm = S_WAIT_CH;
     let (ct, ch_raw) = read_raw_record(&pin mut *stream).await?;
     if ct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
@@ -188,17 +216,27 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
         Ok(c) => c,
         Err(e) => { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::Wire(e)); }
     };
+    let cipher = select_cipher_suite(
+        if ch.offered_aes128 { 1 } else { 0 },
+        if ch.offered_chacha { 1 } else { 0 },
+        if cfg.prefer_aes128 { 1 } else { 0 },
+    );
+    if cipher == 0 {
+        send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
+        return Err(TlsError::HandshakeFailed);
+    }
+    let negotiated_alpn = select_alpn_protocol(ch.alpn_mask & 3, cfg.alpn_mask & 3);
     fsm = server_fsm_step(fsm, EV_RECV_CH);
 
     let mut transcript: Vec<u8> = Vec::with_capacity(2048);
     transcript.extend_from_slice(&ch_raw[..ch_tot]);
 
-    let srv_random = derive_random_32(cfg.entropy_seed, 11);
-    let eph_priv = derive_random_32(cfg.entropy_seed, 12);
+    let srv_random = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 11);
+    let eph_priv = derive_handshake_entropy(cfg.os_entropy, cfg.entropy_seed, 12);
     let eph_pub = x25519_public_key(&eph_priv);
     let shared = x25519(&eph_priv, &ch.x25519_pub);
 
-    let sh_msg = encode_server_hello(&srv_random, ch.session_id.as_slice(), &eph_pub);
+    let sh_msg = encode_server_hello_cipher(&srv_random, ch.session_id.as_slice(), &eph_pub, cipher);
     let sh_rec = match encode_record(CT_HANDSHAKE, sh_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
     if write_all(&pin mut *stream, sh_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
     let ccs = [CT_CHANGE_CIPHER_SPEC, 0x03, 0x03, 0x00, 0x01, 0x01];
@@ -207,10 +245,10 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
 
     let ch_sh_hash = sha256(transcript.as_slice());
     let hs_sec = tls13_handshake_secrets(&shared, &ch_sh_hash);
-    let mut hs_wr = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.server_hs_traffic));
-    let mut hs_rd = TlsRecordCipher::new(derive_traffic_keys(&hs_sec.client_hs_traffic));
+    let mut hs_wr = TlsRecordCipher::from_secret(&hs_sec.server_hs_traffic, cipher);
+    let mut hs_rd = TlsRecordCipher::from_secret(&hs_sec.client_hs_traffic, cipher);
 
-    let ee_msg = encode_encrypted_extensions();
+    let ee_msg = encode_encrypted_extensions_alpn(negotiated_alpn);
     transcript.extend_from_slice(ee_msg.as_slice());
     let cert_msg = encode_certificate(cfg.cert_der.as_slice());
     transcript.extend_from_slice(cert_msg.as_slice());
@@ -235,8 +273,8 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     if write_all(&pin mut *stream, enc_flight.as_slice()).await.is_err() { return Err(TlsError::Io); }
 
     let app_sec = tls13_app_secrets(&hs_sec.handshake_secret, &server_fin_hash);
-    let app_wr = TlsRecordCipher::new(derive_traffic_keys(&app_sec.server_app_traffic));
-    let app_rd = TlsRecordCipher::new(derive_traffic_keys(&app_sec.client_app_traffic));
+    let app_wr = TlsRecordCipher::from_secret(&app_sec.server_app_traffic, cipher);
+    let app_rd = TlsRecordCipher::from_secret(&app_sec.client_app_traffic, cipher);
 
     let c_fin_plain = loop {
         let (rct, pay) = read_raw_record(&pin mut *stream).await?;
@@ -267,5 +305,5 @@ pub(crate) async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     }
     fsm = server_fsm_step(fsm, EV_RECV_FIN);
     if fsm != S_CONNECTED || can_exchange_app_data(ROLE_SERVER, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
-    Ok((app_rd, app_wr, fsm))
+    Ok(HandshakeOutput { app_rd, app_wr, fsm, cipher, alpn: negotiated_alpn })
 }

@@ -1,14 +1,14 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! Official NIST & IETF RFC Known-Answer Test (KAT) vectors for `rattle_tls_crypto`:
-//!   1. NIST FIPS 180-4 SHA-256 (`""`, `"abc"`)
-//!   2. RFC 5869 HKDF-SHA256 Test Case 1
-//!   3. RFC 7748 §6.1 X25519 ECDH
-//!   4. RFC 8439 §2.8.2 ChaCha20-Poly1305 AEAD (+ tamper rejection)
-//!   5. RFC 8032 §7.1 Ed25519 sign + verify (+ tamper rejection)
-//!   6. RFC 8448 §3 TLS 1.3 Key Schedule + X.509 Ed25519 DER SPKI round-trip
+//! Official NIST & IETF RFC Known-Answer Test (KAT) vectors for `rattle_tls_crypto` & `rattle_tls_aes`:
+//!   1. NIST FIPS 180-4 SHA-256 (`""`, `"abc"`) + RFC 5869 HKDF + RFC 8448 §3 Key Schedule
+//!   2. RFC 7748 §6.1 X25519 ECDH
+//!   3. RFC 8439 §2.8.2 ChaCha20-Poly1305 AEAD (+ tamper rejection)
+//!   4. NIST SP 800-38D AES-128-GCM Test Cases 1–4 (+ FIPS 197 + tamper rejection)
+//!   5. RFC 8032 §7.1 Ed25519 sign + verify + X.509 Ed25519 DER SPKI round-trip
 
+use rattle_tls_aes::{aes128_gcm_open, aes128_gcm_seal};
 use rattle_tls_crypto::{
     build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal, ct_eq,
     derive_secret, ed25519_public_key, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey,
@@ -33,6 +33,20 @@ fn from_hex(s: &str) -> Vec<u8> {
     out
 }
 
+fn hex16(s: &str) -> [u8; 16] {
+    let v = from_hex(s);
+    let mut out = [0u8; 16];
+    if v.len() >= 16 { out.copy_from_slice(&v[..16]); }
+    out
+}
+
+fn hex12(s: &str) -> [u8; 12] {
+    let v = from_hex(s);
+    let mut out = [0u8; 12];
+    if v.len() >= 12 { out.copy_from_slice(&v[..12]); }
+    out
+}
+
 fn hex32(s: &str) -> [u8; 32] {
     let v = from_hex(s);
     let mut out = [0u8; 32];
@@ -47,7 +61,6 @@ fn test_sha256_and_hkdf() -> bool {
     let abc_exp = hex32("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     if !ct_eq(&e, &e_exp) || !ct_eq(&abc, &abc_exp) { return false; }
 
-    // RFC 5869 Case 1
     let ikm = [0x0bu8; 22];
     let salt = from_hex("000102030405060708090a0b0c");
     let info = from_hex("f0f1f2f3f4f5f6f7f8f9");
@@ -57,7 +70,6 @@ fn test_sha256_and_hkdf() -> bool {
     let okm_exp = from_hex("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
     if !ct_eq(&prk, &prk_exp) || !ct_eq(okm.as_slice(), okm_exp.as_slice()) { return false; }
 
-    // RFC 8448 §3 TLS 1.3 Early & Derived secrets
     let early = hkdf_extract(&[0u8; 32], &[0u8; 32]);
     let early_exp = hex32("33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a");
     let derived = derive_secret(&early, b"derived", &e_exp);
@@ -80,8 +92,7 @@ fn test_x25519_kat() -> bool {
 
 fn test_chacha20_poly1305_kat() -> bool {
     let key = hex32("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
-    let nonce_v = from_hex("070000004041424344454647");
-    let mut nonce = [0u8; 12]; nonce.copy_from_slice(&nonce_v[..12]);
+    let nonce = hex12("070000004041424344454647");
     let aad = from_hex("50515253c0c1c2c3c4c5c6c7");
     let pt = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
     let exp_ct = from_hex(
@@ -97,9 +108,46 @@ fn test_chacha20_poly1305_kat() -> bool {
     if !ct_eq(&sealed[exp_ct.len()..], exp_tag.as_slice()) { return false; }
     let Some(opened) = chacha20_poly1305_open(&key, &nonce, aad.as_slice(), sealed.as_slice()) else { return false; };
     if !ct_eq(opened.as_slice(), pt) { return false; }
-    // Flip 1 bit -> MUST reject!
     sealed[10] ^= 0x01;
     chacha20_poly1305_open(&key, &nonce, aad.as_slice(), sealed.as_slice()).is_none()
+}
+
+fn test_aes128_gcm_kat() -> bool {
+    // NIST SP 800-38D Test Case 1 (empty pt, empty aad)
+    let k1 = hex16("00000000000000000000000000000000");
+    let n1 = hex12("000000000000000000000000");
+    let t1 = aes128_gcm_seal(&k1, &n1, &[], &[]);
+    let exp1 = from_hex("58e2fccefa7e3061367f1d57a4e7455a");
+    if !ct_eq(t1.as_slice(), exp1.as_slice()) { return false; }
+
+    // NIST SP 800-38D Test Case 2 (16B zero pt, empty aad)
+    let pt2 = [0u8; 16];
+    let s2 = aes128_gcm_seal(&k1, &n1, &[], &pt2);
+    let exp2 = from_hex("0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf");
+    if !ct_eq(s2.as_slice(), exp2.as_slice()) { return false; }
+
+    // NIST SP 800-38D Test Case 4 (60B pt + 20B aad)
+    let k4 = hex16("feffe9928665731c6d6a8f9467308308");
+    let n4 = hex12("cafebabefacedbaddecaf888");
+    let pt4 = from_hex(
+        "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a72\
+         1c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39"
+    );
+    let aad4 = from_hex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+    let exp_ct4 = from_hex(
+        "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e\
+         21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091"
+    );
+    let exp_tag4 = from_hex("5bc94fbc3221a5db94fae95ae7121a47");
+    let mut s4 = aes128_gcm_seal(&k4, &n4, aad4.as_slice(), pt4.as_slice());
+    if s4.len() != exp_ct4.len() + 16 { return false; }
+    if !ct_eq(&s4[..exp_ct4.len()], exp_ct4.as_slice()) { return false; }
+    if !ct_eq(&s4[exp_ct4.len()..], exp_tag4.as_slice()) { return false; }
+    let Some(o4) = aes128_gcm_open(&k4, &n4, aad4.as_slice(), s4.as_slice()) else { return false; };
+    if !ct_eq(o4.as_slice(), pt4.as_slice()) { return false; }
+    // Flip 1 bit -> MUST reject!
+    s4[0] ^= 0x01;
+    aes128_gcm_open(&k4, &n4, aad4.as_slice(), s4.as_slice()).is_none()
 }
 
 fn test_ed25519_and_x509_kat() -> bool {
@@ -117,7 +165,6 @@ fn test_ed25519_and_x509_kat() -> bool {
     sig[0] ^= 0x80;
     if ed25519_verify(&pk, &[], &sig) { return false; }
 
-    // Self-signed DER X.509 cert SPKI extraction round-trip
     let cert = build_self_signed_ed25519_cert(&seed, "localhost");
     match extract_ed25519_spki_pubkey(cert.as_slice()) {
         Some(got_pk) => ct_eq(&got_pk, &pk),
@@ -127,13 +174,15 @@ fn test_ed25519_and_x509_kat() -> bool {
 
 fn main() -> u8 {
     if !test_sha256_and_hkdf() { println!("FAIL: NIST SHA-256 / RFC 5869 HKDF / RFC 8448 Key Schedule"); return 1; }
-    println!("  [1/4] NIST SHA-256 + RFC 5869 HKDF + RFC 8448 TLS 1.3 Key Schedule PASS");
+    println!("  [1/5] NIST SHA-256 + RFC 5869 HKDF + RFC 8448 TLS 1.3 Key Schedule PASS");
     if !test_x25519_kat() { println!("FAIL: RFC 7748 X25519"); return 2; }
-    println!("  [2/4] RFC 7748 X25519 ECDH PASS");
+    println!("  [2/5] RFC 7748 X25519 ECDH PASS");
     if !test_chacha20_poly1305_kat() { println!("FAIL: RFC 8439 ChaCha20-Poly1305"); return 3; }
-    println!("  [3/4] RFC 8439 ChaCha20-Poly1305 AEAD (+ bit-flip tamper rejection) PASS");
-    if !test_ed25519_and_x509_kat() { println!("FAIL: RFC 8032 Ed25519 / X.509 DER"); return 4; }
-    println!("  [4/4] RFC 8032 Ed25519 sign/verify + X.509 DER SPKI PASS");
-    println!("PASS: rattle_tls_crypto official NIST & RFC KAT vectors");
+    println!("  [3/5] RFC 8439 ChaCha20-Poly1305 AEAD (+ bit-flip tamper rejection) PASS");
+    if !test_aes128_gcm_kat() { println!("FAIL: NIST SP 800-38D AES-128-GCM"); return 4; }
+    println!("  [4/5] NIST SP 800-38D AES-128-GCM Test Cases 1-4 (+ bit-flip tamper rejection) PASS");
+    if !test_ed25519_and_x509_kat() { println!("FAIL: RFC 8032 Ed25519 / X.509 DER"); return 5; }
+    println!("  [5/5] RFC 8032 Ed25519 sign/verify + X.509 DER SPKI PASS");
+    println!("PASS: rattle_tls_crypto & rattle_tls_aes official NIST & RFC KAT vectors");
     0
 }

@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CRATES = ["core", "crypto", "tls"]
+CRATES = ["core", "aes", "crypto", "tls"]
 MAX_LOC = 1000
 BANNED_RT = ["Pin::new_unchecked", "get_unchecked_mut", "Waker::from_raw", "RawWaker"]
 BANNED_ANTT = ["sorry", "admit", "postulate"]
@@ -16,7 +16,7 @@ BANNED_ANTT = ["sorry", "admit", "postulate"]
 def main() -> None:
     seed = tomllib.loads((ROOT / "Seed.toml").read_text(encoding="utf-8"))
     ver = seed["seed"]["version"]
-    manifests = ["Seed.toml", "Rattle.toml", "maraca.toml", "snekpm.toml"] + [f"crates/{c}/Seed.toml" for c in CRATES]
+    manifests = ["Seed.toml", "Shed.toml", "Rattle.toml", "maraca.toml", "snekpm.toml"] + [f"crates/{c}/Seed.toml" for c in CRATES]
     for rel in manifests:
         p = ROOT / rel
         assert p.exists(), f"missing {rel}"
@@ -47,7 +47,7 @@ def main() -> None:
             words = line.split("--", 1)[0].split()
             for tok in BANNED_ANTT:
                 assert tok not in words, f"banned {tok} in {antt}"
-    print(f"[ci] PASS: rattle-tls v{ver} ({total} total LOC, 3 crates <= {MAX_LOC}, all manifests valid, 0 banned tokens)")
+    print(f"[ci] PASS: rattle-tls v{ver} ({total} total LOC, {len(CRATES)} crates <= {MAX_LOC}, all manifests valid, 0 banned tokens)")
 
 
 if __name__ == "__main__":

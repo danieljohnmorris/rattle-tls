@@ -21,6 +21,7 @@ pub use ed25519::{
 };
 pub use sha256::{
     AppSecrets, HandshakeSecrets, TrafficKeys, compute_verify_data, ct_eq, derive_finished_key,
-    derive_secret, derive_traffic_keys, hkdf_expand, hkdf_expand_label, hkdf_extract, hmac_sha256,
-    make_record_nonce, sha256, tls13_app_secrets, tls13_handshake_secrets,
+    derive_secret, derive_traffic_keys, derive_traffic_keys_16, hkdf_expand, hkdf_expand_label,
+    hkdf_extract, hmac_sha256, make_record_nonce, sha256, tls13_app_secrets,
+    tls13_handshake_secrets,
 };

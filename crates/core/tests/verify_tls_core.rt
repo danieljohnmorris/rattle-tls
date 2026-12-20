@@ -1,15 +1,17 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! Standalone `#![total]` AnTT verification kernel for `rattle_tls_core` (`0 axioms`, `0 holes`).
+//! Standalone `#![total]` AnTT verification kernel for `rattle_tls_core` v0.2.0 (`0 axioms`, `0 holes`).
 //!
-//! Proves 6 RFC 8446 TLS 1.3 security invariants:
+//! Proves 8 RFC 8446 / RFC 7301 TLS 1.3 security invariants:
 //!   1. Zero application plaintext before `HandshakeComplete` (`can_exchange_app_data`).
 //!   2. Strict legal client & server handshake transitions (cannot skip EE/Cert/CV/Finished).
 //!   3. Strict TLS 1.3 anti-downgrade (`0x0304` only; rejects TLS 1.2 `0x0303`).
 //!   4. Monotonic 64-bit record sequence numbers preventing AEAD nonce reuse (wrapping forbidden).
 //!   5. RFC 8446 §5.1–5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`).
 //!   6. Fatal alert immediate & absorbing session closure (`on_fatal_alert` & `closed_terminal`).
+//!   7. Strict TLS 1.3 AEAD cipher selection (`0x1301` or `0x1303`, strictly offered by client).
+//!   8. Strict RFC 7301 ALPN mutual selection (selected protocol offered by client AND server).
 
 #![total]
 
@@ -39,6 +41,11 @@ pub const EV_RECV_CH: u8 = 6;
 pub const EV_FATAL_ALERT: u8 = 7;
 
 pub const TLS_VERSION_1_3: u16 = 0x0304;
+pub const CIPHER_AES_128_GCM_SHA256: u16 = 0x1301;
+pub const CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303;
+pub const ALPN_NONE: u8 = 0;
+pub const ALPN_HTTP11: u8 = 1;
+pub const ALPN_H2: u8 = 2;
 pub const MAX_RECORD_PLAINTEXT: u32 = 16_384;
 pub const MAX_RECORD_CIPHERTEXT: u32 = 16_640;
 
@@ -125,6 +132,37 @@ pub fn on_fatal_alert(role: u8) -> u8
     if role == ROLE_CLIENT { C_CLOSED } else { S_CLOSED }
 }
 
+pub fn select_cipher_suite(offered_aes128: u8, offered_chacha: u8, prefer_aes128: u8) -> u16
+    requires valid { (offered_aes128 ≤ 1) × (offered_chacha ≤ 1) × (prefer_aes128 ≤ 1) }
+    ensures only_tls13_aead { (¬ (result ≡ 0)) → (¬ (result ≡ 4865)) → (result ≡ 4867) }
+    ensures aes_was_offered { (result ≡ 4865) → (offered_aes128 ≡ 1) }
+    ensures chacha_was_offered { (result ≡ 4867) → (offered_chacha ≡ 1) }
+    ensures rejects_empty { (offered_aes128 ≡ 0) × (offered_chacha ≡ 0) → (result ≡ 0) }
+{
+    if prefer_aes128 == 1 {
+        if offered_aes128 == 1 { CIPHER_AES_128_GCM_SHA256 }
+        else if offered_chacha == 1 { CIPHER_CHACHA20_POLY1305_SHA256 }
+        else { 0 }
+    } else {
+        if offered_chacha == 1 { CIPHER_CHACHA20_POLY1305_SHA256 }
+        else if offered_aes128 == 1 { CIPHER_AES_128_GCM_SHA256 }
+        else { 0 }
+    }
+}
+
+pub fn select_alpn_protocol(client_mask: u8, server_mask: u8) -> u8
+    requires valid { (client_mask ≤ 3) × (server_mask ≤ 3) }
+    ensures bounded { result ≤ 2 }
+    ensures h2_mutual { (result ≡ 2) → (client_mask ≥ 2) × (server_mask ≥ 2) }
+    ensures h1_mutual { (result ≡ 1) → (¬ (client_mask ≡ 0)) × (¬ (client_mask ≡ 2)) × (¬ (server_mask ≡ 0)) × (¬ (server_mask ≡ 2)) }
+    ensures none_when_client_empty { (client_mask ≡ 0) → (result ≡ 0) }
+    ensures none_when_server_empty { (server_mask ≡ 0) → (result ≡ 0) }
+{
+    if client_mask >= 2 && server_mask >= 2 { ALPN_H2 }
+    else if (client_mask == 1 || client_mask == 3) && (server_mask == 1 || server_mask == 3) { ALPN_HTTP11 }
+    else { ALPN_NONE }
+}
+
 fn main() -> u8 {
     let mut s = C_START;
     let b0 = can_exchange_app_data(ROLE_CLIENT, s);
@@ -144,9 +182,15 @@ fn main() -> u8 {
     let l_ok = validate_record_lengths(16_384, 16_640);
     let l_ov = validate_record_lengths(16_385, 16_640);
     let fa = on_fatal_alert(ROLE_SERVER);
+    let cs_aes = select_cipher_suite(1, 1, 1);
+    let cs_none = select_cipher_suite(0, 0, 1);
+    let alpn_h2 = select_alpn_protocol(3, 2);
+    let alpn_no = select_alpn_protocol(1, 2);
     if b0 == 0 && b_pre == 0 && b_ok == 1 && s_al == C_CLOSED
         && v13 == 1 && v12 == 0 && ok1 == 1 && ns1 == 1 && okw == 0
         && l_ok == 1 && l_ov == 0 && fa == S_CLOSED
+        && cs_aes == CIPHER_AES_128_GCM_SHA256 && cs_none == 0
+        && alpn_h2 == ALPN_H2 && alpn_no == ALPN_NONE
     {
         0
     } else {

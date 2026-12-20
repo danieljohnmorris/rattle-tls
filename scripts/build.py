@@ -36,8 +36,9 @@ ASYNC_CRATES = [
 
 TLS_CRATES = [
     ("rattle_tls_core", "core/src/lib.rt", ["core", "std"]),
+    ("rattle_tls_aes", "aes/src/lib.rt", ["core", "std"]),
     ("rattle_tls_crypto", "crypto/src/lib.rt", ["core", "std"]),
-    ("rattle_tls", "tls/src/lib.rt", ["core", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_crypto"]),
+    ("rattle_tls", "tls/src/lib.rt", ["core", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_aes", "rattle_tls_crypto"]),
 ]
 
 
@@ -75,7 +76,7 @@ def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle
             mirs.append(str(async_mir / f"{name}.mir"))
         tls_list = TLS_CRATES
     else:
-        tls_list = TLS_CRATES[:2]  # crypto-only KATs (no async dep needed)
+        tls_list = TLS_CRATES[:3]  # crypto + aes KATs (no async dep needed)
 
     for name, rel, deps in tls_list:
         compile_crate(rattle_bin, cwd, name, ROOT / "crates" / rel, deps, dirs, work, threads)
@@ -114,7 +115,7 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
         f"std={lib / 'std/src/lib.rt'},core,os,access,heap,global,alloc",
     ]
     crates = ([(n, ASYNC_ROOT / "crates" / r, d) for n, r, d in ASYNC_CRATES] if layers == "full" else [])
-    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:2])]
+    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:3])]
     for name, root_rt, deps in crates:
         specs.append(f"{name}={root_rt.resolve()},{','.join(deps)}")
     app_deps = ["core", "os", "std"] + [c[0] for c in crates]

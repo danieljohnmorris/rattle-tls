@@ -22,12 +22,13 @@ Every state transition of the RFC 8446 handshake state machine, every 64-bit AEA
 ## Install (`maraca.dev`)
 
 ```sh
-maraca add rattle_tls        # Full async TLS 1.3 over rattle-async
-maraca add rattle_tls_core   # Zero-dep AnTT-proved RFC 8446 FSM + wire codec
+maraca add rattle_tls        # Full async TLS 1.3 (AES-128-GCM + ChaCha20-Poly1305 + ALPN h2 + OS CSPRNG)
+maraca add rattle_tls_core   # Zero-dep AnTT-proved RFC 8446 / RFC 7301 FSM + wire codec
+maraca add rattle_tls_aes    # Pure-Rattle FIPS 197 AES-128 + NIST SP 800-38D AES-128-GCM (0x1301)
 maraca add rattle_tls_crypto # Pure-Rattle SHA-256, HKDF, ChaCha20-Poly1305, X25519, Ed25519
 ```
 
-Also packaged for `rattlebell` (`rattlebell.json`), `snekpm` (`snekpm.toml`), `shed` (`Rattle.toml`), and Bazel (`MODULE.bazel` + `crates/*/BUILD.bazel`).
+Also packaged for `shedpkg.dev` (`Shed.toml`), `rattlebell` (`rattlebell.json`), `snekpm` (`snekpm.toml`), `crotalus` (`Rattle.toml`), and Bazel (`MODULE.bazel` + `crates/*/BUILD.bazel`).
 
 ---
 
@@ -70,13 +71,14 @@ fn main() -> u8 {
 
 ---
 
-## Architecture (`3` Crates, `2,209` Total LOC, Every Crate `<= 1,000 LOC`)
+## Architecture (`4` Crates, `2,803` Total LOC, Every Crate `<= 1,000 LOC`)
 
 | Crate | LOC | Dependencies | Role |
 |---|---:|---|---|
-| [`crates/core`](crates/core) (`rattle_tls_core`) | 568 | **Zero** | `#![total]` AnTT-proved RFC 8446 client/server FSM, AEAD nonce-reuse guard, record length bounds, and zero-`unsafe` wire codec |
+| [`crates/core`](crates/core) (`rattle_tls_core`) | 759 | **Zero** | `#![total]` AnTT-proved RFC 8446 client/server FSM, RFC 7301 ALPN + dual-cipher selector, AEAD nonce-reuse guard, record length bounds (`8` theorems, `24/24` neg mutations rejected) |
+| [`crates/aes`](crates/aes) (`rattle_tls_aes`) | 231 | **Zero** | Pure-Rattle FIPS 197 AES-128 block cipher + NIST SP 800-38D AES-128-GCM (`0x1301`) with constant-time tag verify |
 | [`crates/crypto`](crates/crypto) (`rattle_tls_crypto`) | 998 | **Zero** | Pure-Rattle SHA-256, HMAC-SHA256, HKDF & TLS 1.3 key schedule, ChaCha20-Poly1305 (`0x1303`), X25519, SHA-512, Ed25519, DER X.509 |
-| [`crates/tls`](crates/tls) (`rattle_tls`) | 643 | `rattle_async_core`, `rattle_tls_core`, `rattle_tls_crypto` | `TlsStream<S>` (`AsyncRead` + `AsyncWrite` via safe `Pin<Box<S>>`), `TlsConnector`, `TlsAcceptor`, full async TLS 1.3 handshake |
+| [`crates/tls`](crates/tls) (`rattle_tls`) | 815 | `rattle_async_core`, `rattle_tls_core`, `rattle_tls_aes`, `rattle_tls_crypto` | `TlsStream<S>` (`AsyncRead` + `AsyncWrite` via safe `Pin<Box<S>>`), `TlsConnector`, `TlsAcceptor`, kernel `getrandom` CSPRNG, `negotiated_alpn()` / `negotiated_cipher()` |
 
 ---
 
