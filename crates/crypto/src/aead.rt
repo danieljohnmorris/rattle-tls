@@ -134,8 +134,8 @@ fn qr(s: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
     let a2 = f2.wrapping_add(rd_le32(otk, 24) as u64).wrapping_add(a1 >> 32);
     let a3 = f3.wrapping_add(rd_le32(otk, 28) as u64).wrapping_add(a2 >> 32);
     let mut tag = [0u8; 16];
-    let w0 = (a0 as u32).to_le_bytes(); let w1 = (a1 as u32).to_le_bytes();
-    let w2 = (a2 as u32).to_le_bytes(); let w3 = (a3 as u32).to_le_bytes();
+    let w0 = ((a0 & 0xffff_ffff) as u32).to_le_bytes(); let w1 = ((a1 & 0xffff_ffff) as u32).to_le_bytes();
+    let w2 = ((a2 & 0xffff_ffff) as u32).to_le_bytes(); let w3 = ((a3 & 0xffff_ffff) as u32).to_le_bytes();
     let mut k: usize = 0;
     while k < 4 {
         tag[k] = w0[k]; tag[4usize.saturating_add(k)] = w1[k];

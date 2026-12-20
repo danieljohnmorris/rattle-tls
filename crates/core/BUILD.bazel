@@ -1,9 +1,7 @@
-load("@rattle//bazel:defs.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "rattle_tls_core",
-    srcs = glob(["src/**/*.rt"]),
-    proofs = glob(["proofs/**/*.antt"]),
-    root = "src/lib.rt",
+    deps = ["@rattle//library/std"],
     visibility = ["//visibility:public"],
 )

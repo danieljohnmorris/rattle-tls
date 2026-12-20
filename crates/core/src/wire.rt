@@ -122,7 +122,7 @@ pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError>
 pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len().saturating_add(4));
     out.push(hs_type);
-    push_u24(&mut out, body.len() as u32);
+    push_u24(&mut out, (body.len() & 0x00ff_ffff) as u32);
     out.extend_from_slice(body);
     out
 }
@@ -165,12 +165,12 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
     // 1. SNI extension (0x0000)
     if !sni.is_empty() && sni.len() < 256 {
         let sb = sni.as_bytes();
-        let entry_len = (sb.len() as u16).saturating_add(3);
+        let entry_len = ((sb.len() & 0xffff) as u16).saturating_add(3);
         push_u16(&mut exts, EXT_SERVER_NAME);
         push_u16(&mut exts, entry_len.saturating_add(2));
         push_u16(&mut exts, entry_len);
         exts.push(0); // host_name
-        push_u16(&mut exts, sb.len() as u16);
+        push_u16(&mut exts, (sb.len() & 0xffff) as u16);
         exts.extend_from_slice(sb);
     }
     // 2. supported_groups (0x000a): x25519
@@ -198,7 +198,7 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
     push_u16(&mut exts, 32);
     exts.extend_from_slice(x25519_pub);
 
-    push_u16(&mut body, exts.len() as u16);
+    push_u16(&mut body, (exts.len() & 0xffff) as u16);
     body.extend_from_slice(exts.as_slice());
     wrap_handshake(HS_CLIENT_HELLO, body.as_slice())
 }
@@ -315,7 +315,7 @@ pub fn encode_server_hello(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u
     push_u16(&mut exts, GROUP_X25519);
     push_u16(&mut exts, 32);
     exts.extend_from_slice(x25519_pub);
-    push_u16(&mut body, exts.len() as u16);
+    push_u16(&mut body, (exts.len() & 0xffff) as u16);
     body.extend_from_slice(exts.as_slice());
     wrap_handshake(HS_SERVER_HELLO, body.as_slice())
 }
@@ -373,8 +373,8 @@ pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
     let entry_len = cert_der.len().saturating_add(5);
     let mut body: Vec<u8> = Vec::with_capacity(entry_len.saturating_add(4));
     body.push(0); // certificate_request_context len = 0
-    push_u24(&mut body, entry_len as u32);
-    push_u24(&mut body, cert_der.len() as u32);
+    push_u24(&mut body, (entry_len & 0x00ff_ffff) as u32);
+    push_u24(&mut body, (cert_der.len() & 0x00ff_ffff) as u32);
     body.extend_from_slice(cert_der);
     push_u16(&mut body, 0); // cert extensions
     wrap_handshake(HS_CERTIFICATE, body.as_slice())
@@ -399,7 +399,7 @@ pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> {
 pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> {
     let mut body: Vec<u8> = Vec::with_capacity(sig.len().saturating_add(4));
     push_u16(&mut body, sig_scheme);
-    push_u16(&mut body, sig.len() as u16);
+    push_u16(&mut body, (sig.len() & 0xffff) as u16);
     body.extend_from_slice(sig);
     wrap_handshake(HS_CERTIFICATE_VERIFY, body.as_slice())
 }

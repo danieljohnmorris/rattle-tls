@@ -92,7 +92,7 @@ fn rotr64(x: u64, n: u32) -> u64 { x.wrapping_shr(n) | x.wrapping_shl(64u32.wrap
     if rem < 256 { pad[rem] = 0x80; }
     let total = if rem < 112 { 128usize } else { 256usize };
     let bits = (data.len() as u128).wrapping_mul(8);
-    let lo = (bits as u64).to_be_bytes(); let hi = ((bits >> 64) as u64).to_be_bytes();
+    let lo = ((bits & 0xffff_ffff_ffff_ffff) as u64).to_be_bytes(); let hi = (((bits >> 64) & 0xffff_ffff_ffff_ffff) as u64).to_be_bytes();
     let b16 = total.saturating_sub(16); let b8 = total.saturating_sub(8);
     let mut k: usize = 0;
     while k < 8 {
@@ -133,11 +133,11 @@ const L_LIMBS: [u64; 4] = [0x5812631a5cf5d3ed, 0x14def9dea2f79cd6, 0x00000000000
     let mut i: usize = 0;
     while i < 4 {
         let sub = (L_LIMBS[i] as u128).wrapping_add(borrow);
-        if (a[i] as u128) >= sub { a[i] = ((a[i] as u128).wrapping_sub(sub)) as u64; borrow = 0; }
-        else { a[i] = ((1u128 << 64).wrapping_add(a[i] as u128).wrapping_sub(sub)) as u64; borrow = 1; }
+        if (a[i] as u128) >= sub { a[i] = (((a[i] as u128).wrapping_sub(sub)) & 0xffff_ffff_ffff_ffff) as u64; borrow = 0; }
+        else { a[i] = (((1u128 << 64).wrapping_add(a[i] as u128).wrapping_sub(sub)) & 0xffff_ffff_ffff_ffff) as u64; borrow = 1; }
         i = i.saturating_add(1);
     }
-    a[4] = a[4].wrapping_sub(borrow as u64);
+    a[4] = a[4].wrapping_sub((borrow & 0xffff_ffff_ffff_ffff) as u64);
 }
 
 #[partial] fn reduce_mod_l(x: &[u8; 64]) -> [u8; 32] {
@@ -322,7 +322,7 @@ fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
     let n = body.len();
     if n < 128 { out.push(n as u8); }
     else if n < 256 { out.push(0x81); out.push(n as u8); }
-    else { out.push(0x82); out.push((n >> 8) as u8); out.push((n & 0xff) as u8); }
+    else { out.push(0x82); out.push(((n >> 8) & 0xff) as u8); out.push((n & 0xff) as u8); }
     out.extend_from_slice(body);
     out
 }

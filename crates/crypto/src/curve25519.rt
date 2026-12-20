@@ -61,7 +61,7 @@ pub fn fe_mul(a: Fe, b: Fe) -> Fe {
     t4 = t4.wrapping_add(t3 >> 51); t3 &= m;
     t0 = t0.wrapping_add((t4 >> 51).wrapping_mul(19)); t4 &= m;
     t1 = t1.wrapping_add(t0 >> 51); t0 &= m;
-    Fe { l: [t0 as u64, t1 as u64, t2 as u64, t3 as u64, t4 as u64] }
+    Fe { l: [t0 as u64, (t1 & 0xffff_ffff_ffff_ffff) as u64, t2 as u64, t3 as u64, t4 as u64] }
 }
 
 pub fn fe_sq(a: Fe) -> Fe { fe_mul(a, a) }
