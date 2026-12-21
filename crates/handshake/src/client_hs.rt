@@ -228,7 +228,7 @@ pub async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
             send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
             return Err(TlsError::HandshakeFailed);
         }
-        let hs_res = hrr_step(seen_hrr, if parsed.is_hrr { 1 } else { 0 });
+        let hs_res = hrr_step(seen_hrr & 1, if parsed.is_hrr { 1 } else { 0 });
         if hs_res.ok == 0 {
             send_fatal_alert(&pin mut *stream, None, ALERT_UNEXPECTED_MESSAGE).await;
             return Err(TlsError::HrrLoop);

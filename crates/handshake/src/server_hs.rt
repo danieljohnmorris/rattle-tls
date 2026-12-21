@@ -419,7 +419,7 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
         }
     }
 
-    if mtls_server_can_connect(if require_mtls { 1 } else { 0 }, cli_cert_ok, cli_cv_ok, cli_fin_ok) == 0 {
+    if mtls_server_can_connect(if require_mtls { 1 } else { 0 }, cli_cert_ok & 1, cli_cv_ok & 1, cli_fin_ok & 1) == 0 {
         return Err(TlsError::ClientAuthRequired);
     }
     fsm = server_fsm_step(fsm, EV_RECV_FIN);
