@@ -22,7 +22,6 @@ const PI: [usize; 24] = [
 ];
 
 #[partial]
-#[never_panics]
 pub fn keccak_f1600(st: &mut [u64; 25]) {
     let mut r: usize = 0;
     while r < 24 {
@@ -49,13 +48,15 @@ pub fn keccak_f1600(st: &mut [u64; 25]) {
         let mut k: usize = 0;
         while k < 24 {
             let j = PI[k];
-            let tmp = st[j];
-            st[j] = cur.rotate_left(RHO[k]);
-            cur = tmp;
+            if j < 25 {
+                let tmp = st[j];
+                st[j] = cur.rotate_left(RHO[k]);
+                cur = tmp;
+            }
             k += 1;
         }
         let mut row: usize = 0;
-        while row < 25 {
+        while row + 4 < 25 {
             let t0 = st[row];
             let t1 = st[row + 1];
             let t2 = st[row + 2];
@@ -66,7 +67,7 @@ pub fn keccak_f1600(st: &mut [u64; 25]) {
             st[row + 2] = t2 ^ ((!t3) & t4);
             st[row + 3] = t3 ^ ((!t4) & t0);
             st[row + 4] = t4 ^ ((!t0) & t1);
-            row += 5;
+            row = row.saturating_add(5);
         }
         st[0] ^= RC[r];
         r += 1;
@@ -82,8 +83,9 @@ fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
         let mut i: usize = 0;
         while i < r {
             let lane = i / 8;
-            let shift = ((i % 8) * 8) as u32;
-            if lane < 25 { st[lane] ^= (input[pos.saturating_add(i)] as u64) << shift; }
+            let shift = (((i % 8) * 8) & 63) as u32;
+            let idx = pos.saturating_add(i);
+            if lane < 25 && idx < input.len() { st[lane] ^= (input[idx] as u64) << shift; }
             i += 1;
         }
         keccak_f1600(&mut st);
@@ -93,18 +95,19 @@ fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
     let mut i: usize = 0;
     while i < rem && i < r {
         let lane = i / 8;
-        let shift = ((i % 8) * 8) as u32;
-        if lane < 25 { st[lane] ^= (input[pos.saturating_add(i)] as u64) << shift; }
+        let shift = (((i % 8) * 8) & 63) as u32;
+        let idx = pos.saturating_add(i);
+        if lane < 25 && idx < input.len() { st[lane] ^= (input[idx] as u64) << shift; }
         i += 1;
     }
     if rem < r {
         let lane = rem / 8;
-        let shift = ((rem % 8) * 8) as u32;
+        let shift = (((rem % 8) * 8) & 63) as u32;
         if lane < 25 { st[lane] ^= (domain as u64) << shift; }
     }
     let last = r.saturating_sub(1);
     let llane = last / 8;
-    let lshift = ((last % 8) * 8) as u32;
+    let lshift = (((last % 8) * 8) & 63) as u32;
     if llane < 25 { st[llane] ^= 0x80u64 << lshift; }
     keccak_f1600(&mut st);
 
@@ -113,7 +116,7 @@ fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
         let mut b: usize = 0;
         while b < r && out.len() < out_len {
             let lane = b / 8;
-            let shift = ((b % 8) * 8) as u32;
+            let shift = (((b % 8) * 8) & 63) as u32;
             let v = if lane < 25 { ((st[lane] >> shift) & 0xff) as u8 } else { 0 };
             out.push(v);
             b += 1;

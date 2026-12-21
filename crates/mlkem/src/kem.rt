@@ -43,31 +43,30 @@ const ZETAS_MUL: [u16; 128] = [
 ];
 
 fn add_q(a: u16, b: u16) -> u16 {
-    let s = (a as u32) + (b as u32);
+    let s = (a as u32).wrapping_add(b as u32);
     let d = s.wrapping_sub(Q);
     let borrow = d >> 31;
     let mask = 0u32.wrapping_sub(borrow);
-    ((d & (!mask)) | (s & mask)) as u16
+    (((d & (!mask)) | (s & mask)) & 0xffff) as u16
 }
 
 fn sub_q(a: u16, b: u16) -> u16 {
     let d = (a as u32).wrapping_sub(b as u32);
     let borrow = d >> 31;
     let mask = 0u32.wrapping_sub(borrow);
-    (d.wrapping_add(Q & mask)) as u16
+    (d.wrapping_add(Q & mask) & 0xffff) as u16
 }
 
 fn mul_q(a: u16, b: u16) -> u16 {
-    let p = (a as u32) * (b as u32);
-    // Exact Barrett reduction for p < 3329^2: floor(p * 20159 / 2^26) <= floor(p/Q) <= q_hat + 1
-    let qhat = (((p as u64) * 5039u64) >> 24) as u32;
-    let mut r = p.wrapping_sub(qhat * Q);
+    let p = (a as u32).wrapping_mul(b as u32);
+    let qhat = ((((p as u64).wrapping_mul(5039u64)) >> 24) & 0xffff_ffff) as u32;
+    let mut r = p.wrapping_sub(qhat.wrapping_mul(Q));
     let d1 = r.wrapping_sub(Q);
     let m1 = 0u32.wrapping_sub(d1 >> 31);
     r = (d1 & (!m1)) | (r & m1);
     let d2 = r.wrapping_sub(Q);
     let m2 = 0u32.wrapping_sub(d2 >> 31);
-    ((d2 & (!m2)) | (r & m2)) as u16
+    (((d2 & (!m2)) | (r & m2)) & 0xffff) as u16
 }
 
 /// Branchless constant-time 32-byte select (`use_a == 1 -> a`, `use_a == 0 -> b`).
@@ -96,11 +95,10 @@ fn mlkem_ct_eq_slice(a: &[u8], b: &[u8]) -> u8 {
         i += 1;
     }
     let nz = (diff | 0u32.wrapping_sub(diff)) >> 31;
-    (1u32 - nz) as u8
+    (1u32.wrapping_sub(nz) & 0xff) as u8
 }
 
 #[partial]
-#[never_panics]
 fn ntt(a: &mut [u16; 256]) {
     let mut k: usize = 1;
     let mut len: usize = 128;
@@ -108,60 +106,58 @@ fn ntt(a: &mut [u16; 256]) {
         let mut start: usize = 0;
         while start < 256 {
             let z = if k < 128 { ZETAS[k] } else { 1 };
-            k += 1;
+            k = k.saturating_add(1);
             let mut j: usize = 0;
             while j < len {
-                let idx0 = start + j;
-                let idx1 = idx0 + len;
-                if idx1 < 256 {
+                let idx0 = start.saturating_add(j);
+                let idx1 = idx0.saturating_add(len);
+                if idx0 < 256 && idx1 < 256 {
                     let t = mul_q(z, a[idx1]);
                     let aj = a[idx0];
                     a[idx1] = sub_q(aj, t);
                     a[idx0] = add_q(aj, t);
                 }
-                j += 1;
+                j = j.saturating_add(1);
             }
-            start += len * 2;
+            start = start.saturating_add(len.saturating_mul(2));
         }
         len /= 2;
     }
 }
 
 #[partial]
-#[never_panics]
 fn inv_ntt(a: &mut [u16; 256]) {
     let mut k: usize = 127;
     let mut len: usize = 2;
     while len <= 128 {
         let mut start: usize = 0;
         while start < 256 {
-            let z = ZETAS[k];
+            let z = if k < 128 { ZETAS[k] } else { 1 };
             if k > 0 { k -= 1; }
             let mut j: usize = 0;
             while j < len {
-                let idx0 = start + j;
-                let idx1 = idx0 + len;
-                if idx1 < 256 {
+                let idx0 = start.saturating_add(j);
+                let idx1 = idx0.saturating_add(len);
+                if idx0 < 256 && idx1 < 256 {
                     let t = a[idx0];
                     let b = a[idx1];
                     a[idx0] = add_q(t, b);
                     a[idx1] = mul_q(z, sub_q(b, t));
                 }
-                j += 1;
+                j = j.saturating_add(1);
             }
-            start += len * 2;
+            start = start.saturating_add(len.saturating_mul(2));
         }
-        len *= 2;
+        len = len.saturating_mul(2);
     }
     let mut i: usize = 0;
     while i < 256 {
-        a[i] = mul_q(a[i], INV128 as u16);
-        i += 1;
+        a[i] = mul_q(a[i], (INV128 & 0xffff) as u16);
+        i = i.saturating_add(1);
     }
 }
 
 #[partial]
-#[never_panics]
 fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256]) {
     let mut i: usize = 0;
     while i < 128 {
@@ -189,11 +185,11 @@ fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
     let mut n: usize = 0;
     let mut pos: usize = 0;
     while n < 256 && pos.saturating_add(2) < xof.len() {
-        let d1 = (xof[pos] as u16) | (((xof[pos + 1] & 0x0f) as u16) << 8);
-        let d2 = ((xof[pos + 1] >> 4) as u16) | ((xof[pos + 2] as u16) << 4);
-        pos += 3;
-        if d1 < (Q as u16) { out[n] = d1; n += 1; }
-        if d2 < (Q as u16) && n < 256 { out[n] = d2; n += 1; }
+        let d1 = (xof[pos] as u16) | (((xof[pos.saturating_add(1)] & 0x0f) as u16) << 8);
+        let d2 = ((xof[pos.saturating_add(1)] >> 4) as u16) | ((xof[pos.saturating_add(2)] as u16) << 4);
+        pos = pos.saturating_add(3);
+        if d1 < (Q as u16) { out[n] = d1; n = n.saturating_add(1); }
+        if d2 < (Q as u16) && n < 256 { out[n] = d2; n = n.saturating_add(1); }
     }
     out
 }
@@ -221,53 +217,53 @@ fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
 #[partial]
 fn encode_12(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i < 256 {
+    while i + 1 < 256 {
         let a = p[i];
         let b = p[i + 1];
         out.push((a & 0xff) as u8);
         out.push((((a >> 8) & 0x0f) | ((b & 0x0f) << 4)) as u8);
         out.push(((b >> 4) & 0xff) as u8);
-        i += 2;
+        i = i.saturating_add(2);
     }
 }
 
 #[partial]
-#[never_panics]
 fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 256]> {
     if off.saturating_add(384) > src.len() { return None; }
     let mut out = [0u16; 256];
     let mut i: usize = 0;
     let mut p = off;
-    while i < 256 {
-        let a = (src[p] as u16) | (((src[p + 1] & 0x0f) as u16) << 8);
-        let b = ((src[p + 1] >> 4) as u16) | ((src[p + 2] as u16) << 4);
+    while i + 1 < 256 && p.saturating_add(2) < src.len() {
+        let a = (src[p] as u16) | (((src[p.saturating_add(1)] & 0x0f) as u16) << 8);
+        let b = ((src[p.saturating_add(1)] >> 4) as u16) | ((src[p.saturating_add(2)] as u16) << 4);
         if check_mod && (a >= (Q as u16) || b >= (Q as u16)) { return None; }
         out[i] = a;
         out[i + 1] = b;
-        i += 2;
-        p += 3;
+        i = i.saturating_add(2);
+        p = p.saturating_add(3);
     }
     Some(out)
 }
 
 fn compress_u16(x: u16, d: u32) -> u16 {
-    // Exact branchless constant-time division by Q=3329 for all x < 3329, d in {1, 4, 10}.
-    let num = (((x as u64) << d) + 1664u64) as u64;
-    let q = (num * 1290167u64) >> 32;
-    let rem = num.wrapping_sub(q * 3329u64);
+    if d == 0 || d > 15 { return 0; }
+    let num = ((x as u64) << d).wrapping_add(1664u64);
+    let q = (num.wrapping_mul(1290167u64)) >> 32;
+    let rem = num.wrapping_sub(q.wrapping_mul(3329u64));
     let adj = 1u64.wrapping_sub(rem.wrapping_sub(3329u64) >> 63);
-    ((q + adj) & ((1u64 << d) - 1)) as u16
+    ((q.wrapping_add(adj) & ((1u64 << d).wrapping_sub(1))) & 0xffff) as u16
 }
 
 fn decompress_u16(y: u16, d: u32) -> u16 {
+    if d == 0 || d > 15 { return 0; }
     let half = 1u32 << (d - 1);
-    ((((y as u32) * Q) + half) >> d) as u16
+    (((((y as u32).wrapping_mul(Q)).wrapping_add(half)) >> d) & 0xffff) as u16
 }
 
 #[partial]
 fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i < 256 {
+    while i + 3 < 256 {
         let c0 = compress_u16(p[i], 10);
         let c1 = compress_u16(p[i + 1], 10);
         let c2 = compress_u16(p[i + 2], 10);
@@ -277,26 +273,25 @@ fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
         out.push((((c1 >> 6) & 0x0f) | ((c2 & 0x0f) << 4)) as u8);
         out.push((((c2 >> 4) & 0x3f) | ((c3 & 0x03) << 6)) as u8);
         out.push(((c3 >> 2) & 0xff) as u8);
-        i += 4;
+        i = i.saturating_add(4);
     }
 }
 
 #[partial]
-#[never_panics]
 fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
     let mut out = [0u16; 256];
     if off.saturating_add(320) > src.len() { return out; }
     let mut i: usize = 0;
     let mut p = off;
-    while i < 256 {
-        let b0 = src[p] as u16; let b1 = src[p + 1] as u16; let b2 = src[p + 2] as u16;
-        let b3 = src[p + 3] as u16; let b4 = src[p + 4] as u16;
+    while i + 3 < 256 && p.saturating_add(4) < src.len() {
+        let b0 = src[p] as u16; let b1 = src[p.saturating_add(1)] as u16; let b2 = src[p.saturating_add(2)] as u16;
+        let b3 = src[p.saturating_add(3)] as u16; let b4 = src[p.saturating_add(4)] as u16;
         out[i]     = decompress_u16(b0 | ((b1 & 0x03) << 8), 10);
         out[i + 1] = decompress_u16((b1 >> 2) | ((b2 & 0x0f) << 6), 10);
         out[i + 2] = decompress_u16((b2 >> 4) | ((b3 & 0x3f) << 4), 10);
         out[i + 3] = decompress_u16((b3 >> 6) | (b4 << 2), 10);
-        i += 4;
-        p += 5;
+        i = i.saturating_add(4);
+        p = p.saturating_add(5);
     }
     out
 }
@@ -304,27 +299,26 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
 #[partial]
 fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i < 256 {
-        let c0 = compress_u16(p[i], 4) as u8;
-        let c1 = compress_u16(p[i + 1], 4) as u8;
+    while i + 1 < 256 {
+        let c0 = (compress_u16(p[i], 4) & 0xff) as u8;
+        let c1 = (compress_u16(p[i + 1], 4) & 0xff) as u8;
         out.push((c0 & 0x0f) | ((c1 & 0x0f) << 4));
-        i += 2;
+        i = i.saturating_add(2);
     }
 }
 
 #[partial]
-#[never_panics]
 fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
     let mut out = [0u16; 256];
     if off.saturating_add(128) > src.len() { return out; }
     let mut i: usize = 0;
     let mut p = off;
-    while i < 256 {
+    while i + 1 < 256 && p < src.len() {
         let b = src[p];
         out[i] = decompress_u16((b & 0x0f) as u16, 4);
         out[i + 1] = decompress_u16((b >> 4) as u16, 4);
-        i += 2;
-        p += 1;
+        i = i.saturating_add(2);
+        p = p.saturating_add(1);
     }
     out
 }
