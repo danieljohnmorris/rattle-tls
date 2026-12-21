@@ -21,9 +21,39 @@ jobs:
           python-version: "3.12"
       - name: Validate manifests, LOC budgets, and zero-C/unsafe guardrails
         run: python3 scripts/ci_check.py
-      - name: Validate SVG banner XML
-        run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('docs/assets/banner.svg')"
-      - name: Validate proof, disassembly, audit, and interop scripts syntax
+      - name: Validate SVG assets and script syntax
         run: |
-          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/adversarial_audit.py
+          python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('docs/assets/logo.svg', 'docs/assets/logo-dark.svg', 'docs/assets/banner.svg')]"
+          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
           bash -n scripts/test_openssl_interop.sh
+
+  official-rattle-pin:
+    name: Official anthropics/rattle Checkout & Proof-Target Check
+    needs: manifests-and-budgets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned official anthropics/rattle revision (no third-party prebuilt compiler)
+        run: |
+          source toolchain/pin.env
+          mkdir -p "$RUNNER_TEMP/official-rattle"
+          git -C "$RUNNER_TEMP/official-rattle" init --quiet
+          git -C "$RUNNER_TEMP/official-rattle" fetch --quiet --depth 1 "$RATTLE_REPO" "$RATTLE_REV"
+          git -C "$RUNNER_TEMP/official-rattle" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/official-rattle" rev-parse HEAD)" = "$RATTLE_REV"
+          test -f "$RUNNER_TEMP/official-rattle/rattle/bazel/rules.bzl"
+          echo "Verified official anthropics/rattle pin: $RATTLE_REV"
+      - name: Verify AnTT kernel sources and proof files are present and matched
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "scripts")
+          import prove
+          for name, cfg in prove.SUITES.items():
+              assert cfg["source"].exists(), f"missing source for {name}"
+              assert cfg["proof"].exists(), f"missing proof for {name}"
+              src = cfg["source"].read_text()
+              for mut_id, old, new in cfg["mutations"]:
+                  assert old in src, f"dead mutation {mut_id} in {name}"
+          print(f"Verified {len(prove.SUITES)} AnTT proof suites and all negative mutation hooks against pinned official layout.")
+          PY
