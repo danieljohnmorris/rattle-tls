@@ -22,18 +22,26 @@ def kernel(work: Path, name: str, source: str, proof: Path) -> str:
     shutil.copyfile(proof, package / 'proofs/Lib.antt')
     (package / 'BUILD.bazel').write_text(
         'load("@rattle//bazel:rules.bzl", "rattle_binary")\n'
-        f'rattle_binary(name = "{name}", uses_core = False)\n'
+        f'rattle_binary(name = "{name}")\n'
     )
     return f'//{name}:{name}'
 
 
-def verify(work: Path, library: str | None) -> None:
+def require_proof(package: Path, crate: str) -> None:
+    # A code-only library also builds successfully. Require the actual proof actions.
+    for step in ('theorem', 'typing'):
+        if not (package / f'{crate}.{step}').is_file():
+            raise SystemExit(f'Missing {step} output for {crate}')
+    print(f'{crate}: theorem and typing passed', flush=True)
+
+
+def verify(work: Path, bazel: list[str], library: str | None) -> None:
     # Use the official tests/outside layout. No async runtime or fork is needed.
     (work / 'MODULE.bazel').write_text(
         'bazel_dep(name = "rattle")\n'
         f'local_path_override(module_name = "rattle", path = "{RATTLE}")\n'
     )
-    cmd = [str(BAZEL), '--max_idle_secs=30', 'build', '--define=checked=off',
+    cmd = bazel + ['build', '--define=checked=off',
            '--jobs=4', '--color=no', '--noshow_progress']
     targets = []
     for name in LIBRARIES:
@@ -45,6 +53,9 @@ def verify(work: Path, library: str | None) -> None:
             targets.append(f'//crates/{name}:rattle_tls_{name}')
     print('Production library proofs:', *targets, flush=True)
     subprocess.run(cmd + targets, cwd=work, check=True)
+    for target in targets:
+        package, crate = target.removeprefix('//').split(':')
+        require_proof(work / 'bazel-bin' / package, crate)
     if library:
         return
 
@@ -70,4 +81,11 @@ if __name__ == '__main__':
     parser.add_argument('--library', choices=LIBRARIES, help='Check just this library and dependencies')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as temp:
-        verify(Path(temp), args.library)
+        work = Path(temp) / 'workspace'
+        work.mkdir()
+        bazel = [str(BAZEL), '--ignore_all_rc_files', f'--output_base={temp}/output']
+        try:
+            verify(work, bazel, args.library)
+        finally:
+            if (Path(temp) / 'output/server').exists():
+                subprocess.run(bazel + ['shutdown'], cwd=work, check=True)

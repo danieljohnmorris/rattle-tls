@@ -4,10 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source toolchain/pin.env
 [[ $(uname -sm) == 'Linux x86_64' ]] || { echo 'Requires x86-64 Linux' >&2; exit 1; }
-if [[ ! -d .rattle ]]; then
-    git init -q .rattle
-    git -C .rattle fetch --depth=1 "$RATTLE_REPO" "$RATTLE_REV"
-    git -C .rattle checkout -q --detach FETCH_HEAD
+if [[ ! -e .rattle ]]; then
+    checkout=$(mktemp -d .rattle.XXXXXXXX)
+    trap 'rm -rf "$checkout"' EXIT
+    git init -q "$checkout"
+    git -C "$checkout" fetch --depth=1 "$RATTLE_REPO" "$RATTLE_REV"
+    git -C "$checkout" checkout -q --detach "$RATTLE_REV"
+    mv -T "$checkout" .rattle
+    trap - EXIT
 fi
 [[ $(git -C .rattle rev-parse HEAD) == "$RATTLE_REV" ]] || { echo 'Wrong .rattle revision' >&2; exit 1; }
 mkdir -p build/downloads .rattle/rattle/build

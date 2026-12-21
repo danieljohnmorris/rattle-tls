@@ -31,6 +31,8 @@ jobs:
           python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('docs/assets/logo.svg', 'docs/assets/logo-dark.svg', 'docs/assets/banner.svg')]"
           python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/check_antt_specs.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
           bash -n scripts/test_openssl_interop.sh
+          bash -n scripts/setup_linux.sh
+          python3 scripts/test_verification.py
 
   antt-proofs:
     name: Official AnTT Proof Check (anthropics/rattle)

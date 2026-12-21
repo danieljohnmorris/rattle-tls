@@ -27,12 +27,9 @@ def find_antt() -> Path:
     env_antt = os.environ.get("ANTT")
     if env_antt and Path(env_antt).is_file():
         return Path(env_antt)
-    for cand in (
-        ROOT / ".rattle" / "antt" / "target" / "release" / "antt",
-        ROOT.parent / "rattle" / "antt" / "target" / "release" / "antt",
-    ):
-        if cand.is_file():
-            return cand
+    binary = ROOT / ".rattle/antt/target/release/antt"
+    if not env_antt and binary.is_file():
+        return binary
     raise SystemExit("error: official antt binary not found (set ANTT or build .rattle/antt)")
 
 
@@ -45,6 +42,11 @@ def run_antt(antt_bin: Path, target_dir: Path, cache_dir: Path) -> subprocess.Co
         text=True,
         env=env,
     )
+
+
+def rejected_alert(status: int, diagnostic: str) -> bool:
+    return (status == 1 and "fatal_alert_closes_app_data" in diagnostic
+            and re.search(r"Lib\.antt: \d+ declaration\(s\) admitted, 1 rejected, 0 with holes", diagnostic) is not None)
 
 
 def main() -> int:
@@ -82,16 +84,12 @@ def main() -> int:
         mut_specs = mut_root / "specs"
         shutil.copytree(SPECS_DIR, mut_specs)
         rattle_link = ROOT / ".rattle"
-        if rattle_link.exists():
-            os.symlink(rattle_link.resolve(), mut_root / ".rattle")
-        else:
-            os.symlink((ROOT.parent / "rattle").resolve(), mut_root / ".rattle")
+        os.symlink(rattle_link.resolve(strict=True), mut_root / ".rattle")
         (mut_specs / "Lib.antt").write_text(src.replace(old, new, 1), encoding="utf-8")
 
         mut_proc = run_antt(antt_bin, mut_specs, cache_dir / "mut")
         diagnostic = mut_proc.stdout + mut_proc.stderr
-        if (mut_proc.returncode <= 0 or "fatal_alert_closes_app_data" not in diagnostic
-                or not re.search(r"Lib\.antt: \d+ declaration\(s\) admitted, 1 rejected, 0 with holes", diagnostic)):
+        if not rejected_alert(mut_proc.returncode, diagnostic):
             print(diagnostic, file=sys.stderr)
             print(f"[antt-specs] FAIL: expected rejection of {mut_name}", file=sys.stderr)
             return 1
