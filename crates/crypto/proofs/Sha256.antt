@@ -1,0 +1,287 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Lemmas on the SHA-256 spec (specs/Lib.antt) and on 32-bit words, used by the answers in Lib.antt.
+from Prim.Native.Nat use bit_or, suc, zero
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, refl, ◌⊎◌, inl, inr, Some, cond, eqb, ltb
+from Rattle.rattle_tls_crypto.specs use
+    add32, ssig0, ssig1, wnext, grow, loadw, be32, sched, rounds, round, K256, S8, blocks, block, pad, digest, s8, H0, sha256
+from native.List use get_or, get_elem?, set, elements, lengths, get_or-append, get_or-append_right, get_or-set_same, get_or-set-ne
+from native.Bits use
+    bit_or-mod-two-pow, bit_or_self, bit_or_comm, mul-two-pow-bit_or, bit_or-mul-two-pow, two-pow-pos,
+    two-pow-le-two-pow, bit_xor-two-pow-sub-one, bit_not_of_lt
+from native.Nat use div-lt_iff_lt-mul, mod-eq_of_lt, pow-add
+from native.Bits use eq_of_test_bit-eq, test_bit-div-two-pow, test_bit-mod-two-pow
+from native.List use drop-drop, drop-take, take-append_of_le, drop-append_of_le, ext_get_or, get_or-take, get_or-drop, get_or-replicate, get_or-eq_default, replicate
+from Rattle.core.specs.Numbers.Bits use big_endian
+from std.List use append_assoc
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+-- ---- The message schedule
+
+pub length-loadw : (n : ℕ) (b : List ℕ) → length (loadw n b) ≡ n
+unfolding Rattle.rattle_tls_crypto.specs.loadw
+length-loadw zero b = refl
+length-loadw (suc n) b = grind (lengths, length-loadw n b)
+
+pub loadw-at : (n : ℕ) (b : List ℕ) (j : ℕ) → j < n → get_or (loadw n b) j 0 ≡ be32 b (4 * j)
+unfolding Rattle.rattle_tls_crypto.specs.loadw
+loadw-at zero b j h = absurd (omega only (h))
+loadw-at (suc n) b j h =
+    let l = length-loadw n b in
+    let cases : (j < n) ⊎ (j ≡ n) = omega only (h) in
+    elim cases [
+        inl lt ↦ get_or-append (loadw n b) (be32 b (4 * n) ∷ []) 0 j (omega only (lt, l)) ∙ loadw-at n b j lt
+      | inr eq ↦ get_or-append_right (loadw n b) (be32 b (4 * n) ∷ []) 0 j (omega only (eq, l)) ∙ grind (eq, l)
+      ]
+
+pub length-grow : (n : ℕ) (ws : List ℕ) → length (grow n ws) ≡ length ws + n
+unfolding Rattle.rattle_tls_crypto.specs.grow
+length-grow zero ws = omega
+length-grow (suc n) ws = grind (lengths, length-grow n (ws ++ (wnext ws ∷ [])))
+
+pub grow-keep : (n : ℕ) (ws : List ℕ) (j : ℕ) → j < length ws → get_or (grow n ws) j 0 ≡ get_or ws j 0
+unfolding Rattle.rattle_tls_crypto.specs.grow
+grow-keep zero ws j h = refl
+grow-keep (suc n) ws j h =
+    grow-keep n (ws ++ (wnext ws ∷ [])) j (grind (lengths, h))
+    ∙ get_or-append ws (wnext ws ∷ []) 0 j h
+
+pub grow-add : (a c : ℕ) (ws : List ℕ) → grow (c + a) ws ≡ grow c (grow a ws)
+unfolding Rattle.rattle_tls_crypto.specs.grow
+grow-add zero c ws = ap (λ n. grow n ws) {x = c + 0} {y = c} (omega)
+grow-add (suc a) c ws = ap (λ n. grow n ws) {x = c + suc a} {y = suc (c + a)} (omega) ∙ grow-add a c (ws ++ (wnext ws ∷ []))
+
+pub grow-new : (n : ℕ) (ws : List ℕ) → get_or (grow (suc n) ws) (length ws) 0 ≡ wnext ws
+unfolding Rattle.rattle_tls_crypto.specs.grow
+grow-new n ws =
+    grow-keep n (ws ++ (wnext ws ∷ [])) (length ws) (grind (lengths))
+    ∙ get_or-append_right ws (wnext ws ∷ []) 0 (length ws) (omega)
+    ∙ grind
+
+pub sched-load : (b : List ℕ) (j : ℕ) → j < 16 → get_or (sched b) j 0 ≡ be32 b (4 * j)
+sched-load b j h = grow-keep 48 (loadw 16 b) j (grind (h, length-loadw 16 b)) ∙ loadw-at 16 b j h
+
+pub sched-step : (b : List ℕ) (t : ℕ) → 16 ≤ t → t < 64
+    → get_or (sched b) t 0
+      ≡ add32 (add32 (add32 (ssig1 (get_or (sched b) (t - 2) 0)) (get_or (sched b) (t - 7) 0))
+          (ssig0 (get_or (sched b) (t - 15) 0))) (get_or (sched b) (t - 16) 0)
+sched-step b t lo hi =
+    let p = grow (t - 16) (loadw 16 b) in
+    let lp : length p ≡ t = length-grow (t - 16) (loadw 16 b) ∙ grind (length-loadw 16 b, lo) in
+    let split : sched b ≡ grow (suc (63 - t)) p =
+      ap (λ n. grow n (loadw 16 b)) {x = 48} {y = suc (63 - t) + (t - 16)} (omega only (lo, hi))
+      ∙ grow-add (t - 16) (suc (63 - t)) (loadw 16 b) in
+    let back : (k : ℕ) → 1 ≤ k → k ≤ 16 → get_or (sched b) (t - k) 0 ≡ get_or p (t - k) 0 =
+      λ k a c. ap (λ l. get_or l (t - k) 0) split ∙ grow-keep (suc (63 - t)) p (t - k) (omega only (lp, a, lo)) in
+    let top : get_or (sched b) t 0 ≡ wnext p =
+      ap (λ l. get_or l t 0) split ∙ ap (λ i. get_or (grow (suc (63 - t)) p) i 0) (sym lp) ∙ grow-new (63 - t) p in
+    rw (top, back 2 (omega) (omega), back 7 (omega) (omega), back 15 (omega) (omega), back 16 (omega) (omega), lp) refl
+
+pub rounds-step : (s : S8) (ws : List ℕ) (n : ℕ)
+    → rounds s ws (suc n) ≡ round (rounds s ws n) (get_or K256 n 0) (get_or ws n 0)
+unfolding Rattle.rattle_tls_crypto.specs.rounds
+rounds-step s ws n = refl
+
+pub rounds-zero : (s : S8) (ws : List ℕ) → rounds s ws 0 ≡ s
+unfolding Rattle.rattle_tls_crypto.specs.rounds
+rounds-zero s ws = refl
+
+-- ---- 32-bit words
+
+-- Four bytes or-ed into place are their big-endian sum.
+pub or4 : (b0 b1 b2 b3 : ℕ) → b0 < 256 → b1 < 256 → b2 < 256 → b3 < 256
+    → bit_or (bit_or (bit_or (b0 * 2 ^ 24 % 2 ^ 32) (b1 * 2 ^ 16 % 2 ^ 32)) (b2 * 2 ^ 8 % 2 ^ 32)) b3
+      ≡ b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+or4 b0 b1 b2 b3 h0 h1 h2 h3 =
+    let m0 : b0 * 2 ^ 24 % 2 ^ 32 ≡ (b0 * 2 ^ 8) * 2 ^ 16 = omega only (h0) in
+    let m1 : b1 * 2 ^ 16 % 2 ^ 32 ≡ b1 * 2 ^ 16 = omega only (h1) in
+    let m2 : b2 * 2 ^ 8 % 2 ^ 32 ≡ b2 * 2 ^ 8 = omega only (h2) in
+    let s1 : bit_or ((b0 * 2 ^ 8) * 2 ^ 16) (b1 * 2 ^ 16) ≡ ((b0 * 256 + b1) * 2 ^ 8) * 2 ^ 8 =
+      sym (bit_or-mul-two-pow 16 (b0 * 2 ^ 8) b1) ∙ ap (λ v. v * 2 ^ 16) (mul-two-pow-bit_or 8 b0 b1 (omega only (h1)))
+      ∙ omega in
+    let s2 : bit_or (((b0 * 256 + b1) * 2 ^ 8) * 2 ^ 8) (b2 * 2 ^ 8) ≡ ((b0 * 256 + b1) * 256 + b2) * 2 ^ 8 =
+      sym (bit_or-mul-two-pow 8 ((b0 * 256 + b1) * 2 ^ 8) b2) ∙ ap (λ v. v * 2 ^ 8) (mul-two-pow-bit_or 8 (b0 * 256 + b1) b2 (omega only (h2)))
+      ∙ omega in
+    let s3 : bit_or (((b0 * 256 + b1) * 256 + b2) * 2 ^ 8) b3 ≡ ((b0 * 256 + b1) * 256 + b2) * 2 ^ 8 + b3 =
+      mul-two-pow-bit_or 8 ((b0 * 256 + b1) * 256 + b2) b3 (omega only (h3)) in
+    rw (m0, m1, m2, s1, s2, s3) (omega)
+
+-- NOT x on a 32-bit word.
+pub not32 : (x : ℕ) → x < 2 ^ 32 → 2 ^ 32 - 1 - x ≡ bit_xor x 4294967295
+not32 x h =
+    sym (bit_not_of_lt 32 x h) ∙ sym (bit_xor-two-pow-sub-one 32 x) ∙ ap (λ v. bit_xor v 4294967295) (mod-eq_of_lt h)
+
+-- After the library's proof for 128-bit rotations (rattle/library/core/proofs/Numbers/Integers/Wide.antt).
+pub rotated32 : (n by : ℕ)
+    → n < 2 ^ 32
+    → by < 32
+    → bit_or (n * 2 ^ ((32 - by) % 32) % 2 ^ 32) (n / 2 ^ by) ≡ (n * 2 ^ (32 - by) + n / 2 ^ by) % 2 ^ 32
+rotated32 n zero fits _ =
+    let same : n * 2 ^ 0 % 2 ^ 32 ≡ n = omega only fits in
+    let whole : n / 2 ^ 0 ≡ n = omega only in ap₂ bit_or same whole ∙ bit_or_self n ∙ omega only fits
+rotated32 n (suc fewer) fits short =
+    let by = suc fewer in
+    let left = 32 - by in
+    let same : left % 32 ≡ left = omega only short in
+    let all : 2 ^ left * 2 ^ by ≡ 2 ^ 32 = sym (pow-add 2 left by) ∙ ap (λ it. 2 ^ it) {y = 32} (omega only short) in
+    let top : n / 2 ^ by < 2 ^ left = (div-lt_iff_lt-mul (two-pow-pos by)).1 (subst (λ it. n < it) (sym all) fits) in
+    let small : n / 2 ^ by < 2 ^ 32 = omega only (top, two-pow-le-two-pow left 32 (omega only)) in
+    ap₂ (λ place low. bit_or (n * 2 ^ place % 2 ^ 32) low) same (sym (mod-eq_of_lt small))
+    ∙ sym (bit_or-mod-two-pow 32 (n * 2 ^ left) (n / 2 ^ by))
+    ∙ ap (λ it. it % 2 ^ 32) (mul-two-pow-bit_or left n _ top)
+
+-- ---- Lists
+
+pub elem-get : (l : List ℕ) (n v : ℕ) → get_elem? l n ≡ Some v → get_or l n 0 ≡ v
+elem-get [] n v h = absurd (grind (h))
+elem-get (x ∷ r) zero v h = grind (h)
+elem-get (x ∷ r) (suc n) v h = elem-get r n v (grind (h))
+
+pub set-at : (l : List ℕ) (i j v : ℕ) → i < length l → get_or (set l i v) j 0 ≡ cond (eqb i j) v (get_or l j 0)
+set-at l i j v h =
+    let cases : (i ≡ j) ⊎ (i ≢ j) = omega in
+    elim cases [
+        inl e ↦ grind (e, get_or-set_same l i v 0 h)
+      | inr n ↦ grind (n, get_or-set-ne l i j v 0 n)
+      ]
+
+
+-- ---- Blocks
+
+pub blocks-add : (c a : ℕ) (s : S8) (xs : List ℕ) → blocks (c + a) s xs ≡ blocks c (blocks a s xs) (drop (64 * a) xs)
+unfolding Rattle.rattle_tls_crypto.specs.blocks
+blocks-add c zero s xs =
+    ap (λ n. blocks n s xs) {x = c + 0} {y = c} (omega) ∙ ap (blocks c s) {x = xs} {y = drop (64 * 0) xs} (grind)
+blocks-add c (suc a) s xs =
+    ap (λ n. blocks n s xs) {x = c + suc a} {y = suc (c + a)} (omega)
+    ∙ blocks-add c a (block s (take 64 xs)) (drop 64 xs)
+    ∙ ap (blocks c (blocks a (block s (take 64 xs)) (drop 64 xs))) (drop-drop (64 * a) 64 xs ∙ ap (λ n. drop n xs) {x = 64 + 64 * a} {y = 64 * suc a} (omega))
+
+pub blocks-prefix : (a : ℕ) (s : S8) (xs ys : List ℕ) → 64 * a ≤ length xs → blocks a s (xs ++ ys) ≡ blocks a s xs
+unfolding Rattle.rattle_tls_crypto.specs.blocks
+blocks-prefix zero s xs ys h = refl
+blocks-prefix (suc a) s xs ys h =
+    let t : take 64 (xs ++ ys) ≡ take 64 xs = take-append_of_le 64 xs ys (omega only (h)) in
+    let d : drop 64 (xs ++ ys) ≡ drop 64 xs ++ ys = drop-append_of_le 64 xs ys (omega only (h)) in
+    ap₂ (λ b r. blocks a (block s b) r) t d ∙ blocks-prefix a (block s (take 64 xs)) (drop 64 xs) ys (grind (h, lengths))
+
+pub blocks-zero : (s : S8) (xs : List ℕ) → blocks 0 s xs ≡ s
+unfolding Rattle.rattle_tls_crypto.specs.blocks
+blocks-zero s xs = refl
+
+pub blocks-one : (s : S8) (xs : List ℕ) → blocks 1 s xs ≡ block s (take 64 xs)
+unfolding Rattle.rattle_tls_crypto.specs.blocks
+blocks-one s xs = refl
+
+pub blocks-two : (s : S8) (xs : List ℕ) → blocks 2 s xs ≡ block (block s (take 64 xs)) (take 64 (drop 64 xs))
+unfolding Rattle.rattle_tls_crypto.specs.blocks
+blocks-two s xs = refl
+
+-- Two lists that agree on 64 places have the same 64-byte block there.
+pub same64 : (p q : List ℕ) (o1 o2 : ℕ) → o1 + 64 ≤ length p → o2 + 64 ≤ length q
+    → ((j : ℕ) → j < 64 → get_or p (o1 + j) 0 ≡ get_or q (o2 + j) 0)
+    → take 64 (drop o1 p) ≡ take 64 (drop o2 q)
+same64 p q o1 o2 lp lq h = ext_get_or 0 _ _ (grind (lp, lq, lengths)) λ j hj.
+    grind (get_or-take 64 (drop o1 p) j 0 (grind (hj, lengths)), get_or-take 64 (drop o2 q) j 0 (grind (hj, lengths)),
+      get_or-drop o1 p j 0, get_or-drop o2 q j 0, h j (grind (hj, lengths)))
+
+-- ---- Padding
+
+-- After the library's lemma for the bytes of 128-bit integers (Numbers/Integers/Wide.antt).
+byte_below : (place n : ℕ) → place + 8 ≤ 64 → n % 2 ^ 64 / 2 ^ place % 2 ^ 8 ≡ n / 2 ^ place % 2 ^ 8
+byte_below place n inside = eq_of_test_bit-eq _ _ λ i.
+    grind_qf only (inside, test_bit-mod-two-pow 8 (n % 2 ^ 64 / 2 ^ place) i, test_bit-mod-two-pow 8 (n / 2 ^ place) i,
+      test_bit-div-two-pow place (n % 2 ^ 64) i, test_bit-div-two-pow place n i, test_bit-mod-two-pow 64 n (place + i))
+
+pub big-mod : (count n : ℕ) → count ≤ 8 → big_endian count (n % 2 ^ 64) ≡ big_endian count n
+big-mod zero _ _ = refl
+big-mod (suc count) n few = ap₂ ◌∷◌ (byte_below (8 * count) n (omega only few)) (big-mod count n (omega only few))
+
+pub length-big : (count n : ℕ) → length (big_endian count n) ≡ count
+length-big zero n = refl
+length-big (suc count) n = grind (length-big count n)
+
+-- Where the last whole block ends: the padded tail is 64 bytes, or 128 if the length does not fit.
+abbrev pub tail_base : ℕ → ℕ
+tail_base rem = cond (ltb rem 56) 56 120
+
+pub length-pad : (m : List ℕ) → length (pad m) ≡ length m - length m % 64 + tail_base (length m % 64) + 8
+length-pad m = grind (lengths, length-big 8 (8 * length m))
+
+-- Byte off + j of the padded message, for off the start of its last partial block.
+pub pad-at : (m : List ℕ) (off j : ℕ) → off ≤ length m → length m - off < 64 → off % 64 ≡ 0
+    → get_or (pad m) (off + j) 0
+      ≡ cond (ltb j (length m - off)) (get_or m (off + j) 0) (cond (eqb j (length m - off)) 128
+          (cond (ltb j (tail_base (length m - off))) 0
+            (cond (ltb j (tail_base (length m - off) + 8)) (get_or (big_endian 8 (8 * length m)) (j - tail_base (length m - off)) 0) 0)))
+pad-at m off j a b c =
+    let n = length m in
+    let rem = n - off in
+    let z = (119 - n % 64) % 64 in
+    let zb : n + 1 + z ≡ off + tail_base rem = grind (a, b, c) in
+    let lb = length-big 8 (8 * n) in
+    let rest = 128 ∷ replicate z 0 in
+    let lr : length rest ≡ 1 + z = grind (lengths) in
+    let cases : (j < rem) ⊎ ((j ≡ rem) ⊎ ((rem < j × j < tail_base rem) ⊎ ((tail_base rem ≤ j × j < tail_base rem + 8) ⊎ (tail_base rem + 8 ≤ j)))) =
+      grind (a, b) in
+    elim cases [
+        inl lt ↦ grind (lt, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (lt, lr, lengths)), get_or-append m rest 0 (off + j) (omega only (lt)))
+      | inr (inl eq) ↦ grind (eq, a, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (eq, a, lr, lengths)), get_or-append_right m rest 0 (off + j) (omega only (eq, a)))
+      | inr (inr (inl mid)) ↦ grind (mid, a, zb, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (mid, a, zb, lr, lengths)),
+          get_or-append_right m rest 0 (off + j) (omega only (mid, a)), get_or-replicate {A = ℕ} 0 0 {i = off + j - n - 1} z (grind (mid, a, zb)))
+      | inr (inr (inr (inl len))) ↦
+          let lm : length (m ++ rest) ≡ off + tail_base rem = grind (zb, lr, lengths) in
+          let idx : off + j - length (m ++ rest) ≡ j - tail_base rem = omega only (lm, len) in
+          let e : get_or (pad m) (off + j) 0 ≡ get_or (big_endian 8 (8 * n)) (j - tail_base rem) 0 =
+            get_or-append_right (m ++ rest) (big_endian 8 (8 * n)) 0 (off + j) (omega only (lm, len))
+            ∙ ap (λ i. get_or (big_endian 8 (8 * n)) i 0) idx in
+          grind (len, e)
+      | inr (inr (inr (inr past))) ↦ grind (past, a, zb, lr, lb, get_or-eq_default (pad m) 0 {n = off + j} (grind (past, a, zb, lr, lb, lengths)))
+      ]
+
+-- ---- Digest
+
+pub length-digest : (s : S8) → length (digest s) ≡ 32
+length-digest s = grind (lengths, length-big 4 s.0, length-big 4 s.1, length-big 4 s.2, length-big 4 s.3,
+    length-big 4 s.4, length-big 4 s.5, length-big 4 s.6, length-big 4 s.7)
+
+-- Byte x of the digest is byte x % 4 of word x / 4.
+pub digest-at : (l : List ℕ) (x : ℕ) → x < 32
+    → get_or (digest (s8 l)) x 0 ≡ get_or (big_endian 4 (get_or l (x / 4) 0)) (x % 4) 0
+digest-at l x h =
+    let L = λ (i : ℕ). length-big 4 (get_or l i 0) in
+    grind (h, elements, lengths, L 0, L 1, L 2, L 3, L 4, L 5, L 6, L 7)
+
+-- Four bytes written from o.
+pub set4-at : (l : List ℕ) (o x v0 v1 v2 v3 : ℕ) → o + 3 < length l
+    → get_or (set (set (set (set l o v0) (o + 1) v1) (o + 2) v2) (o + 3) v3) x 0
+      ≡ cond (ltb x o) (get_or l x 0) (cond (ltb x (o + 4)) (get_or (v0 ∷ v1 ∷ v2 ∷ v3 ∷ []) (x - o) 0) (get_or l x 0))
+set4-at l o x v0 v1 v2 v3 h =
+    let l1 = set l o v0 in
+    let l2 = set l1 (o + 1) v1 in
+    let l3 = set l2 (o + 2) v2 in
+    grind (h, lengths, set-at l o x v0 (omega only (h)), set-at l1 (o + 1) x v1 (grind (h, lengths)),
+      set-at l2 (o + 2) x v2 (grind (h, lengths)), set-at l3 (o + 3) x v3 (grind (h, lengths)))
+
+-- ---- The spec on the FIPS 180-4 examples (computed)
+-- FIPS 180-4 example: SHA-256 of the empty message.
+pub spec-empty : sha256 ([]) ≡ (227 ∷ 176 ∷ 196 ∷ 66 ∷ 152 ∷ 252 ∷ 28 ∷ 20 ∷ 154 ∷ 251 ∷ 244 ∷ 200 ∷ 153 ∷ 111 ∷ 185 ∷ 36 ∷ 39 ∷ 174 ∷ 65 ∷ 228 ∷ 100 ∷ 155 ∷ 147 ∷ 76 ∷ 164 ∷ 149 ∷ 153 ∷ 27 ∷ 120 ∷ 82 ∷ 184 ∷ 85 ∷ [])
+unfolding native.List.replicate Rattle.rattle_tls_crypto.specs.grow Rattle.rattle_tls_crypto.specs.loadw Rattle.rattle_tls_crypto.specs.rounds Rattle.rattle_tls_crypto.specs.blocks
+spec-empty = refl
+
+-- FIPS 180-4 example: SHA-256("abc").
+pub spec-abc : sha256 (97 ∷ 98 ∷ 99 ∷ []) ≡ (186 ∷ 120 ∷ 22 ∷ 191 ∷ 143 ∷ 1 ∷ 207 ∷ 234 ∷ 65 ∷ 65 ∷ 64 ∷ 222 ∷ 93 ∷ 174 ∷ 34 ∷ 35 ∷ 176 ∷ 3 ∷ 97 ∷ 163 ∷ 150 ∷ 23 ∷ 122 ∷ 156 ∷ 180 ∷ 16 ∷ 255 ∷ 97 ∷ 242 ∷ 0 ∷ 21 ∷ 173 ∷ [])
+unfolding native.List.replicate Rattle.rattle_tls_crypto.specs.grow Rattle.rattle_tls_crypto.specs.loadw Rattle.rattle_tls_crypto.specs.rounds Rattle.rattle_tls_crypto.specs.blocks
+spec-abc = refl
+
+-- FIPS 180-4 example: the 448-bit message (two blocks after padding).
+pub spec-448 : sha256 (97 ∷ 98 ∷ 99 ∷ 100 ∷ 98 ∷ 99 ∷ 100 ∷ 101 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ []) ≡ (36 ∷ 141 ∷ 106 ∷ 97 ∷ 210 ∷ 6 ∷ 56 ∷ 184 ∷ 229 ∷ 192 ∷ 38 ∷ 147 ∷ 12 ∷ 62 ∷ 96 ∷ 57 ∷ 163 ∷ 60 ∷ 228 ∷ 89 ∷ 100 ∷ 255 ∷ 33 ∷ 103 ∷ 246 ∷ 236 ∷ 237 ∷ 212 ∷ 25 ∷ 219 ∷ 6 ∷ 193 ∷ [])
+unfolding native.List.replicate Rattle.rattle_tls_crypto.specs.grow Rattle.rattle_tls_crypto.specs.loadw Rattle.rattle_tls_crypto.specs.rounds Rattle.rattle_tls_crypto.specs.blocks
+spec-448 = refl
+
+-- FIPS 180-4 example: the 896-bit message.
+pub spec-896 : sha256 (97 ∷ 98 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 98 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 116 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 116 ∷ 117 ∷ []) ≡ (207 ∷ 91 ∷ 22 ∷ 167 ∷ 120 ∷ 175 ∷ 131 ∷ 128 ∷ 3 ∷ 108 ∷ 229 ∷ 158 ∷ 123 ∷ 4 ∷ 146 ∷ 55 ∷ 11 ∷ 36 ∷ 155 ∷ 17 ∷ 232 ∷ 240 ∷ 122 ∷ 81 ∷ 175 ∷ 172 ∷ 69 ∷ 3 ∷ 122 ∷ 254 ∷ 233 ∷ 209 ∷ [])
+unfolding native.List.replicate Rattle.rattle_tls_crypto.specs.grow Rattle.rattle_tls_crypto.specs.loadw Rattle.rattle_tls_crypto.specs.rounds Rattle.rattle_tls_crypto.specs.blocks
+spec-896 = refl
+

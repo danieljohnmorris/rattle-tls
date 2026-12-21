@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, length, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.rattle_tls_crypto.crate.given use sha256-sha256_compress-given, sha256-sha256-given
+from Rattle.rattle_tls_crypto.specs use be32, sched, rounds, s8, blocks, H0, digest
+from RattleGenerated.Prelude use cond, ltb, eqb
+from native.List use get_or
+
+abbrev pub sha256-sha256_compress {𝓁} : sha256-sha256_compress-given {𝓁, _}
+sha256-sha256_compress = record {
+  -- M(0) .. M(i-1) are loaded.
+  loop-i = λ now. (now.i ≤ 16) × ((j : ℕ) → j < now.i → get_or now.w j 0 ≡ be32 now.blk.now (4 * j));
+  loop-i-measure = λ now. 16 - now.i;
+  -- W(0) .. W(wi-1) are computed.
+  loop-wi = λ now. (16 ≤ now.wi) × (now.wi ≤ 64) × ((j : ℕ) → j < now.wi → get_or now.w j 0 ≡ get_or (sched now.blk.now) j 0);
+  loop-wi-measure = λ now. 64 - now.wi;
+  -- After r rounds.
+  loop-r = λ now. (now.r ≤ 64)
+      × ((j : ℕ) → j < 64 → get_or now.w j 0 ≡ get_or (sched now.blk.now) j 0)
+      × ((now.a, now.b, now.c, now.d, now.e, now.f, now.g, now.h) ≡ rounds (s8 now.st.old) (sched now.blk.now) now.r);
+  loop-r-measure = λ now. 64 - now.r;
+}
+
+abbrev pub sha256-sha256 {𝓁} : sha256-sha256-given {𝓁, _}
+sha256-sha256 = record {
+  -- The whole blocks before off are hashed.
+  loop-off = λ now. (now.off ≤ length now.data.now) × (now.off % 64 ≡ 0) × (s8 now.st ≡ blocks (now.off / 64) H0 now.data.now);
+  loop-off-measure = λ now. length now.data - now.off;
+  -- The last rem bytes are copied up to i.
+  loop-i = λ now. (now.i ≤ now.rem)
+      × ((j : ℕ) → j < 128 → get_or now.pad j 0 ≡ cond (ltb j now.i) (get_or now.data.now (now.off + j) 0) 0);
+  loop-i-measure = λ now. 128 - now.i;
+  -- The length bytes are written up to k.
+  loop-k = λ now. (now.k ≤ 8) × (now.rem < 64) × (now.base ≡ cond (ltb now.rem 56) 56 120)
+      × ((j : ℕ) → j < 128 → get_or now.pad j 0 ≡ cond (ltb j now.rem) (get_or now.data.now (now.off + j) 0)
+          (cond (eqb j now.rem) 128 (cond (ltb j now.base) 0 (cond (ltb j (now.base + now.k)) (get_or now.bb (j - now.base) 0) 0))));
+  loop-k-measure = λ now. 8 - now.k;
+  -- The digest is written up to word j.
+  loop-j = λ now. (now.j ≤ 8)
+      × ((x : ℕ) → x < 32 → get_or now.out x 0 ≡ cond (ltb x (4 * now.j)) (get_or (digest (s8 now.st)) x 0) 0);
+  loop-j-measure = λ now. 8 - now.j;
+}
