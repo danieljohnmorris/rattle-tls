@@ -1,0 +1,81 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runnable TLS 1.3 CLI server (`tls_server`), modelled on `rustls`'s `tlsserver-mio`.
+//!
+//! Usage:
+//!   tls_server --listen 127.0.0.1:8443 --cert cert.pem --key key.pem [--client-ca ca.pem] [--once]
+
+use rattle_async::run;
+use rattle_tls::{RootCertStore, ServerConfig, TlsAcceptor};
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let mut listen_addr = String::from("127.0.0.1:8443");
+    let mut cert_path: Option<String> = None;
+    let mut key_path: Option<String> = None;
+    let mut ca_path: Option<String> = None;
+    let mut once = false;
+
+    let mut i: usize = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--listen" && i + 1 < args.len() { i += 1; listen_addr = args[i].clone(); }
+        else if a == "--cert" && i + 1 < args.len() { i += 1; cert_path = Some(args[i].clone()); }
+        else if a == "--key" && i + 1 < args.len() { i += 1; key_path = Some(args[i].clone()); }
+        else if a == "--client-ca" && i + 1 < args.len() { i += 1; ca_path = Some(args[i].clone()); }
+        else if a == "--once" { once = true; }
+        i += 1;
+    }
+
+    let mut cfg = match (cert_path, key_path) {
+        (Some(cp), Some(kp)) => match ServerConfig::from_pem_files(cp.as_str(), kp.as_str()) {
+            Ok(c) => c,
+            Err(_) => { println!("error: failed to load PEM cert/key"); return 1; }
+        },
+        _ => ServerConfig::self_signed_os_random([0x33u8; 32], "localhost"),
+    };
+    cfg = cfg.with_alpn_h2();
+    if let Some(cap) = ca_path {
+        let Ok(pem) = std::fs::read(cap.as_str()) else { println!("error: failed to read client CA"); return 1; };
+        let mut store = RootCertStore::new();
+        if store.add_pem(pem.as_slice()) == 0 { println!("error: no CA certs found"); return 1; }
+        cfg = cfg.with_client_ca_roots(store);
+    }
+
+    let acceptor = TlsAcceptor::new(cfg);
+    let res = run(|h| async move {
+        let Ok(listener) = h.tcp_bind_addr(listen_addr.as_str()) else {
+            println!("error: failed to bind {listen_addr}");
+            return 1u8;
+        };
+        println!("tls_server listening on {listen_addr}");
+        while let Ok((tcp, _peer)) = listener.accept().await {
+            let acc = acceptor.clone();
+            let handle_one = async move {
+                let Ok(mut tls) = acc.accept(tcp).await else { return; };
+                let mut buf = [0u8; 4096];
+                if let Ok(n) = tls.read(&mut buf).await {
+                    if n > 0 {
+                        let body = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nrattle-tls ok (cipher={} group={})\n",
+                            tls.negotiated_cipher_name(),
+                            tls.negotiated_group_name()
+                        );
+                        let _ = tls.write_all(body.as_bytes()).await;
+                    }
+                }
+                let _ = tls.shutdown().await;
+            };
+            if once {
+                handle_one.await;
+                return 0u8;
+            }
+            let _ = h.spawn(handle_one);
+        }
+        0u8
+    });
+    match res { Ok(code) => code, Err(_) => 1 }
+}

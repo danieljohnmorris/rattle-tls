@@ -23,6 +23,7 @@ use rattle_tls_kdf::{
     make_record_nonce, tls13_update_traffic_secret, tls13_update_traffic_secret_384,
 };
 use rattle_tls_p256::parse_p256_private_key;
+use crate::provider::{CryptoProvider, ServerCertVerifier};
 use rattle_tls_x509::{
     RootCertStore, TLS_MAX_KEY_EPOCH, X509Error, decode_pem_blocks, key_update_step,
     parse_pkcs8_ed25519_key,
@@ -295,8 +296,10 @@ pub struct ClientConfig {
     pub offer_aes128: bool,
     pub offer_aes256: bool,
     pub offer_chacha: bool,
+    pub offer_pq_hybrid: bool,
     pub prefer_p256_share: bool,
     pub root_store: Option<RootCertStore>,
+    pub cert_verifier: Option<Arc<dyn ServerCertVerifier>>,
     pub now_unix_override: Option<u64>,
     pub client_cert_chain: Vec<Vec<u8>>,
     pub client_key: Option<ServerSignKey>,
@@ -322,10 +325,10 @@ impl ClientConfig {
         Ok(ClientConfig {
             server_name: String::from(server_name), dangerous_skip_cert_verify: false,
             entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
-            offer_aes128: true, offer_aes256: true, offer_chacha: true, prefer_p256_share: false,
-            root_store: Some(store), now_unix_override: None,
-            client_cert_chain: Vec::new(), client_key: None, resumption_ticket: None,
-            handshake_seq: Arc::new(AtomicU64::new(1)),
+            offer_aes128: true, offer_aes256: true, offer_chacha: true, offer_pq_hybrid: true,
+            prefer_p256_share: false, root_store: Some(store), cert_verifier: None,
+            now_unix_override: None, client_cert_chain: Vec::new(), client_key: None,
+            resumption_ticket: None, handshake_seq: Arc::new(AtomicU64::new(1)),
         })
     }
 
@@ -336,10 +339,24 @@ impl ClientConfig {
         ClientConfig {
             server_name: String::from(server_name), dangerous_skip_cert_verify: false,
             entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
-            offer_aes128: true, offer_aes256: true, offer_chacha: true, prefer_p256_share: false,
-            root_store: Some(store), now_unix_override: None,
-            client_cert_chain: Vec::new(), client_key: None, resumption_ticket: None,
-            handshake_seq: Arc::new(AtomicU64::new(1)),
+            offer_aes128: true, offer_aes256: true, offer_chacha: true, offer_pq_hybrid: true,
+            prefer_p256_share: false, root_store: Some(store), cert_verifier: None,
+            now_unix_override: None, client_cert_chain: Vec::new(), client_key: None,
+            resumption_ticket: None, handshake_seq: Arc::new(AtomicU64::new(1)),
+        }
+    }
+
+    /// Fail-closed client config using a custom `ServerCertVerifier` (e.g. `PinnedCertVerifier`).
+    #[partial]
+    #[unconfined]
+    pub fn with_custom_verifier(server_name: &str, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig {
+        ClientConfig {
+            server_name: String::from(server_name), dangerous_skip_cert_verify: false,
+            entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
+            offer_aes128: true, offer_aes256: true, offer_chacha: true, offer_pq_hybrid: true,
+            prefer_p256_share: false, root_store: None, cert_verifier: Some(verifier),
+            now_unix_override: None, client_cert_chain: Vec::new(), client_key: None,
+            resumption_ticket: None, handshake_seq: Arc::new(AtomicU64::new(1)),
         }
     }
 
@@ -349,10 +366,10 @@ impl ClientConfig {
         ClientConfig {
             server_name: String::from(server_name), dangerous_skip_cert_verify: true,
             entropy_seed, use_os_random: false, alpn_mask: ALPN_MASK_NONE,
-            offer_aes128: true, offer_aes256: true, offer_chacha: true, prefer_p256_share: false,
-            root_store: None, now_unix_override: None,
-            client_cert_chain: Vec::new(), client_key: None, resumption_ticket: None,
-            handshake_seq: Arc::new(AtomicU64::new(1)),
+            offer_aes128: true, offer_aes256: true, offer_chacha: true, offer_pq_hybrid: true,
+            prefer_p256_share: false, root_store: None, cert_verifier: None,
+            now_unix_override: None, client_cert_chain: Vec::new(), client_key: None,
+            resumption_ticket: None, handshake_seq: Arc::new(AtomicU64::new(1)),
         }
     }
 
@@ -366,8 +383,19 @@ impl ClientConfig {
     pub fn with_cipher_aes128_only(mut self) -> ClientConfig { self.offer_aes128 = true; self.offer_aes256 = false; self.offer_chacha = false; self }
     pub fn with_cipher_aes256_only(mut self) -> ClientConfig { self.offer_aes128 = false; self.offer_aes256 = true; self.offer_chacha = false; self }
     pub fn with_cipher_chacha_only(mut self) -> ClientConfig { self.offer_aes128 = false; self.offer_aes256 = false; self.offer_chacha = true; self }
+    pub fn with_pq_hybrid(mut self, yes: bool) -> ClientConfig { self.offer_pq_hybrid = yes; self }
     pub fn with_prefer_p256_share(mut self, yes: bool) -> ClientConfig { self.prefer_p256_share = yes; self }
     pub fn with_resumption_ticket(mut self, ticket: SessionTicket) -> ClientConfig { self.resumption_ticket = Some(ticket); self }
+    pub fn with_cert_verifier(mut self, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig {
+        self.cert_verifier = Some(verifier); self.dangerous_skip_cert_verify = false; self
+    }
+    pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ClientConfig {
+        self.offer_aes128 = provider.offer_aes128;
+        self.offer_aes256 = provider.offer_aes256;
+        self.offer_chacha = provider.offer_chacha;
+        self.offer_pq_hybrid = provider.offer_pq_hybrid;
+        self
+    }
 
     pub fn with_client_cert_ed25519(mut self, chain: Vec<Vec<u8>>, seed: [u8; 32]) -> ClientConfig {
         self.client_cert_chain = chain;
@@ -404,6 +432,7 @@ pub struct ServerConfig {
     pub use_os_random: bool,
     pub alpn_mask: u8,
     pub preferred_cipher: u16,
+    pub allow_pq_hybrid: bool,
     pub client_ca_roots: Option<RootCertStore>,
     pub require_p256_hrr: bool,
     pub ticket_key: Option<[u8; 32]>,
@@ -420,7 +449,7 @@ impl ServerConfig {
         ServerConfig {
             sign_key: ServerSignKey::Ed25519(ed25519_seed), cert_der, cert_chain_der: Vec::new(),
             entropy_seed, use_os_random: false, alpn_mask: ALPN_MASK_NONE,
-            preferred_cipher: CIPHER_AES_128_GCM_SHA256, client_ca_roots: None,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256, allow_pq_hybrid: true, client_ca_roots: None,
             require_p256_hrr: false, ticket_key: None, now_unix_override: None,
             handshake_seq: Arc::new(AtomicU64::new(1)),
         }
@@ -433,7 +462,7 @@ impl ServerConfig {
         ServerConfig {
             sign_key: ServerSignKey::Ed25519(ed25519_seed), cert_der, cert_chain_der: Vec::new(),
             entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
-            preferred_cipher: CIPHER_AES_128_GCM_SHA256, client_ca_roots: None,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256, allow_pq_hybrid: true, client_ca_roots: None,
             require_p256_hrr: false, ticket_key: None, now_unix_override: None,
             handshake_seq: Arc::new(AtomicU64::new(1)),
         }
@@ -451,7 +480,7 @@ impl ServerConfig {
         Some(ServerConfig {
             sign_key: ServerSignKey::Ed25519(seed), cert_der: leaf, cert_chain_der: certs,
             entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
-            preferred_cipher: CIPHER_AES_128_GCM_SHA256, client_ca_roots: None,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256, allow_pq_hybrid: true, client_ca_roots: None,
             require_p256_hrr: false, ticket_key: None, now_unix_override: None,
             handshake_seq: Arc::new(AtomicU64::new(1)),
         })
@@ -471,10 +500,25 @@ impl ServerConfig {
         Some(ServerConfig {
             sign_key: ServerSignKey::EcdsaP256(priv_be), cert_der: leaf, cert_chain_der: certs,
             entropy_seed: 0, use_os_random: true, alpn_mask: ALPN_MASK_NONE,
-            preferred_cipher: CIPHER_AES_128_GCM_SHA256, client_ca_roots: None,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256, allow_pq_hybrid: true, client_ca_roots: None,
             require_p256_hrr: false, ticket_key: None, now_unix_override: None,
             handshake_seq: Arc::new(AtomicU64::new(1)),
         })
+    }
+
+    /// Load PEM certificate chain and private key from disk (auto-detecting Ed25519 or ECDSA P-256).
+    #[partial]
+    #[unconfined]
+    pub fn from_pem_files(cert_path: &str, key_path: &str) -> Result<ServerConfig, TlsError> {
+        let Ok(cert_pem) = std::fs::read(cert_path) else { return Err(TlsError::Io); };
+        let Ok(key_pem) = std::fs::read(key_path) else { return Err(TlsError::Io); };
+        if let Some(cfg) = ServerConfig::from_pem_ecdsa_p256(cert_pem.as_slice(), key_pem.as_slice()) {
+            return Ok(cfg);
+        }
+        if let Some(cfg) = ServerConfig::from_pem_ed25519(cert_pem.as_slice(), key_pem.as_slice()) {
+            return Ok(cfg);
+        }
+        Err(TlsError::X509(X509Error::MalformedCert))
     }
 
     pub fn with_alpn_mask(mut self, mask: u8) -> ServerConfig { self.alpn_mask = mask & 3; self }
@@ -484,6 +528,12 @@ impl ServerConfig {
         self
     }
     pub fn with_preferred_cipher(mut self, cipher: u16) -> ServerConfig { self.preferred_cipher = cipher; self }
+    pub fn with_pq_hybrid(mut self, yes: bool) -> ServerConfig { self.allow_pq_hybrid = yes; self }
+    pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ServerConfig {
+        self.preferred_cipher = provider.preferred_cipher;
+        self.allow_pq_hybrid = provider.offer_pq_hybrid;
+        self
+    }
     pub fn with_client_ca_roots(mut self, store: RootCertStore) -> ServerConfig { self.client_ca_roots = Some(store); self }
     pub fn with_require_p256_hrr(mut self, yes: bool) -> ServerConfig { self.require_p256_hrr = yes; self }
     pub fn with_ticket_key(mut self, key: [u8; 32]) -> ServerConfig { self.ticket_key = Some(key); self }

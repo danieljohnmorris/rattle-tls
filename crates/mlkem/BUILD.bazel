@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "rattle_tls_mlkem",
+    srcs = glob(["src/**/*.rt"]),
+    deps = [
+        "@rattle//library/std",
+        "//crates/crypto:rattle_tls_crypto",
+    ],
+    visibility = ["//visibility:public"],
+)

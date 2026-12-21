@@ -1,0 +1,319 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Synchronous TLS 1.3 client & server (zero async runtime required).
+//!
+//! Portable across `arm64-macos`, `aarch64-linux`, and `x86_64-linux`: uses a blocking
+//! socket adapter with native Darwin/Linux `sockaddr_in` encoding and pure-Rattle RFC 1035 DNS.
+
+use core::future::Future;
+use core::task::{Context, Poll, Task, Waker};
+use rattle_async_core::traits::{AsyncRead, AsyncWrite};
+use rattle_tls_record::{ClientConfig, ServerConfig, SessionTicket, TlsError};
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::os::linux;
+
+use crate::stream::{TlsAcceptor, TlsConnector, TlsStream as AsyncTlsStream};
+
+#[derive(Clone, Copy, Drop)]
+struct NoopTask(usize);
+
+impl Task for NoopTask {
+    fn wake_by_ref(&self) {}
+    fn waker(&self) -> Waker { Waker::new(NoopTask(self.0)) }
+    fn id(&self) -> usize { self.0 }
+}
+
+#[partial]
+fn drive_sync<F: Future + Drop>(fut: F) -> F::Output {
+    let pin mut f = fut;
+    let waker = Waker::new(NoopTask(1));
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(v) = F::poll(&pin mut f, &mut cx) { return v; }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn is_linux_os() -> bool {
+    let fd = linux::eventfd2(0, 0x8_0800);
+    if fd >= 0 && fd <= 0x7fff_ffff { let _ = unsafe { linux::close(fd as u32) }; true } else { false }
+}
+
+fn encode_v4(ip: [u8; 4], port: u16, is_linux: bool) -> [u8; 16] {
+    let p = port.to_be_bytes();
+    if is_linux {
+        [2, 0, p[0], p[1], ip[0], ip[1], ip[2], ip[3], 0, 0, 0, 0, 0, 0, 0, 0]
+    } else {
+        [16, 2, p[0], p[1], ip[0], ip[1], ip[2], ip[3], 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+}
+
+#[partial]
+fn parse_ipv4(s: &str) -> Option<[u8; 4]> {
+    let b = s.as_bytes();
+    let mut out = [0u8; 4];
+    let mut part: usize = 0; let mut cur: u32 = 0; let mut dig: usize = 0; let mut i: usize = 0;
+    while i <= b.len() {
+        if i == b.len() || b[i] == b'.' {
+            if part >= 4 || dig == 0 || dig > 3 || cur > 255 { return None; }
+            out[part] = (cur & 0xff) as u8;
+            part += 1; cur = 0; dig = 0;
+        } else if b[i] >= b'0' && b[i] <= b'9' {
+            cur = cur.saturating_mul(10).saturating_add((b[i] - b'0') as u32);
+            dig += 1;
+        } else { return None; }
+        i += 1;
+    }
+    if part == 4 { Some(out) } else { None }
+}
+
+#[partial]
+#[unconfined]
+fn resolve_host_v4(host: &str, is_linux: bool) -> Option<[u8; 4]> {
+    if host == "localhost" { return Some([127, 0, 0, 1]); }
+    if let Some(ip) = parse_ipv4(host) { return Some(ip); }
+    let mut ns: Vec<[u8; 4]> = Vec::new();
+    if let Ok(rc) = std::fs::read("/etc/resolv.conf") {
+        let mut pos: usize = 0;
+        while pos < rc.len() {
+            let mut eol = pos;
+            while eol < rc.len() && rc[eol] != b'\n' { eol += 1; }
+            let line = &rc[pos..eol]; pos = eol.saturating_add(1);
+            if line.len() > 11 && &line[..10] == b"nameserver" && (line[10] == b' ' || line[10] == b'\t') {
+                let mut k: usize = 10;
+                while k < line.len() && (line[k] == b' ' || line[k] == b'\t') { k += 1; }
+                let mut e = k;
+                while e < line.len() && line[e] > b' ' && line[e] != b'#' { e += 1; }
+                if let Ok(s) = core::str::from_utf8(&line[k..e]) {
+                    if let Some(ip) = parse_ipv4(s) { ns.push(ip); }
+                }
+            }
+        }
+    }
+    if ns.is_empty() { ns.push([1, 1, 1, 1]); ns.push([8, 8, 8, 8]); }
+
+    let mut q: Vec<u8> = Vec::with_capacity(64);
+    q.extend_from_slice(&[0x53, 0x79, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+    let hb = host.as_bytes();
+    let mut st: usize = 0; let mut i: usize = 0;
+    while i <= hb.len() {
+        if i == hb.len() || hb[i] == b'.' {
+            let l = i.saturating_sub(st);
+            if l == 0 || l > 63 { return None; }
+            q.push((l & 0xff) as u8); q.extend_from_slice(&hb[st..i]);
+            st = i.saturating_add(1);
+        }
+        i += 1;
+    }
+    q.extend_from_slice(&[0x00, 0x00, 0x01, 0x00, 0x01]);
+
+    let mut ni: usize = 0;
+    while ni < ns.len() {
+        let fd_rc = linux::socket(2, 2, 0);
+        if fd_rc >= 0 && fd_rc < 0x8000_0000 {
+            let fd = fd_rc as u32;
+            let sa = encode_v4(ns[ni], 53, is_linux);
+            let _ = linux::sendto(fd, q.as_slice(), 0, Some(&sa), 16);
+            let f = fd.to_le_bytes();
+            let mut pfd = [f[0], f[1], f[2], f[3], 1, 0, 0, 0];
+            let pr = linux::poll(&mut pfd, 1, 2500);
+            let mut found: Option<[u8; 4]> = None;
+            if pr > 0 {
+                let mut resp = [0u8; 512];
+                let mut ab = [0u8; 128]; let mut al = [128u8, 0, 0, 0];
+                let rn = linux::recvfrom(fd, &mut resp, 0, &mut ab, &mut al);
+                if rn >= 16 {
+                    let rlen = (rn as usize).min(512);
+                    if resp[0] == 0x53 && resp[1] == 0x79 && (resp[2] & 0x80) != 0 && (resp[3] & 0x0f) == 0 {
+                        let qd = ((resp[4] as usize) << 8) | (resp[5] as usize);
+                        let an = ((resp[6] as usize) << 8) | (resp[7] as usize);
+                        let mut off: usize = 12;
+                        let mut qi: usize = 0;
+                        while qi < qd && off < rlen {
+                            while off < rlen && resp[off] != 0 {
+                                if (resp[off] & 0xc0) == 0xc0 { off += 2; break; }
+                                off = off.saturating_add(1 + (resp[off] as usize));
+                            }
+                            if off < rlen && resp[off] == 0 { off += 1; }
+                            off = off.saturating_add(4); qi += 1;
+                        }
+                        let mut ai: usize = 0;
+                        while ai < an && off.saturating_add(12) <= rlen {
+                            while off < rlen {
+                                if resp[off] == 0 { off += 1; break; }
+                                if (resp[off] & 0xc0) == 0xc0 { off += 2; break; }
+                                off = off.saturating_add(1 + (resp[off] as usize));
+                            }
+                            if off.saturating_add(10) > rlen { break; }
+                            let rtype = ((resp[off] as u16) << 8) | (resp[off + 1] as u16);
+                            let rdlen = ((resp[off + 8] as usize) << 8) | (resp[off + 9] as usize);
+                            off += 10;
+                            if rtype == 1 && rdlen == 4 && off.saturating_add(4) <= rlen {
+                                found = Some([resp[off], resp[off + 1], resp[off + 2], resp[off + 3]]);
+                                break;
+                            }
+                            off = off.saturating_add(rdlen); ai += 1;
+                        }
+                    }
+                }
+            }
+            let _ = unsafe { linux::close(fd) };
+            if found.is_some() { return found; }
+        }
+        ni += 1;
+    }
+    None
+}
+
+/// Blocking socket transport supporting both portable raw fd sockets and `std::net::TcpStream`.
+pub enum SyncIo {
+    Fd(u32),
+    Std(TcpStream),
+}
+
+impl Drop for SyncIo {
+    #[partial]
+    #[unconfined]
+    fn drop(&mut self) {
+        if let SyncIo::Fd(fd) = self { let _ = unsafe { linux::close(*fd) }; }
+    }
+}
+
+impl AsyncRead for SyncIo {
+    #[partial]
+    #[unconfined]
+    fn poll_read(&pin mut self, _cx: &mut Context<'_>, buffer: &mut [u8]) -> Poll<io::Result<usize>> {
+        match self {
+            SyncIo::Std(s) => Poll::Ready(s.read(buffer)),
+            SyncIo::Fd(fd) => {
+                let mut ab = [0u8; 128]; let mut al = [128u8, 0, 0, 0];
+                loop {
+                    let rc = linux::recvfrom(*fd, buffer, 0, &mut ab, &mut al);
+                    if rc == -4 { continue; }
+                    if rc < 0 { return Poll::Ready(Err(io::Error::from(io::ErrorKind::Other))); }
+                    return Poll::Ready(Ok(rc as usize));
+                }
+            }
+        }
+    }
+}
+
+impl AsyncWrite for SyncIo {
+    #[partial]
+    #[unconfined]
+    fn poll_write(&pin mut self, _cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        match self {
+            SyncIo::Std(s) => Poll::Ready(s.write(bytes)),
+            SyncIo::Fd(fd) => loop {
+                let rc = linux::sendto(*fd, bytes, 0, None, 0);
+                if rc == -4 { continue; }
+                if rc < 0 { return Poll::Ready(Err(io::Error::from(io::ErrorKind::Other))); }
+                return Poll::Ready(Ok(rc as usize));
+            },
+        }
+    }
+    #[partial]
+    #[unconfined]
+    fn poll_flush(&pin mut self, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match self { SyncIo::Std(s) => Poll::Ready(s.flush()), SyncIo::Fd(_) => Poll::Ready(Ok(())) }
+    }
+    #[partial]
+    #[unconfined]
+    fn poll_shutdown(&pin mut self, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match self {
+            SyncIo::Std(s) => Poll::Ready(s.shutdown(Shutdown::Write)),
+            SyncIo::Fd(fd) => { let _ = linux::shutdown(*fd, 1); Poll::Ready(Ok(())) }
+        }
+    }
+}
+
+/// Synchronous TLS 1.3 stream (works on macOS and Linux with zero async runtime).
+#[derive(Drop)]
+pub struct TlsStream {
+    inner: AsyncTlsStream<SyncIo>,
+}
+
+impl TlsStream {
+    /// Connect to `(host, port)` with fail-closed OS root verification, OS CSPRNG, ALPN `"http/1.1"`,
+    /// and hybrid post-quantum `X25519MLKEM768`.
+    #[partial]
+    #[unconfined]
+    pub fn connect(host: &str, port: u16) -> Result<TlsStream, TlsError> {
+        let cfg = ClientConfig::new(host)?.with_alpn_http11();
+        TlsStream::connect_with_config(host, port, cfg)
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn connect_with_config(host: &str, port: u16, cfg: ClientConfig) -> Result<TlsStream, TlsError> {
+        let is_linux = is_linux_os();
+        let Some(ip) = resolve_host_v4(host, is_linux) else { return Err(TlsError::Io); };
+        let fd_rc = linux::socket(2, 1, 0);
+        if fd_rc < 0 || fd_rc >= 0x8000_0000 { return Err(TlsError::Io); }
+        let fd = fd_rc as u32;
+        let sa = encode_v4(ip, port, is_linux);
+        if linux::connect(fd, Some(&sa), 16) < 0 {
+            let _ = unsafe { linux::close(fd) };
+            return Err(TlsError::Io);
+        }
+        let inner = drive_sync(TlsConnector::new(cfg).connect(SyncIo::Fd(fd)))?;
+        Ok(TlsStream { inner })
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn connect_tcp(tcp: TcpStream, cfg: ClientConfig) -> Result<TlsStream, TlsError> {
+        let inner = drive_sync(TlsConnector::new(cfg).connect(SyncIo::Std(tcp)))?;
+        Ok(TlsStream { inner })
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn accept(tcp: TcpStream, cfg: ServerConfig) -> Result<TlsStream, TlsError> {
+        let inner = drive_sync(TlsAcceptor::new(cfg).accept(SyncIo::Std(tcp)))?;
+        Ok(TlsStream { inner })
+    }
+
+    pub fn negotiated_cipher(&self) -> u16 { self.inner.negotiated_cipher() }
+    pub fn negotiated_cipher_name(&self) -> &'static str { self.inner.negotiated_cipher_name() }
+    pub fn negotiated_group(&self) -> u16 { self.inner.negotiated_group() }
+    pub fn negotiated_group_name(&self) -> &'static str { self.inner.negotiated_group_name() }
+    pub fn negotiated_alpn(&self) -> Option<&'static str> { self.inner.negotiated_alpn() }
+    pub fn is_psk_resumed(&self) -> bool { self.inner.is_psk_resumed() }
+    pub fn used_hrr(&self) -> bool { self.inner.used_hrr() }
+    pub fn take_session_ticket(&mut self) -> Option<SessionTicket> { self.inner.take_session_ticket() }
+
+    #[partial] #[unconfined] pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { drive_sync(self.inner.read(buf)) }
+    #[partial] #[unconfined] pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { drive_sync(self.inner.write(bytes)) }
+    #[partial] #[unconfined] pub fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> { drive_sync(self.inner.write_all(bytes)) }
+    #[partial] #[unconfined] pub fn shutdown(&mut self) -> io::Result<()> { drive_sync(self.inner.shutdown()) }
+
+    #[partial]
+    #[unconfined]
+    pub fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        let mut off: usize = 0;
+        while off < buf.len() {
+            let n = self.read(&mut buf[off..])?;
+            if n == 0 { return Err(io::Error::from(io::ErrorKind::UnexpectedEof)); }
+            off = off.saturating_add(n);
+        }
+        Ok(())
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn read_to_end(&mut self, out: &mut Vec<u8>) -> io::Result<usize> {
+        let mut total: usize = 0;
+        let mut tmp = [0u8; 4096];
+        loop {
+            let n = self.read(&mut tmp)?;
+            if n == 0 { return Ok(total); }
+            let take = if n <= tmp.len() { n } else { tmp.len() };
+            out.extend_from_slice(&tmp[..take]);
+            total = total.saturating_add(take);
+        }
+    }
+}

@@ -155,4 +155,22 @@ SRV_PID=$!; sleep 0.4
 "$BIN" fail_closed 19454
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "PASS: live 11/11 OpenSSL 4.1.0 TLS 1.3 matrix (0x1301 + 0x1302 + 0x1303 + ALPN h2 + HRR P-256 + ECDSA P-256 server + mTLS both ways + 1-RTT PSK + fail-closed)!"
+echo "=== [12/13] Post-quantum X25519MLKEM768 client (rattle client <-> openssl s_server -groups X25519MLKEM768) ==="
+openssl s_server -accept 19455 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
+  -tls1_3 -groups X25519MLKEM768 -ciphersuites TLS_AES_256_GCM_SHA384 -www -naccept 1 >"$TMP/s13.log" 2>&1 &
+SRV_PID=$!; sleep 0.4
+"$BIN" client 19455 aes256 "$TMP/ca.pem" pq
+wait "$SRV_PID" || true; SRV_PID=""
+
+echo "=== [13/13] Post-quantum X25519MLKEM768 server (openssl s_client -groups X25519MLKEM768 <-> rattle server_p256) ==="
+"$BIN" server_p256 19456 "$TMP/srv.pem" "$TMP/srv.key" >"$TMP/r13.log" 2>&1 &
+SRV_PID=$!; sleep 0.35
+OUT13="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
+  openssl s_client -connect 127.0.0.1:19456 -tls1_3 -groups X25519MLKEM768 -CAfile "$TMP/ca.pem" \
+    -verify_return_error -servername localhost -ign_eof 2>&1 || true)"
+wait "$SRV_PID" || true; SRV_PID=""
+cat "$TMP/r13.log"
+grep -q "X25519MLKEM768" <<<"$OUT13"
+grep -q "RATTLE-TLS13-P256-OK" <<<"$OUT13"
+
+echo "PASS: live 13/13 OpenSSL 4.1.0 TLS 1.3 matrix (0x1301 + 0x1302 + 0x1303 + ALPN h2 + HRR P-256 + ECDSA P-256 server + mTLS both ways + 1-RTT PSK + fail-closed + bidirectional X25519MLKEM768 PQ)!"

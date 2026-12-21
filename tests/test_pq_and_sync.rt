@@ -1,0 +1,242 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Integration test for rattle-tls v0.5.0:
+//!   1. FIPS 202 SHA3-256 / SHAKE128 / SHAKE256 exact NIST vectors
+//!   2. FIPS 203 ML-KEM-768 keygen (exact OpenSSL 4.1.0 cross-checked seed), encaps/decaps,
+//!      implicit rejection on tampered ciphertext, and invalid-modulus ek rejection
+//!   3. Post-quantum hybrid `X25519MLKEM768` (`0x11ec`) loopback TLS 1.3 handshake + data
+//!   4. Pluggable `PinnedCertVerifier` (match + mismatch) & `CryptoProvider` presets
+//!   5. Synchronous `rattle_tls::sync::TlsStream` client + server loopback AND optional `--live` public HTTPS
+
+use rattle_async::run_local;
+use rattle_tls::crypto::sha256;
+use rattle_tls::mlkem::{
+    GROUP_X25519MLKEM768, mlkem768_decaps, mlkem768_encaps, mlkem768_keygen, sha3_256, shake128,
+    shake256, x25519mlkem768_client_decaps, x25519mlkem768_client_keygen,
+    x25519mlkem768_server_encaps,
+};
+use rattle_tls::{
+    ClientConfig, CryptoProvider, PinnedCertVerifier, ServerConfig, TlsAcceptor, TlsConnector,
+    connect_stream,
+};
+use std::sync::Arc;
+
+#[partial]
+fn test_sha3_and_mlkem_kats() -> bool {
+    // 1. NIST FIPS 202 "abc" vectors
+    let s3 = sha3_256(b"abc");
+    let exp_s3: [u8; 32] = [
+        0x3a, 0x98, 0x5d, 0xa7, 0x4f, 0xe2, 0x25, 0xb2, 0x04, 0x5c, 0x17, 0x2d, 0x6b, 0xd3, 0x90, 0xbd,
+        0x85, 0x5f, 0x08, 0x6e, 0x3e, 0x9d, 0x52, 0x5b, 0x46, 0xbf, 0xe2, 0x45, 0x11, 0x43, 0x15, 0x32,
+    ];
+    let sk128 = shake128(b"abc", 16);
+    let exp_sk128: [u8; 16] = [
+        0x58, 0x81, 0x09, 0x2d, 0xd8, 0x18, 0xbf, 0x5c, 0xf8, 0xa3, 0xdd, 0xb7, 0x93, 0xfb, 0xcb, 0xa7,
+    ];
+    let sk256 = shake256(b"abc", 32);
+    let exp_sk256: [u8; 32] = [
+        0x48, 0x33, 0x66, 0x60, 0x13, 0x60, 0xa8, 0x77, 0x1c, 0x68, 0x63, 0x08, 0x0c, 0xc4, 0x11, 0x4d,
+        0x8d, 0xb4, 0x45, 0x30, 0xf8, 0xf1, 0xe1, 0xee, 0x4f, 0x94, 0xea, 0x37, 0xe7, 0x8b, 0x57, 0x39,
+    ];
+    let fips202_ok = s3 == exp_s3 && sk128.as_slice() == exp_sk128.as_slice() && sk256.as_slice() == exp_sk256.as_slice();
+
+    // 2. Exact OpenSSL 4.1.0 cross-checked ML-KEM-768 keygen vector
+    let d: [u8; 32] = [
+        0x4a, 0x8e, 0xa3, 0x7e, 0xb7, 0x49, 0x19, 0xe8, 0xad, 0xab, 0x79, 0xf7, 0x5e, 0x1b, 0xbe, 0x7d,
+        0x64, 0xf9, 0xfa, 0x57, 0x10, 0xf1, 0x3f, 0x5e, 0x12, 0xd6, 0x6b, 0x6e, 0x7f, 0x62, 0x96, 0xb1,
+    ];
+    let z: [u8; 32] = [
+        0x97, 0x1c, 0xf9, 0xae, 0xf1, 0x81, 0xff, 0x0a, 0x85, 0x3a, 0x49, 0x16, 0x31, 0xdc, 0x71, 0xc6,
+        0x90, 0xab, 0x1e, 0x50, 0xb1, 0x34, 0x76, 0xf1, 0x22, 0xba, 0x2c, 0x84, 0x0e, 0x05, 0xb7, 0x5f,
+    ];
+    let exp_ek_sha256: [u8; 32] = [
+        0x3d, 0x4b, 0x68, 0x2a, 0xe0, 0xcd, 0xeb, 0x14, 0x3c, 0x76, 0x9d, 0xf0, 0x1c, 0x1d, 0x41, 0xe9,
+        0xf7, 0x51, 0xb9, 0xc3, 0x72, 0x3e, 0x35, 0x57, 0x3e, 0x35, 0x82, 0xae, 0x29, 0x75, 0x84, 0xcd,
+    ];
+    let (ek, dk) = mlkem768_keygen(&d, &z);
+    let ek_ok = ek.len() == 1184 && dk.len() == 2400 && sha256(ek.as_slice()) == exp_ek_sha256;
+
+    // 3. Encaps / decaps + implicit rejection + invalid modulus check
+    let coin = [0x42u8; 32];
+    let Some((ss_enc, mut ct)) = mlkem768_encaps(ek.as_slice(), &coin) else { return false; };
+    let Some(ss_dec) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
+    let roundtrip_ok = ss_enc == ss_dec && ct.len() == 1088;
+
+    ct[17] ^= 0x01;
+    let Some(ss_rej1) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
+    let Some(ss_rej2) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
+    let implicit_rej_ok = ss_rej1 != ss_enc && ss_rej1 == ss_rej2;
+
+    let mut bad_ek = ek.clone();
+    bad_ek[0] = 0xff;
+    bad_ek[1] = 0x0f; // coefficient 0xfff = 4095 >= 3329 MUST be rejected
+    let mod_check_ok = mlkem768_encaps(bad_ek.as_slice(), &coin).is_none();
+
+    // 4. Hybrid X25519MLKEM768 key exchange combiner
+    let (cli_share, hdk) = x25519mlkem768_client_keygen(&d, &z, &[0x11u8; 32]);
+    let Some((srv_share, ss_srv)) = x25519mlkem768_server_encaps(cli_share.as_slice(), &coin, &[0x22u8; 32]) else { return false; };
+    let Some(ss_cli) = x25519mlkem768_client_decaps(hdk.as_slice(), &[0x11u8; 32], srv_share.as_slice()) else { return false; };
+    let hybrid_ok = cli_share.len() == 1216 && srv_share.len() == 1120 && ss_srv == ss_cli;
+
+    println!("[test_v05] 1/4 mlkem_kats: fips202={fips202_ok} ek_ossl={ek_ok} rt={roundtrip_ok} rej={implicit_rej_ok} mod={mod_check_ok} hybrid={hybrid_ok}");
+    fips202_ok && ek_ok && roundtrip_ok && implicit_rej_ok && mod_check_ok && hybrid_ok
+}
+
+#[partial]
+#[unconfined]
+fn test_pq_and_pinned_verifier_async() -> bool {
+    let ok = matches!(
+        run_local(|h| async move {
+            let scfg = ServerConfig::self_signed([0x55u8; 32], "pq.local", 1001)
+                .with_crypto_provider(&CryptoProvider::default_provider());
+            let pin_ok = Arc::new(PinnedCertVerifier::from_leaf_der(scfg.cert_der.as_slice()));
+            let pin_bad = Arc::new(PinnedCertVerifier::from_leaf_sha256([0xeeu8; 32]));
+            let acc = TlsAcceptor::new(scfg);
+
+            let Ok(listener) = h.tcp_bind_addr("127.0.0.1:0") else { return false; };
+            let Ok(addr) = listener.local_addr() else { return false; };
+
+            let acc1 = acc.clone();
+            let srv = h.spawn(async move {
+                let mut i: usize = 0;
+                while i < 2 {
+                    if let Ok((tcp, _)) = listener.accept().await {
+                        if let Ok(mut tls) = acc1.accept(tcp).await {
+                            let mut buf = [0u8; 64];
+                            if let Ok(n) = tls.read(&mut buf).await {
+                                let _ = tls.write_all(&buf[..n]).await;
+                            }
+                            let _ = tls.shutdown().await;
+                        }
+                    }
+                    i += 1;
+                }
+            });
+
+            // Connection 1: matching pin + X25519MLKEM768 negotiated!
+            let Ok(tcp1) = h.tcp_connect(addr).await else { return false; };
+            let ccfg1 = ClientConfig::with_custom_verifier("pq.local", pin_ok)
+                .with_crypto_provider(&CryptoProvider::default_provider())
+                .with_entropy_seed(2002);
+            let Ok(mut tls1) = TlsConnector::new(ccfg1).connect(tcp1).await else { return false; };
+            let grp_ok = tls1.negotiated_group() == GROUP_X25519MLKEM768
+                && tls1.negotiated_group_name() == "X25519MLKEM768";
+            if tls1.write_all(b"hello-pq").await.is_err() { return false; }
+            let mut reply = [0u8; 8];
+            if tls1.read_exact(&mut reply).await.is_err() { return false; }
+            let _ = tls1.shutdown().await;
+
+            // Connection 2: mismatched pin MUST fail closed!
+            let Ok(tcp2) = h.tcp_connect(addr).await else { return false; };
+            let ccfg2 = ClientConfig::with_custom_verifier("pq.local", pin_bad).with_entropy_seed(2003);
+            let bad_rejected = TlsConnector::new(ccfg2).connect(tcp2).await.is_err();
+
+            let _ = srv.await;
+            let echo_ok = reply.as_slice() == b"hello-pq";
+            println!("[test_v05] 2/4 pq_and_pin_async: group={} echo={echo_ok} bad_pin_rejected={bad_rejected}", tls1.negotiated_group_name());
+            grp_ok && echo_ok && bad_rejected
+        }),
+        Ok(true)
+    );
+    ok
+}
+
+#[partial]
+#[unconfined]
+fn test_sync_tls_loopback() -> bool {
+    let scfg = ServerConfig::self_signed([0x77u8; 32], "sync.local", 3001);
+    let pin = Arc::new(PinnedCertVerifier::from_leaf_der(scfg.cert_der.as_slice()));
+    let Ok(rt) = rattle_async::Runtime::new_multi_thread(2) else { return false; };
+    let h = rt.handle();
+    let Ok(listener) = h.tcp_bind_addr("127.0.0.1:0") else { return false; };
+    let Ok(addr) = listener.local_addr() else { return false; };
+    let port = addr.port;
+    let acc = TlsAcceptor::new(scfg);
+    let srv = h.spawn(async move {
+        if let Ok((tcp, _)) = listener.accept().await {
+            if let Ok(mut tls) = acc.accept(tcp).await {
+                let mut buf = [0u8; 64];
+                if let Ok(n) = tls.read(&mut buf).await {
+                    let _ = tls.write_all(&buf[..n]).await;
+                }
+                let _ = tls.shutdown().await;
+            }
+        }
+    });
+
+    // Synchronous client connects directly to the async server over loopback TCP + X25519MLKEM768!
+    let ccfg = ClientConfig::with_custom_verifier("sync.local", pin).with_entropy_seed(3002);
+    let Ok(mut cli) = rattle_tls::sync::TlsStream::connect_with_config("127.0.0.1", port, ccfg) else {
+        return false;
+    };
+    let grp_ok = cli.negotiated_group() == GROUP_X25519MLKEM768;
+    let w_ok = cli.write_all(b"sync-pq-ok").is_ok();
+    let mut got = [0u8; 10];
+    let r_ok = cli.read_exact(&mut got).is_ok() && got.as_slice() == b"sync-pq-ok";
+    let _ = cli.shutdown();
+    let _ = rt.block_on(srv);
+    println!("[test_v05] 3/4 sync_tls_loopback: group={} w={w_ok} r={r_ok}", cli.negotiated_group_name());
+    grp_ok && w_ok && r_ok
+}
+
+#[partial]
+#[unconfined]
+fn test_live_public_https(run_live: bool) -> bool {
+    if !run_live {
+        println!("[test_v05] 4/4 live_public_https: skipped (pass --live to run)");
+        return true;
+    }
+    // 1. Sync 1-line connect to example.com:443
+    let sync_ok = match rattle_tls::sync::TlsStream::connect("example.com", 443) {
+        Ok(mut tls) => {
+            let g = tls.negotiated_group_name();
+            let c = tls.negotiated_cipher_name();
+            let req = b"GET / HTTP/1.1\r\nHost: example.com\r\nUser-Agent: rattle-tls/0.5\r\nConnection: close\r\n\r\n";
+            let ok = tls.write_all(req).is_ok();
+            let mut buf = [0u8; 256];
+            let got = tls.read(&mut buf).unwrap_or(0);
+            let status_ok = ok && got >= 12 && &buf[..12] == b"HTTP/1.1 200";
+            println!("[test_v05] 4a live sync example.com: cipher={c} group={g} status_200={status_ok}");
+            status_ok
+        }
+        Err(_) => false,
+    };
+
+    // 2. Async 1-line connect_stream to api.github.com:443
+    let async_ok = matches!(
+        run_local(|h| async move {
+            let Ok(tcp) = h.tcp_connect_str("api.github.com:443").await else { return false; };
+            let Ok(mut tls) = connect_stream(tcp, "api.github.com").await else { return false; };
+            let g = tls.negotiated_group_name();
+            let c = tls.negotiated_cipher_name();
+            let req = b"GET /zen HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: rattle-tls/0.5\r\nConnection: close\r\n\r\n";
+            if tls.write_all(req).await.is_err() { return false; }
+            let mut buf = [0u8; 256];
+            let Ok(got) = tls.read(&mut buf).await else { return false; };
+            let status_ok = got >= 12 && &buf[..12] == b"HTTP/1.1 200";
+            println!("[test_v05] 4b live async api.github.com: cipher={c} group={g} status_200={status_ok}");
+            status_ok
+        }),
+        Ok(true)
+    );
+    sync_ok && async_ok
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let run_live = args.len() >= 2 && args[1].as_str() == "--live";
+    let p1 = test_sha3_and_mlkem_kats();
+    let p2 = test_pq_and_pinned_verifier_async();
+    let p3 = test_sync_tls_loopback();
+    let p4 = test_live_public_https(run_live);
+    if p1 && p2 && p3 && p4 {
+        println!("PASS: tests/test_pq_and_sync (4/4)");
+        0
+    } else {
+        println!("FAIL: tests/test_pq_and_sync");
+        1
+    }
+}

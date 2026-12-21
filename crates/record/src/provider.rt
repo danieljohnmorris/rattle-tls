@@ -1,0 +1,158 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pluggable cryptographic provider (`CryptoProvider`) and certificate verification
+//! (`ServerCertVerifier`) interfaces, modelled on `rustls`.
+
+use rattle_tls_core::{
+    CIPHER_AES_128_GCM_SHA256, CIPHER_AES_256_GCM_SHA384, CIPHER_CHACHA20_POLY1305_SHA256,
+    GROUP_SECP256R1, GROUP_X25519,
+};
+use rattle_tls_crypto::{ct_eq, sha256};
+use rattle_tls_x509::{ParsedCert, RootCertStore, X509Error, parse_x509_cert};
+
+pub const GROUP_X25519MLKEM768_ID: u16 = 0x11ec;
+
+/// Pluggable certificate chain verifier (`rustls::client::danger::ServerCertVerifier`-style).
+///
+/// Implement this trait to enforce custom trust anchors, leaf SHA-256 pinning, or private PKI
+/// policies without modifying the TLS handshake state machine.
+pub trait ServerCertVerifier: Send + Sync + Drop {
+    fn verify_server_cert(
+        &self,
+        cert_chain_der: &[Vec<u8>],
+        server_name: &str,
+        now_unix: u64,
+    ) -> Result<ParsedCert, X509Error>;
+}
+
+/// Default RFC 5280 WebPKI server certificate verifier backed by a `RootCertStore`.
+#[derive(Clone, Drop)]
+pub struct WebPkiServerVerifier {
+    roots: RootCertStore,
+}
+
+impl WebPkiServerVerifier {
+    pub fn new(roots: RootCertStore) -> WebPkiServerVerifier {
+        WebPkiServerVerifier { roots }
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn from_system_roots() -> Option<WebPkiServerVerifier> {
+        Some(WebPkiServerVerifier { roots: RootCertStore::from_system_roots()? })
+    }
+}
+
+impl ServerCertVerifier for WebPkiServerVerifier {
+    #[partial]
+    fn verify_server_cert(
+        &self,
+        cert_chain_der: &[Vec<u8>],
+        server_name: &str,
+        now_unix: u64,
+    ) -> Result<ParsedCert, X509Error> {
+        self.roots.verify_chain(cert_chain_der, server_name, now_unix)
+    }
+}
+
+/// Leaf DER SHA-256 certificate pin verifier (zero CA bundle needed for pinned endpoints).
+#[derive(Clone, Drop)]
+pub struct PinnedCertVerifier {
+    expected_leaf_sha256: [u8; 32],
+}
+
+impl PinnedCertVerifier {
+    pub fn from_leaf_sha256(digest: [u8; 32]) -> PinnedCertVerifier {
+        PinnedCertVerifier { expected_leaf_sha256: digest }
+    }
+
+    #[partial]
+    pub fn from_leaf_der(leaf_der: &[u8]) -> PinnedCertVerifier {
+        PinnedCertVerifier { expected_leaf_sha256: sha256(leaf_der) }
+    }
+}
+
+impl ServerCertVerifier for PinnedCertVerifier {
+    #[partial]
+    fn verify_server_cert(
+        &self,
+        cert_chain_der: &[Vec<u8>],
+        _server_name: &str,
+        _now_unix: u64,
+    ) -> Result<ParsedCert, X509Error> {
+        if cert_chain_der.is_empty() { return Err(X509Error::EmptyChain); }
+        let got = sha256(cert_chain_der[0].as_slice());
+        if !ct_eq(&got, &self.expected_leaf_sha256) {
+            return Err(X509Error::UnknownIssuer);
+        }
+        match parse_x509_cert(cert_chain_der[0].as_slice()) {
+            Some(parsed) => Ok(parsed),
+            None => Err(X509Error::MalformedCert),
+        }
+    }
+}
+
+/// Cryptographic suite and key-exchange policy descriptor (`rustls::crypto::CryptoProvider`-style).
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct CryptoProvider {
+    pub name: &'static str,
+    pub offer_aes128: bool,
+    pub offer_aes256: bool,
+    pub offer_chacha: bool,
+    pub offer_pq_hybrid: bool,
+    pub preferred_cipher: u16,
+}
+
+impl CryptoProvider {
+    /// Default pure-Rattle branchless provider: all 3 TLS 1.3 AEAD suites + hybrid post-quantum
+    /// `X25519MLKEM768` (`0x11ec`) with 1-RTT `X25519` fallback and `secp256r1` HRR support.
+    pub fn default_provider() -> CryptoProvider {
+        CryptoProvider {
+            name: "rattle-pure-pq",
+            offer_aes128: true,
+            offer_aes256: true,
+            offer_chacha: true,
+            offer_pq_hybrid: true,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256,
+        }
+    }
+
+    /// Classical-only provider (`X25519` + `secp256r1`, no post-quantum key share).
+    pub fn classical_provider() -> CryptoProvider {
+        CryptoProvider {
+            name: "rattle-pure-classical",
+            offer_aes128: true,
+            offer_aes256: true,
+            offer_chacha: true,
+            offer_pq_hybrid: false,
+            preferred_cipher: CIPHER_AES_128_GCM_SHA256,
+        }
+    }
+
+    /// AES-GCM-only provider (`0x1301` + `0x1302`, prefers `AES-256-GCM-SHA384`).
+    pub fn aes_gcm_only_provider() -> CryptoProvider {
+        CryptoProvider {
+            name: "rattle-pure-aes-gcm",
+            offer_aes128: true,
+            offer_aes256: true,
+            offer_chacha: false,
+            offer_pq_hybrid: true,
+            preferred_cipher: CIPHER_AES_256_GCM_SHA384,
+        }
+    }
+}
+
+pub fn cipher_name(cipher: u16) -> &'static str {
+    if cipher == CIPHER_AES_128_GCM_SHA256 { "TLS_AES_128_GCM_SHA256" }
+    else if cipher == CIPHER_AES_256_GCM_SHA384 { "TLS_AES_256_GCM_SHA384" }
+    else if cipher == CIPHER_CHACHA20_POLY1305_SHA256 { "TLS_CHACHA20_POLY1305_SHA256" }
+    else { "unknown" }
+}
+
+pub fn group_name(group: u16) -> &'static str {
+    if group == GROUP_X25519MLKEM768_ID { "X25519MLKEM768" }
+    else if group == GROUP_X25519 { "X25519" }
+    else if group == GROUP_SECP256R1 { "secp256r1" }
+    else { "unknown" }
+}

@@ -7,6 +7,7 @@
 
 use rattle_tls_aes::{aes_sbox, gf128_mul, gf256_mul, xtime};
 use rattle_tls_crypto::{ExtPoint, Fe, ct_sub_mod_l, ed_cselect, fe_cselect, fe_cswap};
+use rattle_tls_mlkem::mlkem_ct_select_32;
 use rattle_tls_p256::{
     p256_complete_add, p256_ct_eq, p256_ct_is_zero, p256_ct_select, p256_generator, p256_pt_cselect,
 };
@@ -86,6 +87,13 @@ fn main() -> u8 {
     acc = acc.wrapping_add(0x770d);
     let pd = p256_complete_add(g, ps);
     acc ^= pd.x[0] as u64;
+
+    // 0x770e -> mlkem_ct_select_32
+    let ma = [b0; 32];
+    let mb = [b1; 32];
+    acc = acc.wrapping_add(0x770e);
+    let mc = mlkem_ct_select_32((sel & 1) as u8, &ma, &mb);
+    acc ^= mc[0] as u64;
 
     if acc == 0xdead_beef_cafe_babe { 1 } else { 0 }
 }

@@ -35,6 +35,7 @@ TARGETS = [
     ("0x770b", "p256_ct_eq", 0, "straight-line XOR-reduce + sign shift"),
     ("0x770c", "p256_pt_cselect", 0, "straight-line P256Point bitmask select"),
     ("0x770d", "p256_complete_add", 0, "straight-line 43-op Renes-Costello-Batina"),
+    ("0x770e", "mlkem_ct_select_32", 1, "fixed 32-byte ML-KEM implicit rejection select"),
 ]
 
 COND_BR_RE = re.compile(r"^(cbz|cbnz|tbz|tbnz|b\.(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le))$")
@@ -98,13 +99,13 @@ def classify_branch(body: list[tuple[int, str, str]], idx: int) -> str:
     # 4. Fixed-iteration public loop counter (`while i < 4|5|8|128`):
     #    either `cmp ..., #CONST; b.hs` or `mov x1, #CONST; [ubfx]; cmp ..., x1; b.hs`
     if mnem == "b.hs" and prev_mnem == "cmp":
-        if any(k in prev_ops for k in ("#0x4", "#0x5", "#0x8", "#0x80", "#4", "#5", "#8", "#128")):
+        if any(k in prev_ops for k in ("#0x4", "#0x5", "#0x8", "#0x20", "#0x80", "#4", "#5", "#8", "#32", "#128")):
             return "FIXED_LOOP"
         if prev_ops.endswith(", x1"):
             for back in (2, 3):
                 if idx >= back and body[idx - back][1] in ("mov", "movz"):
                     bo = body[idx - back][2]
-                    if bo in ("x1, #0x4", "x1, #0x5", "x1, #0x8", "x1, #0x80", "x1, #4", "x1, #5", "x1, #8", "x1, #128"):
+                    if bo in ("x1, #0x4", "x1, #0x5", "x1, #0x8", "x1, #0x20", "x1, #0x80", "x1, #4", "x1, #5", "x1, #8", "x1, #32", "x1, #128"):
                         return "FIXED_LOOP"
     return "SECRET_OR_UNCLASSIFIED"
 

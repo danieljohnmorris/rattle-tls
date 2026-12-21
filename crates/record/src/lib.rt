@@ -5,8 +5,13 @@
 //! OS CSPRNG, wall-clock time, fail-closed `ClientConfig`, ECDSA P-256 / Ed25519 `ServerConfig`, and
 //! 1-RTT `SessionTicket` state.
 
+pub mod provider;
 pub mod session;
 
+pub use provider::{
+    CryptoProvider, GROUP_X25519MLKEM768_ID, PinnedCertVerifier, ServerCertVerifier,
+    WebPkiServerVerifier, cipher_name, group_name,
+};
 pub use session::{
     ClientConfig, ServerConfig, ServerSignKey, SessionTicket, TlsError, TlsRecordCipher,
     alpn_name, derive_domain_32, derive_handshake_entropy, derive_random_32, fresh_handshake_seed,

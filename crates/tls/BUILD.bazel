@@ -11,6 +11,7 @@ rattle_library(
         "//crates/crypto:rattle_tls_crypto",
         "//crates/handshake:rattle_tls_handshake",
         "//crates/kdf:rattle_tls_kdf",
+        "//crates/mlkem:rattle_tls_mlkem",
         "//crates/p256:rattle_tls_p256",
         "//crates/record:rattle_tls_record",
         "//crates/sig:rattle_tls_sig",

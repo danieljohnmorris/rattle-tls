@@ -1,0 +1,109 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runnable TLS 1.3 CLI client (`tls_client`), modelled on `rustls`'s `tlsclient-mio`.
+//!
+//! Usage:
+//!   tls_client <host> [port] [--path /] [--sync] [--no-pq]
+
+use rattle_async::run_local;
+use rattle_tls::{ClientConfig, TlsConnector};
+
+#[partial]
+fn parse_u16_str(s: &str) -> Option<u16> {
+    let b = s.as_bytes();
+    if b.is_empty() || b.len() > 5 { return None; }
+    let mut acc: u32 = 0;
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] < b'0' || b[i] > b'9' { return None; }
+        acc = acc.saturating_mul(10).saturating_add((b[i] - b'0') as u32);
+        i += 1;
+    }
+    if acc > 65_535 { None } else { Some((acc & 0xffff) as u16) }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        println!("usage: tls_client <host> [port] [--path /] [--sync] [--no-pq]");
+        return 2;
+    }
+    let host = args[1].clone();
+    let mut port: u16 = 443;
+    let mut path = String::from("/");
+    let mut use_sync = false;
+    let mut allow_pq = true;
+
+    let mut i: usize = 2;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--sync" { use_sync = true; }
+        else if a == "--no-pq" { allow_pq = false; }
+        else if a == "--path" && i + 1 < args.len() { i += 1; path = args[i].clone(); }
+        else if let Some(p) = parse_u16_str(a) { port = p; }
+        i += 1;
+    }
+
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: rattle-tls/0.5\r\nConnection: close\r\n\r\n"
+    );
+
+    if use_sync {
+        let Ok(cfg) = ClientConfig::new(host.as_str()) else {
+            println!("error: failed to load system root certificates");
+            return 1;
+        };
+        let cfg = cfg.with_alpn_http11().with_pq_hybrid(allow_pq);
+        let Ok(mut tls) = rattle_tls::sync::TlsStream::connect_with_config(host.as_str(), port, cfg) else {
+            println!("error: TLS 1.3 handshake failed (sync)");
+            return 1;
+        };
+        println!(
+            "connected (sync): cipher={} group={} alpn={}",
+            tls.negotiated_cipher_name(),
+            tls.negotiated_group_name(),
+            tls.negotiated_alpn().unwrap_or("none")
+        );
+        if tls.write_all(req.as_bytes()).is_err() { return 1; }
+        let mut resp = Vec::new();
+        let _ = tls.read_to_end(&mut resp);
+        let preview = if resp.len() > 512 { &resp[..512] } else { resp.as_slice() };
+        println!("{}", core::str::from_utf8(preview).unwrap_or("(binary response)"));
+        let _ = tls.shutdown();
+        return 0;
+    }
+
+    let res = run_local(|h| async move {
+        let Ok(tcp) = h.tcp_connect_host(host.as_str(), port).await else {
+            println!("error: TCP connect failed");
+            return 1u8;
+        };
+        let Ok(cfg) = ClientConfig::new(host.as_str()) else {
+            println!("error: failed to load system root certificates");
+            return 1u8;
+        };
+        let cfg = cfg.with_alpn_http11().with_pq_hybrid(allow_pq);
+        let Ok(mut tls) = TlsConnector::new(cfg).connect(tcp).await else {
+            println!("error: TLS 1.3 handshake failed");
+            return 1u8;
+        };
+        println!(
+            "connected (async): cipher={} group={} alpn={}",
+            tls.negotiated_cipher_name(),
+            tls.negotiated_group_name(),
+            tls.negotiated_alpn().unwrap_or("none")
+        );
+        if tls.write_all(req.as_bytes()).await.is_err() { return 1u8; }
+        let mut buf = [0u8; 4096];
+        if let Ok(n) = tls.read(&mut buf).await {
+            let preview = if n > 512 { &buf[..512] } else { &buf[..n] };
+            println!("{}", core::str::from_utf8(preview).unwrap_or("(binary response)"));
+        }
+        let _ = tls.shutdown().await;
+        0u8
+    });
+    match res { Ok(code) => code, Err(_) => 1 }
+}

@@ -1,28 +1,30 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle_tls` — Pure-Rattle, zero-C, branchless constant-time, AnTT-verified async TLS 1.3 (RFC 8446):
-//!   - All 3 TLS 1.3 suites: `TLS_AES_128_GCM_SHA256` (`0x1301`), `TLS_AES_256_GCM_SHA384` (`0x1302`),
-//!     `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`)
-//!   - `X25519` + branchless `P-256` ECDHE + `HelloRetryRequest` (AnTT-proved at-most-once)
-//!   - Ed25519 + RFC 6979 ECDSA P-256 server/client signing, mutual TLS (`mTLS`), 1-RTT PSK resumption
-//!   - Fail-closed WebPKI X.509 v3 chain, `KeyUsage`, `ExtendedKeyUsage`, RFC 6125 wildcards + OS roots
+//! `rattle_tls` — Pure-Rattle TLS 1.3 (RFC 8446) client and server library.
 
 pub mod stream;
+pub mod sync;
 
 pub use rattle_tls_aes as aes;
 pub use rattle_tls_core as core;
 pub use rattle_tls_crypto as crypto;
 pub use rattle_tls_handshake as handshake;
 pub use rattle_tls_kdf as kdf;
+pub use rattle_tls_mlkem as mlkem;
 pub use rattle_tls_p256 as p256;
 pub use rattle_tls_record as record;
 pub use rattle_tls_sig as sig;
 pub use rattle_tls_wire as wire;
 pub use rattle_tls_x509 as x509;
 pub use rattle_tls_record::{
-    ClientConfig, ServerConfig, ServerSignKey, SessionTicket, TlsError, TlsRecordCipher,
-    alpn_name, derive_handshake_entropy, derive_random_32, os_random_32, unix_now_secs,
+    ClientConfig, CryptoProvider, PinnedCertVerifier, ServerCertVerifier, ServerConfig,
+    ServerSignKey, SessionTicket, TlsError, TlsRecordCipher, WebPkiServerVerifier, alpn_name,
+    cipher_name, derive_handshake_entropy, derive_random_32, group_name, os_random_32,
+    unix_now_secs,
 };
-pub use stream::{TlsAcceptor, TlsConnector, TlsStream};
+pub use stream::{
+    TlsAcceptor, TlsConnector, TlsFlushFuture, TlsReadFuture, TlsShutdownFuture, TlsStream,
+    TlsWriteFuture, connect_stream,
+};
 pub use x509::{ParsedCert, PubKey, RootCertStore, SigAlg, X509Error};

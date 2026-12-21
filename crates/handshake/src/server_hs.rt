@@ -30,6 +30,7 @@ use rattle_tls_kdf::{
     derive_resumption_master_secret_384, tls13_app_secrets, tls13_app_secrets_384,
     tls13_handshake_secrets_with_psk, tls13_handshake_secrets_with_psk_384,
 };
+use rattle_tls_mlkem::{GROUP_X25519MLKEM768, x25519mlkem768_server_encaps};
 use rattle_tls_p256::{
     ecdsa_p256_sign, p256_derive_keypair_from_seed, p256_ecdhe_shared_secret,
 };
@@ -118,10 +119,9 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     let mut ch_msg_cur = ch_raw[..ch_tot].to_vec();
     let mut used_hrr = false;
 
-    // Optional HelloRetryRequest when P-256 is required or no matching key share was offered
     let need_hrr_p256 = (cfg.require_p256_hrr && ch.p256_pub.is_none() && ch.supports_p256)
-        || (ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_p256);
-    let need_hrr_x25519 = !need_hrr_p256 && ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_x25519;
+        || (ch.x25519mlkem768_pub.is_none() && ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_p256);
+    let need_hrr_x25519 = !need_hrr_p256 && ch.x25519mlkem768_pub.is_none() && ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_x25519;
 
     if need_hrr_p256 || need_hrr_x25519 {
         let req_grp = if need_hrr_p256 { GROUP_SECP256R1 } else { GROUP_X25519 };
@@ -201,27 +201,35 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
 
     let hs_root = fresh_handshake_seed(cfg.use_os_random, cfg.entropy_seed, cfg.next_handshake_seq(), &ch.random)?;
     let srv_random = derive_domain_32(&hs_root, 11);
-    let (ks_group, ks_pub, shared_opt) = if let Some(ref p256_peer) = ch.p256_pub {
-        if cfg.require_p256_hrr || ch.x25519_pub.is_none() {
-            let (dp, pp) = p256_derive_keypair_from_seed(&derive_domain_32(&hs_root, 12));
-            let sh = p256_ecdhe_shared_secret(&dp, p256_peer.as_slice());
-            (GROUP_SECP256R1, pp.to_vec(), sh)
+    let (ks_group, ks_pub, shared_opt): (u16, Vec<u8>, Option<Vec<u8>>) = if cfg.allow_pq_hybrid && !cfg.require_p256_hrr {
+        if let Some(ref pq_cli) = ch.x25519mlkem768_pub {
+            let coin = derive_domain_32(&hs_root, 13);
+            let xp = derive_domain_32(&hs_root, 12);
+            match x25519mlkem768_server_encaps(pq_cli.as_slice(), &coin, &xp) {
+                Some((spub, ss64)) => (GROUP_X25519MLKEM768, spub, Some(ss64.to_vec())),
+                None => (0u16, Vec::new(), None),
+            }
         } else if let Some(xpeer) = ch.x25519_pub {
             let xp = derive_domain_32(&hs_root, 12);
-            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer))
-        } else {
-            (0u16, Vec::new(), None)
-        }
+            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer).map(|s| s.to_vec()))
+        } else if let Some(ref p256_peer) = ch.p256_pub {
+            let (dp, pp) = p256_derive_keypair_from_seed(&derive_domain_32(&hs_root, 12));
+            (GROUP_SECP256R1, pp.to_vec(), p256_ecdhe_shared_secret(&dp, p256_peer.as_slice()).map(|s| s.to_vec()))
+        } else { (0u16, Vec::new(), None) }
+    } else if let Some(ref p256_peer) = ch.p256_pub {
+        if cfg.require_p256_hrr || ch.x25519_pub.is_none() {
+            let (dp, pp) = p256_derive_keypair_from_seed(&derive_domain_32(&hs_root, 12));
+            (GROUP_SECP256R1, pp.to_vec(), p256_ecdhe_shared_secret(&dp, p256_peer.as_slice()).map(|s| s.to_vec()))
+        } else if let Some(xpeer) = ch.x25519_pub {
+            let xp = derive_domain_32(&hs_root, 12);
+            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer).map(|s| s.to_vec()))
+        } else { (0u16, Vec::new(), None) }
     } else if !cfg.require_p256_hrr {
         if let Some(xpeer) = ch.x25519_pub {
             let xp = derive_domain_32(&hs_root, 12);
-            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer))
-        } else {
-            (0u16, Vec::new(), None)
-        }
-    } else {
-        (0u16, Vec::new(), None)
-    };
+            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer).map(|s| s.to_vec()))
+        } else { (0u16, Vec::new(), None) }
+    } else { (0u16, Vec::new(), None) };
     let Some(shared) = shared_opt else {
         send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
         return Err(TlsError::HandshakeFailed);
@@ -246,7 +254,7 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
             Some(p) if p.len() == 48 => { let mut a = [0u8; 48]; a.copy_from_slice(p.as_slice()); Some(a) }
             _ => None,
         };
-        let sec = tls13_handshake_secrets_with_psk_384(match &p48 { Some(x) => Some(x), None => None }, &shared, &sha384(transcript.as_slice()));
+        let sec = tls13_handshake_secrets_with_psk_384(match &p48 { Some(x) => Some(x), None => None }, shared.as_slice(), &sha384(transcript.as_slice()));
         hs_sec_384 = sec.handshake_secret; c_hs_384 = sec.client_hs_traffic; s_hs_384 = sec.server_hs_traffic;
         (TlsRecordCipher::from_secret_384(&s_hs_384, cipher), TlsRecordCipher::from_secret_384(&c_hs_384, cipher))
     } else {
@@ -254,7 +262,7 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
             Some(p) if p.len() == 32 => { let mut a = [0u8; 32]; a.copy_from_slice(p.as_slice()); Some(a) }
             _ => None,
         };
-        let sec = tls13_handshake_secrets_with_psk(match &p32 { Some(x) => Some(x), None => None }, &shared, &sha256(transcript.as_slice()));
+        let sec = tls13_handshake_secrets_with_psk(match &p32 { Some(x) => Some(x), None => None }, shared.as_slice(), &sha256(transcript.as_slice()));
         hs_sec_256 = sec.handshake_secret; c_hs_256 = sec.client_hs_traffic; s_hs_256 = sec.server_hs_traffic;
         (TlsRecordCipher::from_secret(&s_hs_256, cipher), TlsRecordCipher::from_secret(&c_hs_256, cipher))
     };
@@ -447,7 +455,7 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
     }
 
     Ok(HandshakeOutput {
-        app_rd, app_wr, fsm, cipher, alpn: negotiated_alpn, psk_resumed, used_hrr,
+        app_rd, app_wr, fsm, cipher, group: ks_group, alpn: negotiated_alpn, psk_resumed, used_hrr,
         resumption_master, resumption_len, initial_out,
     })
 }

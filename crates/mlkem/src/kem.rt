@@ -1,0 +1,545 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle FIPS 203 ML-KEM-768 and RFC 10024 / draft-ietf-tls-ecdhe-mlkem `X25519MLKEM768`
+//! (`0x11ec`) hybrid post-quantum key exchange.
+//!
+//! All secret arithmetic uses fixed-iteration loops and constant-time selection (`ct_select_32`).
+
+use rattle_tls_crypto::{x25519_checked, x25519_public_key};
+use crate::keccak::{sha3_256, sha3_512, shake128, shake256};
+
+pub const GROUP_X25519MLKEM768: u16 = 0x11ec;
+pub const MLKEM768_EK_LEN: usize = 1184;
+pub const MLKEM768_DK_LEN: usize = 2400;
+pub const MLKEM768_CT_LEN: usize = 1088;
+pub const X25519MLKEM768_CLIENT_SHARE_LEN: usize = 1216;
+pub const X25519MLKEM768_SERVER_SHARE_LEN: usize = 1120;
+pub const X25519MLKEM768_SHARED_LEN: usize = 64;
+
+const Q: u32 = 3329;
+const INV128: u32 = 3303;
+
+const ZETAS: [u16; 128] = [
+    1, 1729, 2580, 3289, 2642, 630, 1897, 848, 1062, 1919, 193, 797, 2786, 3260, 569, 1746,
+    296, 2447, 1339, 1476, 3046, 56, 2240, 1333, 1426, 2094, 535, 2882, 2393, 2879, 1974, 821,
+    289, 331, 3253, 1756, 1197, 2304, 2277, 2055, 650, 1977, 2513, 632, 2865, 33, 1320, 1915,
+    2319, 1435, 807, 452, 1438, 2868, 1534, 2402, 2647, 2617, 1481, 648, 2474, 3110, 1227, 910,
+    17, 2761, 583, 2649, 1637, 723, 2288, 1100, 1409, 2662, 3281, 233, 756, 2156, 3015, 3050,
+    1703, 1651, 2789, 1789, 1847, 952, 1461, 2687, 939, 2308, 2437, 2388, 733, 2337, 268, 641,
+    1584, 2298, 2037, 3220, 375, 2549, 2090, 1645, 1063, 319, 2773, 757, 2099, 561, 2466, 2594,
+    2804, 1092, 403, 1026, 1143, 2150, 2775, 886, 1722, 1212, 1874, 1029, 2110, 2935, 885, 2154,
+];
+
+const ZETAS_MUL: [u16; 128] = [
+    17, 3312, 2761, 568, 583, 2746, 2649, 680, 1637, 1692, 723, 2606, 2288, 1041, 1100, 2229,
+    1409, 1920, 2662, 667, 3281, 48, 233, 3096, 756, 2573, 2156, 1173, 3015, 314, 3050, 279,
+    1703, 1626, 1651, 1678, 2789, 540, 1789, 1540, 1847, 1482, 952, 2377, 1461, 1868, 2687, 642,
+    939, 2390, 2308, 1021, 2437, 892, 2388, 941, 733, 2596, 2337, 992, 268, 3061, 641, 2688,
+    1584, 1745, 2298, 1031, 2037, 1292, 3220, 109, 375, 2954, 2549, 780, 2090, 1239, 1645, 1684,
+    1063, 2266, 319, 3010, 2773, 556, 757, 2572, 2099, 1230, 561, 2768, 2466, 863, 2594, 735,
+    2804, 525, 1092, 2237, 403, 2926, 1026, 2303, 1143, 2186, 2150, 1179, 2775, 554, 886, 2443,
+    1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394, 885, 2444, 2154, 1175,
+];
+
+fn add_q(a: u16, b: u16) -> u16 {
+    let s = (a as u32) + (b as u32);
+    let d = s.wrapping_sub(Q);
+    let borrow = d >> 31;
+    let mask = 0u32.wrapping_sub(borrow);
+    ((d & (!mask)) | (s & mask)) as u16
+}
+
+fn sub_q(a: u16, b: u16) -> u16 {
+    let d = (a as u32).wrapping_sub(b as u32);
+    let borrow = d >> 31;
+    let mask = 0u32.wrapping_sub(borrow);
+    (d.wrapping_add(Q & mask)) as u16
+}
+
+fn mul_q(a: u16, b: u16) -> u16 {
+    let p = (a as u32) * (b as u32);
+    // Exact Barrett reduction for p < 3329^2: floor(p * 20159 / 2^26) <= floor(p/Q) <= q_hat + 1
+    let qhat = (((p as u64) * 5039u64) >> 24) as u32;
+    let mut r = p.wrapping_sub(qhat * Q);
+    let d1 = r.wrapping_sub(Q);
+    let m1 = 0u32.wrapping_sub(d1 >> 31);
+    r = (d1 & (!m1)) | (r & m1);
+    let d2 = r.wrapping_sub(Q);
+    let m2 = 0u32.wrapping_sub(d2 >> 31);
+    ((d2 & (!m2)) | (r & m2)) as u16
+}
+
+/// Branchless constant-time 32-byte select (`use_a == 1 -> a`, `use_a == 0 -> b`).
+#[partial]
+#[never_panics]
+pub fn mlkem_ct_select_32(use_a: u8, a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+    let m = 0u8.wrapping_sub(use_a & 1);
+    let nm = !m;
+    let mut out = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32 {
+        out[i] = (a[i] & m) | (b[i] & nm);
+        i += 1;
+    }
+    out
+}
+
+#[partial]
+#[never_panics]
+fn mlkem_ct_eq_slice(a: &[u8], b: &[u8]) -> u8 {
+    if a.len() != b.len() { return 0; }
+    let mut diff: u32 = 0;
+    let mut i: usize = 0;
+    while i < a.len() {
+        diff |= (a[i] ^ b[i]) as u32;
+        i += 1;
+    }
+    let nz = (diff | 0u32.wrapping_sub(diff)) >> 31;
+    (1u32 - nz) as u8
+}
+
+#[partial]
+#[never_panics]
+fn ntt(a: &mut [u16; 256]) {
+    let mut k: usize = 1;
+    let mut len: usize = 128;
+    while len >= 2 {
+        let mut start: usize = 0;
+        while start < 256 {
+            let z = if k < 128 { ZETAS[k] } else { 1 };
+            k += 1;
+            let mut j: usize = 0;
+            while j < len {
+                let idx0 = start + j;
+                let idx1 = idx0 + len;
+                if idx1 < 256 {
+                    let t = mul_q(z, a[idx1]);
+                    let aj = a[idx0];
+                    a[idx1] = sub_q(aj, t);
+                    a[idx0] = add_q(aj, t);
+                }
+                j += 1;
+            }
+            start += len * 2;
+        }
+        len /= 2;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn inv_ntt(a: &mut [u16; 256]) {
+    let mut k: usize = 127;
+    let mut len: usize = 2;
+    while len <= 128 {
+        let mut start: usize = 0;
+        while start < 256 {
+            let z = ZETAS[k];
+            if k > 0 { k -= 1; }
+            let mut j: usize = 0;
+            while j < len {
+                let idx0 = start + j;
+                let idx1 = idx0 + len;
+                if idx1 < 256 {
+                    let t = a[idx0];
+                    let b = a[idx1];
+                    a[idx0] = add_q(t, b);
+                    a[idx1] = mul_q(z, sub_q(b, t));
+                }
+                j += 1;
+            }
+            start += len * 2;
+        }
+        len *= 2;
+    }
+    let mut i: usize = 0;
+    while i < 256 {
+        a[i] = mul_q(a[i], INV128 as u16);
+        i += 1;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256]) {
+    let mut i: usize = 0;
+    while i < 128 {
+        let g = ZETAS_MUL[i];
+        let i0 = i * 2;
+        let i1 = i0 + 1;
+        let a0 = a[i0]; let a1 = a[i1];
+        let b0 = b[i0]; let b1 = b[i1];
+        let c0 = add_q(mul_q(a0, b0), mul_q(mul_q(a1, b1), g));
+        let c1 = add_q(mul_q(a0, b1), mul_q(a1, b0));
+        acc[i0] = add_q(acc[i0], c0);
+        acc[i1] = add_q(acc[i1], c1);
+        i += 1;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
+    let mut seed = [0u8; 34];
+    seed[..32].copy_from_slice(rho);
+    seed[32] = j;
+    seed[33] = i;
+    let xof = shake128(&seed, 840);
+    let mut out = [0u16; 256];
+    let mut n: usize = 0;
+    let mut pos: usize = 0;
+    while n < 256 && pos.saturating_add(2) < xof.len() {
+        let d1 = (xof[pos] as u16) | (((xof[pos + 1] & 0x0f) as u16) << 8);
+        let d2 = ((xof[pos + 1] >> 4) as u16) | ((xof[pos + 2] as u16) << 4);
+        pos += 3;
+        if d1 < (Q as u16) { out[n] = d1; n += 1; }
+        if d2 < (Q as u16) && n < 256 { out[n] = d2; n += 1; }
+    }
+    out
+}
+
+#[partial]
+#[never_panics]
+fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
+    let mut seed = [0u8; 33];
+    seed[..32].copy_from_slice(sigma);
+    seed[32] = nonce;
+    let b = shake256(&seed, 128);
+    let mut out = [0u16; 256];
+    let mut i: usize = 0;
+    while i < 256 {
+        let byte_idx = i / 2;
+        let byte = if byte_idx < b.len() { b[byte_idx] } else { 0 };
+        let nib = byte >> ((i & 1) * 4);
+        let x = ((nib & 1) + ((nib >> 1) & 1)) as u16;
+        let y = (((nib >> 2) & 1) + ((nib >> 3) & 1)) as u16;
+        out[i] = sub_q(x, y);
+        i += 1;
+    }
+    out
+}
+
+#[partial]
+#[never_panics]
+fn encode_12(p: &[u16; 256], out: &mut Vec<u8>) {
+    let mut i: usize = 0;
+    while i < 256 {
+        let a = p[i];
+        let b = p[i + 1];
+        out.push((a & 0xff) as u8);
+        out.push((((a >> 8) & 0x0f) | ((b & 0x0f) << 4)) as u8);
+        out.push(((b >> 4) & 0xff) as u8);
+        i += 2;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 256]> {
+    if off.saturating_add(384) > src.len() { return None; }
+    let mut out = [0u16; 256];
+    let mut i: usize = 0;
+    let mut p = off;
+    while i < 256 {
+        let a = (src[p] as u16) | (((src[p + 1] & 0x0f) as u16) << 8);
+        let b = ((src[p + 1] >> 4) as u16) | ((src[p + 2] as u16) << 4);
+        if check_mod && (a >= (Q as u16) || b >= (Q as u16)) { return None; }
+        out[i] = a;
+        out[i + 1] = b;
+        i += 2;
+        p += 3;
+    }
+    Some(out)
+}
+
+fn compress_u16(x: u16, d: u32) -> u16 {
+    // Exact branchless constant-time division by Q=3329 for all x < 3329, d in {1, 4, 10}.
+    let num = (((x as u64) << d) + 1664u64) as u64;
+    let q = (num * 1290167u64) >> 32;
+    let rem = num.wrapping_sub(q * 3329u64);
+    let adj = 1u64.wrapping_sub(rem.wrapping_sub(3329u64) >> 63);
+    ((q + adj) & ((1u64 << d) - 1)) as u16
+}
+
+fn decompress_u16(y: u16, d: u32) -> u16 {
+    let half = 1u32 << (d - 1);
+    ((((y as u32) * Q) + half) >> d) as u16
+}
+
+#[partial]
+#[never_panics]
+fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
+    let mut i: usize = 0;
+    while i < 256 {
+        let c0 = compress_u16(p[i], 10);
+        let c1 = compress_u16(p[i + 1], 10);
+        let c2 = compress_u16(p[i + 2], 10);
+        let c3 = compress_u16(p[i + 3], 10);
+        out.push((c0 & 0xff) as u8);
+        out.push((((c0 >> 8) & 0x03) | ((c1 & 0x3f) << 2)) as u8);
+        out.push((((c1 >> 6) & 0x0f) | ((c2 & 0x0f) << 4)) as u8);
+        out.push((((c2 >> 4) & 0x3f) | ((c3 & 0x03) << 6)) as u8);
+        out.push(((c3 >> 2) & 0xff) as u8);
+        i += 4;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
+    let mut out = [0u16; 256];
+    if off.saturating_add(320) > src.len() { return out; }
+    let mut i: usize = 0;
+    let mut p = off;
+    while i < 256 {
+        let b0 = src[p] as u16; let b1 = src[p + 1] as u16; let b2 = src[p + 2] as u16;
+        let b3 = src[p + 3] as u16; let b4 = src[p + 4] as u16;
+        out[i]     = decompress_u16(b0 | ((b1 & 0x03) << 8), 10);
+        out[i + 1] = decompress_u16((b1 >> 2) | ((b2 & 0x0f) << 6), 10);
+        out[i + 2] = decompress_u16((b2 >> 4) | ((b3 & 0x3f) << 4), 10);
+        out[i + 3] = decompress_u16((b3 >> 6) | (b4 << 2), 10);
+        i += 4;
+        p += 5;
+    }
+    out
+}
+
+#[partial]
+#[never_panics]
+fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>) {
+    let mut i: usize = 0;
+    while i < 256 {
+        let c0 = compress_u16(p[i], 4) as u8;
+        let c1 = compress_u16(p[i + 1], 4) as u8;
+        out.push((c0 & 0x0f) | ((c1 & 0x0f) << 4));
+        i += 2;
+    }
+}
+
+#[partial]
+#[never_panics]
+fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
+    let mut out = [0u16; 256];
+    if off.saturating_add(128) > src.len() { return out; }
+    let mut i: usize = 0;
+    let mut p = off;
+    while i < 256 {
+        let b = src[p];
+        out[i] = decompress_u16((b & 0x0f) as u16, 4);
+        out[i + 1] = decompress_u16((b >> 4) as u16, 4);
+        i += 2;
+        p += 1;
+    }
+    out
+}
+
+#[partial]
+#[never_panics]
+fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>> {
+    if ek.len() != MLKEM768_EK_LEN { return None; }
+    let t0 = decode_12_checked(ek, 0, true)?;
+    let t1 = decode_12_checked(ek, 384, true)?;
+    let t2 = decode_12_checked(ek, 768, true)?;
+    let mut rho = [0u8; 32];
+    rho.copy_from_slice(&ek[1152..1184]);
+
+    let mut y0 = sample_cbd2(r, 0); ntt(&mut y0);
+    let mut y1 = sample_cbd2(r, 1); ntt(&mut y1);
+    let mut y2 = sample_cbd2(r, 2); ntt(&mut y2);
+
+    let mut ct = Vec::with_capacity(MLKEM768_CT_LEN);
+    let mut i: u8 = 0;
+    while i < 3 {
+        let mut acc = [0u16; 256];
+        let a0 = sample_ntt(&rho, i, 0); poly_mul_acc(&mut acc, &a0, &y0);
+        let a1 = sample_ntt(&rho, i, 1); poly_mul_acc(&mut acc, &a1, &y1);
+        let a2 = sample_ntt(&rho, i, 2); poly_mul_acc(&mut acc, &a2, &y2);
+        inv_ntt(&mut acc);
+        let e1 = sample_cbd2(r, 3 + i);
+        let mut idx: usize = 0;
+        while idx < 256 { acc[idx] = add_q(acc[idx], e1[idx]); idx += 1; }
+        encode_d10(&acc, &mut ct);
+        i += 1;
+    }
+
+    let mut accv = [0u16; 256];
+    poly_mul_acc(&mut accv, &t0, &y0);
+    poly_mul_acc(&mut accv, &t1, &y1);
+    poly_mul_acc(&mut accv, &t2, &y2);
+    inv_ntt(&mut accv);
+    let e2 = sample_cbd2(r, 6);
+    let mut idx: usize = 0;
+    while idx < 256 {
+        let bit = ((m[idx / 8] >> (idx % 8)) & 1) as u16;
+        let mu = 0u16.wrapping_sub(bit) & 1665u16; // decompress(bit, 1): 0 -> 0, 1 -> 1665
+        accv[idx] = add_q(add_q(accv[idx], e2[idx]), mu);
+        idx += 1;
+    }
+    encode_d4(&accv, &mut ct);
+    Some(ct)
+}
+
+/// FIPS 203 ML-KEM-768 key generation from `(d, z)` -> `(ek: 1184B, dk: 2400B)`.
+#[partial]
+#[never_panics]
+pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
+    let mut g_in = [0u8; 33];
+    g_in[..32].copy_from_slice(d);
+    g_in[32] = 3;
+    let g = sha3_512(&g_in);
+    let mut rho = [0u8; 32]; rho.copy_from_slice(&g[..32]);
+    let mut sigma = [0u8; 32]; sigma.copy_from_slice(&g[32..64]);
+
+    let mut s0 = sample_cbd2(&sigma, 0); ntt(&mut s0);
+    let mut s1 = sample_cbd2(&sigma, 1); ntt(&mut s1);
+    let mut s2 = sample_cbd2(&sigma, 2); ntt(&mut s2);
+
+    let mut ek = Vec::with_capacity(MLKEM768_EK_LEN);
+    let mut i: u8 = 0;
+    while i < 3 {
+        let mut ei = sample_cbd2(&sigma, 3 + i);
+        ntt(&mut ei);
+        let a0 = sample_ntt(&rho, 0, i); poly_mul_acc(&mut ei, &a0, &s0);
+        let a1 = sample_ntt(&rho, 1, i); poly_mul_acc(&mut ei, &a1, &s1);
+        let a2 = sample_ntt(&rho, 2, i); poly_mul_acc(&mut ei, &a2, &s2);
+        encode_12(&ei, &mut ek);
+        i += 1;
+    }
+    ek.extend_from_slice(&rho);
+
+    let mut dk = Vec::with_capacity(MLKEM768_DK_LEN);
+    encode_12(&s0, &mut dk);
+    encode_12(&s1, &mut dk);
+    encode_12(&s2, &mut dk);
+    dk.extend_from_slice(ek.as_slice());
+    let h = sha3_256(ek.as_slice());
+    dk.extend_from_slice(&h);
+    dk.extend_from_slice(z);
+    (ek, dk)
+}
+
+/// FIPS 203 ML-KEM-768 encapsulation -> `(shared_secret: [u8; 32], ciphertext: 1088B)`.
+/// Validates FIPS 203 §7.2 modulus check (`all ek coefficients < 3329`).
+#[partial]
+#[never_panics]
+pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
+    if ek.len() != MLKEM768_EK_LEN { return None; }
+    let h = sha3_256(ek);
+    let mut g_in = [0u8; 64];
+    g_in[..32].copy_from_slice(m);
+    g_in[32..64].copy_from_slice(&h);
+    let g = sha3_512(&g_in);
+    let mut k = [0u8; 32]; k.copy_from_slice(&g[..32]);
+    let mut r = [0u8; 32]; r.copy_from_slice(&g[32..64]);
+    let ct = kpke_encrypt(ek, m, &r)?;
+    Some((k, ct))
+}
+
+/// FIPS 203 ML-KEM-768 decapsulation with constant-time implicit rejection.
+#[partial]
+#[never_panics]
+pub fn mlkem768_decaps(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]> {
+    if dk.len() != MLKEM768_DK_LEN || ct.len() != MLKEM768_CT_LEN { return None; }
+    let s0 = decode_12_checked(dk, 0, false)?;
+    let s1 = decode_12_checked(dk, 384, false)?;
+    let s2 = decode_12_checked(dk, 768, false)?;
+    let mut u0 = decode_d10(ct, 0); ntt(&mut u0);
+    let mut u1 = decode_d10(ct, 320); ntt(&mut u1);
+    let mut u2 = decode_d10(ct, 640); ntt(&mut u2);
+    let v = decode_d4(ct, 960);
+
+    let mut acc = [0u16; 256];
+    poly_mul_acc(&mut acc, &s0, &u0);
+    poly_mul_acc(&mut acc, &s1, &u1);
+    poly_mul_acc(&mut acc, &s2, &u2);
+    inv_ntt(&mut acc);
+
+    let mut m_prime = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 256 {
+        let w = sub_q(v[i], acc[i]);
+        let bit = (compress_u16(w, 1) & 1) as u8;
+        m_prime[i / 8] |= bit << (i % 8);
+        i += 1;
+    }
+
+    let mut g_in = [0u8; 64];
+    g_in[..32].copy_from_slice(&m_prime);
+    g_in[32..64].copy_from_slice(&dk[2336..2368]);
+    let g = sha3_512(&g_in);
+    let mut k_prime = [0u8; 32]; k_prime.copy_from_slice(&g[..32]);
+    let mut r_prime = [0u8; 32]; r_prime.copy_from_slice(&g[32..64]);
+
+    let mut rej_in = Vec::with_capacity(32 + MLKEM768_CT_LEN);
+    rej_in.extend_from_slice(&dk[2368..2400]);
+    rej_in.extend_from_slice(ct);
+    let kb = shake256(rej_in.as_slice(), 32);
+    let mut k_bar = [0u8; 32];
+    if kb.len() >= 32 { k_bar.copy_from_slice(&kb[..32]); }
+
+    let c_prime = kpke_encrypt(&dk[1152..2336], &m_prime, &r_prime)?;
+    let eq = mlkem_ct_eq_slice(c_prime.as_slice(), ct);
+    Some(mlkem_ct_select_32(eq, &k_prime, &k_bar))
+}
+
+/// TLS 1.3 `X25519MLKEM768` (`0x11ec`) client keypair:
+/// client key share = `ek_mlkem768 (1184B) || pk_x25519 (32B)` (1216B total).
+#[partial]
+#[never_panics]
+pub fn x25519mlkem768_client_keygen(
+    d: &[u8; 32],
+    z: &[u8; 32],
+    x_priv: &[u8; 32],
+) -> (Vec<u8>, Vec<u8>) {
+    let (ek, dk) = mlkem768_keygen(d, z);
+    let x_pub = x25519_public_key(x_priv);
+    let mut share = Vec::with_capacity(X25519MLKEM768_CLIENT_SHARE_LEN);
+    share.extend_from_slice(ek.as_slice());
+    share.extend_from_slice(&x_pub);
+    (share, dk)
+}
+
+/// TLS 1.3 `X25519MLKEM768` (`0x11ec`) server encapsulation:
+/// takes 1216B client share -> `(server_share: 1120B, shared_secret: 64B)`.
+#[partial]
+#[never_panics]
+pub fn x25519mlkem768_server_encaps(
+    client_share: &[u8],
+    kem_coin: &[u8; 32],
+    x_priv: &[u8; 32],
+) -> Option<(Vec<u8>, [u8; 64])> {
+    if client_share.len() != X25519MLKEM768_CLIENT_SHARE_LEN { return None; }
+    let (ss_kem, ct) = mlkem768_encaps(&client_share[..MLKEM768_EK_LEN], kem_coin)?;
+    let mut peer_x = [0u8; 32];
+    peer_x.copy_from_slice(&client_share[MLKEM768_EK_LEN..X25519MLKEM768_CLIENT_SHARE_LEN]);
+    let ss_x = x25519_checked(x_priv, &peer_x)?;
+    let srv_x_pub = x25519_public_key(x_priv);
+    let mut srv_share = Vec::with_capacity(X25519MLKEM768_SERVER_SHARE_LEN);
+    srv_share.extend_from_slice(ct.as_slice());
+    srv_share.extend_from_slice(&srv_x_pub);
+    let mut ss = [0u8; 64];
+    ss[..32].copy_from_slice(&ss_kem);
+    ss[32..64].copy_from_slice(&ss_x);
+    Some((srv_share, ss))
+}
+
+/// TLS 1.3 `X25519MLKEM768` (`0x11ec`) client decapsulation:
+/// takes 1120B server share -> `shared_secret: 64B` (`ss_mlkem768 || ss_x25519`).
+#[partial]
+#[never_panics]
+pub fn x25519mlkem768_client_decaps(
+    dk: &[u8],
+    x_priv: &[u8; 32],
+    server_share: &[u8],
+) -> Option<[u8; 64]> {
+    if server_share.len() != X25519MLKEM768_SERVER_SHARE_LEN { return None; }
+    let ss_kem = mlkem768_decaps(dk, &server_share[..MLKEM768_CT_LEN])?;
+    let mut peer_x = [0u8; 32];
+    peer_x.copy_from_slice(&server_share[MLKEM768_CT_LEN..X25519MLKEM768_SERVER_SHARE_LEN]);
+    let ss_x = x25519_checked(x_priv, &peer_x)?;
+    let mut ss = [0u8; 64];
+    ss[..32].copy_from_slice(&ss_kem);
+    ss[32..64].copy_from_slice(&ss_x);
+    Some(ss)
+}

@@ -10,6 +10,7 @@ rattle_library(
         "//crates/core:rattle_tls_core",
         "//crates/crypto:rattle_tls_crypto",
         "//crates/kdf:rattle_tls_kdf",
+        "//crates/mlkem:rattle_tls_mlkem",
         "//crates/p256:rattle_tls_p256",
         "//crates/record:rattle_tls_record",
         "//crates/wire:rattle_tls_wire",
