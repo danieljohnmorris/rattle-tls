@@ -60,12 +60,12 @@ fn parse_ipv4(s: &str) -> Option<[u8; 4]> {
         if i == b.len() || b[i] == b'.' {
             if part >= 4 || dig == 0 || dig > 3 || cur > 255 { return None; }
             out[part] = (cur & 0xff) as u8;
-            part += 1; cur = 0; dig = 0;
+            part = part.saturating_add(1); cur = 0; dig = 0;
         } else if b[i] >= b'0' && b[i] <= b'9' {
             cur = cur.saturating_mul(10).saturating_add((b[i] - b'0') as u32);
-            dig += 1;
+            dig = dig.saturating_add(1);
         } else { return None; }
-        i += 1;
+        i = i.saturating_add(1);
     }
     if part == 4 { Some(out) } else { None }
 }
@@ -80,15 +80,18 @@ fn resolve_host_v4(host: &str, is_linux: bool) -> Option<[u8; 4]> {
         let mut pos: usize = 0;
         while pos < rc.len() {
             let mut eol = pos;
-            while eol < rc.len() && rc[eol] != b'\n' { eol += 1; }
+            while eol < rc.len() && rc[eol] != b'\n' { eol = eol.saturating_add(1); }
+            if pos > eol || eol > rc.len() { break; }
             let line = &rc[pos..eol]; pos = eol.saturating_add(1);
             if line.len() > 11 && &line[..10] == b"nameserver" && (line[10] == b' ' || line[10] == b'\t') {
                 let mut k: usize = 10;
-                while k < line.len() && (line[k] == b' ' || line[k] == b'\t') { k += 1; }
+                while k < line.len() && (line[k] == b' ' || line[k] == b'\t') { k = k.saturating_add(1); }
                 let mut e = k;
-                while e < line.len() && line[e] > b' ' && line[e] != b'#' { e += 1; }
-                if let Ok(s) = core::str::from_utf8(&line[k..e]) {
-                    if let Some(ip) = parse_ipv4(s) { ns.push(ip); }
+                while e < line.len() && line[e] > b' ' && line[e] != b'#' { e = e.saturating_add(1); }
+                if k <= e && e <= line.len() {
+                    if let Ok(s) = core::str::from_utf8(&line[k..e]) {
+                        if let Some(ip) = parse_ipv4(s) { ns.push(ip); }
+                    }
                 }
             }
         }
@@ -102,11 +105,11 @@ fn resolve_host_v4(host: &str, is_linux: bool) -> Option<[u8; 4]> {
     while i <= hb.len() {
         if i == hb.len() || hb[i] == b'.' {
             let l = i.saturating_sub(st);
-            if l == 0 || l > 63 { return None; }
+            if l == 0 || l > 63 || st > i || i > hb.len() { return None; }
             q.push((l & 0xff) as u8); q.extend_from_slice(&hb[st..i]);
             st = i.saturating_add(1);
         }
-        i += 1;
+        i = i.saturating_add(1);
     }
     q.extend_from_slice(&[0x00, 0x00, 0x01, 0x00, 0x01]);
 
@@ -134,28 +137,28 @@ fn resolve_host_v4(host: &str, is_linux: bool) -> Option<[u8; 4]> {
                         let mut qi: usize = 0;
                         while qi < qd && off < rlen {
                             while off < rlen && resp[off] != 0 {
-                                if (resp[off] & 0xc0) == 0xc0 { off += 2; break; }
-                                off = off.saturating_add(1 + (resp[off] as usize));
+                                if (resp[off] & 0xc0) == 0xc0 { off = off.saturating_add(2); break; }
+                                off = off.saturating_add(1).saturating_add(resp[off] as usize);
                             }
-                            if off < rlen && resp[off] == 0 { off += 1; }
-                            off = off.saturating_add(4); qi += 1;
+                            if off < rlen && resp[off] == 0 { off = off.saturating_add(1); }
+                            off = off.saturating_add(4); qi = qi.saturating_add(1);
                         }
                         let mut ai: usize = 0;
                         while ai < an && off.saturating_add(12) <= rlen {
                             while off < rlen {
-                                if resp[off] == 0 { off += 1; break; }
-                                if (resp[off] & 0xc0) == 0xc0 { off += 2; break; }
-                                off = off.saturating_add(1 + (resp[off] as usize));
+                                if resp[off] == 0 { off = off.saturating_add(1); break; }
+                                if (resp[off] & 0xc0) == 0xc0 { off = off.saturating_add(2); break; }
+                                off = off.saturating_add(1).saturating_add(resp[off] as usize);
                             }
-                            if off.saturating_add(10) > rlen { break; }
+                            if off.saturating_add(10) > rlen || off > 502 { break; }
                             let rtype = ((resp[off] as u16) << 8) | (resp[off + 1] as u16);
                             let rdlen = ((resp[off + 8] as usize) << 8) | (resp[off + 9] as usize);
-                            off += 10;
-                            if rtype == 1 && rdlen == 4 && off.saturating_add(4) <= rlen {
+                            off = off.saturating_add(10);
+                            if rtype == 1 && rdlen == 4 && off.saturating_add(4) <= rlen && off <= 508 {
                                 found = Some([resp[off], resp[off + 1], resp[off + 2], resp[off + 3]]);
                                 break;
                             }
-                            off = off.saturating_add(rdlen); ai += 1;
+                            off = off.saturating_add(rdlen); ai = ai.saturating_add(1);
                         }
                     }
                 }
@@ -163,7 +166,7 @@ fn resolve_host_v4(host: &str, is_linux: bool) -> Option<[u8; 4]> {
             let _ = unsafe { linux::close(fd) };
             if found.is_some() { return found; }
         }
-        ni += 1;
+        ni = ni.saturating_add(1);
     }
     None
 }
@@ -189,8 +192,8 @@ impl AsyncRead for SyncIo {
         match self {
             SyncIo::Std(s) => Poll::Ready(s.read(buffer)),
             SyncIo::Fd(fd) => {
-                let mut ab = [0u8; 128]; let mut al = [128u8, 0, 0, 0];
                 loop {
+                    let mut ab = [0u8; 128]; let mut al = [128u8, 0, 0, 0];
                     let rc = linux::recvfrom(*fd, buffer, 0, &mut ab, &mut al);
                     if rc == -4 { continue; }
                     if rc < 0 { return Poll::Ready(Err(io::Error::from(io::ErrorKind::Other))); }
