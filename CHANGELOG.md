@@ -2,6 +2,11 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## [Unreleased]
+
+- Added Linux contract checks, standalone kernel verdicts and offline crypto tests to CI, including SHA-256 padding and long-message vectors.
+- Documented the [Linux contributor workflow](CONTRIBUTING.md) and [standalone ML-KEM consumer](docs/mlkem.md). Fixed the crypto dependency label for ML-KEM packaged as a separate Bazel module.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

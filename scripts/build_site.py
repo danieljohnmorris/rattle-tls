@@ -21,6 +21,7 @@ from site_kit import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+MLKEM_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md"
 SITE = ROOT / "site"
 
 CRATE_ORDER = [
@@ -1193,6 +1194,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
         "features",
         f"""
 <h2>Cryptographic and protocol support</h2>
+<p>For key exchange without the TLS stack, see the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>. It uses the public ML-KEM and crypto seeds.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Category</th><th>Supported in v0.5.0</th></tr></thead>
@@ -1301,17 +1303,18 @@ let cfg = ClientConfig::new("internal.service")?
     pages["manual/claims.html"] = render_manual_page(
         "manual/claims.html",
         "6. Proofs & Claims Table",
-        "Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.",
+        "What AnTT checks, what the tests exercise and which assumptions remain.",
         "claims",
         f"""
 <h2>Claims table</h2>
+<p>Linux CI checks the contracts in the production <code>core</code>, <code>crypto</code>, <code>sig</code> and <code>x509</code> crates. For example, the handshake transitions have their own postconditions in <code>core/src/fsm.rt</code>. The three kernels below are separate programs. Their proofs do not cover the TLS transport or establish SHA-256 equivalence. The standalone maths in <code>specs/</code> is checked separately.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Component</th><th>Claim</th><th>Status</th><th>Evidence</th></tr></thead>
     <tbody>
-      <tr><td><code>crates/core/src/fsm.rt</code></td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and 3-suite cipher intersection</td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
-      <tr><td><code>crates/core/src/laws_adv.rt</code></td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
-      <tr><td><code>crates/x509</code> policy laws</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Proved in AnTT</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
+      <tr><td>core kernel</td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and two-suite cipher intersection</td><td><strong>Kernel proof</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
+      <tr><td>advanced kernel</td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Kernel proof</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
+      <tr><td>x509 kernel</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Kernel proof</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
       <tr><td><code>crates/wire</code> &amp; <code>crates/mlkem</code></td><td>Panic-free codecs and FIPS 202/203 ML-KEM-768 operations</td><td><strong>Compiler-checked (<code>#[never_panics]</code>) + Tested</strong></td><td>Wycheproof + OpenSSL 4.1.0 ML-KEM-768 KATs</td></tr>
       <tr><td>14 secret-handling primitives</td><td>Zero secret-dependent conditional branches in compiled ARM64 code</td><td><strong>Checked in ARM64 disassembly</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
       <tr><td>Wire interoperability</td><td>13/13 OpenSSL 4.1.0 scenarios + live public HTTPS (async &amp; sync)</td><td><strong>Tested</strong></td><td><code>scripts/test_openssl_interop.sh</code> + <code>tests/test_pq_and_sync.rt --live</code></td></tr>
@@ -1321,7 +1324,8 @@ let cfg = ClientConfig::new("internal.service")?
   </table>
 </div>
 
-<h2>Reproducing every check locally</h2>
+<h2>Reproducing the checks</h2>
+<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For an independent runtime check using the published seeds, see the <a href="{MLKEM_GUIDE}">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
 {code_block("""python3 scripts/ci_check.py
 python3 scripts/prove.py --suite all --target arm64-macos --negative
 python3 scripts/prove.py --suite all --target aarch64-linux
@@ -1417,7 +1421,7 @@ pub fn can_exchange_app_data(role: u8, state: u8) -> u8
     rejected_code = code_block(diff_and_diag, lang="diff", filename="rattle theorem (mutated)")
     return f"""<section class="section">
     <h2>Compile-time handshake contracts</h2>
-    <p class="section-lead">Application data cannot leave a TLS 1.3 session before <code>Finished</code> completes and keys switch to <code>Connected</code>. AnTT checks this invariant with zero axioms and refuses to emit a binary if a change weakens it.</p>
+    <p class="section-lead">In the standalone handshake kernel, the client may exchange application data only in <code>Connected</code>. Changing this guard leaves a proof obligation open. The production library has its own contract check.</p>
     <div class="proof-tabs" role="tablist" aria-label="Verified contract versus injected bug">
       <button type="button" class="proof-tab is-active" role="tab" aria-selected="true" data-proof-tab="verified">Verified contract</button>
       <button type="button" class="proof-tab" role="tab" aria-selected="false" data-proof-tab="bug">Inject a 1-line bug</button>

@@ -1,6 +1,6 @@
 # Contributing to rattle-tls
 
-For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the checks below.
+For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the Linux checks. To use ML-KEM without building TLS, see the [standalone consumer](docs/mlkem.md).
 
 ## First build on Linux
 
@@ -11,6 +11,7 @@ git clone https://github.com/danieljohnmorris/rattle-tls.git
 cd rattle-tls
 bash scripts/setup_linux.sh
 python3 scripts/ci_check.py
+python3 scripts/test_verification.py
 python3 scripts/build.py --upstream --target x86_64-linux --layers crypto tests/test_crypto_vectors.rt -o build/vectors
 build/vectors
 python3 scripts/verify_linux.py --library crypto
@@ -38,7 +39,7 @@ python3 scripts/check_antt_specs.py
 
 The last command also checks that AnTT rejects a deliberately false fatal-alert claim. Neither the standalone specs nor the kernels prove that a production function implements a particular mathematical definition. For that, show how the function's contract refers to the specification and check the crate containing the function.
 
-The [cross-target commands](docs/proofs.md) use a separate Rattle fork with `bootstrap/macos/prove_macos.py`, a built compiler and a logic cache. They are maintainer checks for Apple Silicon macOS, Linux ARM64 and Linux x86-64. Set `RATTLE_ROOT` to that checkout. Upstream Rattle does not support `--target` or the macOS driver.
+The [cross-target commands](docs/proofs.md) use a separate [Rattle fork](https://github.com/danieljohnmorris/rattle/tree/45ec93dd19b6372979b1b9238ad756ad131e6266/rattle/bootstrap/macos) with `prove_macos.py`, a built compiler and a logic cache. They are maintainer checks for Apple Silicon macOS, Linux ARM64 and Linux x86-64. Set `RATTLE_ROOT` to that checkout. Upstream Rattle does not support `--target` or the macOS driver.
 
 ## Sending a change
 

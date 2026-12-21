@@ -100,7 +100,7 @@ Runnable client and server binaries live in [`examples/tls_client`](examples/tls
 
 # Verification boundary
 
-Core protocol and X.509 policy transitions are checked at compile time in AnTT (`0 axioms`, `0 holes`):
+The table links to standalone AnTT kernels (`0 axioms`, `0 holes`). [Production contract checks](docs/proofs.md) run separately. Neither check establishes the correctness of the full TLS stack.
 
 | Invariant | Bug class prevented | Proof |
 | :--- | :--- | :--- |
@@ -110,7 +110,7 @@ Core protocol and X.509 policy transitions are checked at compile time in AnTT (
 
 Every claim is categorized in [docs/claims.md](docs/claims.md):
 
-- **Proved in AnTT**: TLS 1.3 client/server handshake state machines, nonce monotonicity, record length bounds, ALPN and 3-suite cipher selection, at-most-once `HelloRetryRequest`, mTLS gating, 1-RTT PSK constraints, and X.509 `KeyUsage`/`EKU`/wildcard policy (`0 axioms`, `0 holes`).
+- **Proved in the kernels**: handshake transitions, nonce monotonicity, record length bounds, ALPN and two-suite cipher selection, at-most-once `HelloRetryRequest`, mTLS gating, PSK constraints and X.509 policy.
 - **Checked in ARM64 disassembly**: 14 constant-time cryptographic primitives (`AES-GCM`, `ChaCha20-Poly1305`, `X25519`, `Ed25519`, `P-256`, `ML-KEM-768` implicit rejection) checked for zero secret-dependent conditional branches across `arm64-macos` and `aarch64-linux`.
 - **Tested**: offline NIST SP 800-38D, FIPS 202/203, RFC, and Wycheproof KAT suites; 13 live OpenSSL 4.1.0 bidirectional interop scenarios (classical and `X25519MLKEM768`); and live public HTTPS tests against `example.com`, `api.github.com`, and `maraca.dev`.
 - **Assumed (TCB)**: OS `getrandom` entropy, OS root trust stores, kernel sockets, Rattle compiler codegen, and hardware microarchitecture.
