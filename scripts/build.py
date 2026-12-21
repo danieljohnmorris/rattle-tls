@@ -109,7 +109,7 @@ def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle
     print(f"[build:fast] {app_name} -> {output} ({output.stat().st_size:,} bytes in {time.monotonic() - t0:.2f}s, target={target})")
 
 
-def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int, o3: bool = False) -> None:
+def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int, o3: bool = False, *, upstream: bool = False) -> None:
     cwd = rattle_root / "rattle"
     lib = cwd / "library"
     t0 = time.monotonic()
@@ -130,7 +130,7 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
     app_deps = ["core", "os", "std"] + [c[0] for c in crates]
     specs.append(f"{entry.stem}={entry.resolve()},{','.join(app_deps)}")
     cmd = [
-        str(rattle_bin), "build", "--unproved", "--target", target,
+        str(rattle_bin), "build", "--unproved", *([] if upstream else ["--target", target]),
         "--crate-name", entry.stem, "--output", str(output.resolve()),
         "--threads", str(threads), "--library-crates", LIBRARY_CRATES,
     ]
@@ -144,12 +144,20 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("entry", type=Path)
+    ap.add_argument("--upstream", action="store_true", help="Use the pinned Linux CLI under .rattle/")
     ap.add_argument("--target", default="arm64-macos", choices=["arm64-macos", "aarch64-linux", "x86_64-linux"])
     ap.add_argument("--layers", default="full", choices=["crypto", "full"])
     ap.add_argument("-o", "--output", type=Path, required=True)
     ap.add_argument("-j", "--threads", type=int, default=8)
     ap.add_argument("--o3", action="store_true")
     args = ap.parse_args()
+    if args.upstream:
+        if args.layers != "crypto" or args.target != "x86_64-linux":
+            ap.error("--upstream requires --layers crypto --target x86_64-linux")
+        root = ROOT / ".rattle"
+        build_whole(args.entry, args.output, args.target, args.layers, root, root / "rattle/build/rattle",
+                    args.threads, args.o3, upstream=True)
+        return
     rattle_bin = DEFAULT_RATTLE / "build" / "rattle"
     if not args.o3 and args.target in ("arm64-macos", "aarch64-linux"):
         build_fast_arm64(args.entry, args.output, args.target, args.layers, DEFAULT_RATTLE, rattle_bin, args.threads)

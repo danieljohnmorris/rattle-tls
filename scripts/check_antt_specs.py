@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -50,9 +51,11 @@ def main() -> int:
     antt_bin = find_antt()
     lib_antt = SPECS_DIR / "Lib.antt"
     src = lib_antt.read_text(encoding="utf-8")
-    if BANNED_PROOF_RE.search(src):
-        print(f"[antt-specs] FAIL: banned proof cheat token found in {lib_antt}", file=sys.stderr)
-        return 1
+    if json.loads((SPECS_DIR / "antt-project.json").read_text()).get("axioms"):
+        raise SystemExit("Standalone specifications must not allow axioms")
+    for path in SPECS_DIR.rglob("*.antt"):
+        if BANNED_PROOF_RE.search(path.read_text()):
+            raise SystemExit(f"Disallowed proof declaration in {path}")
 
     with tempfile.TemporaryDirectory(prefix="rt-antt-check-") as td:
         cache_dir = Path(td) / "cache"
@@ -67,13 +70,14 @@ def main() -> int:
         if proc.returncode != 0:
             print("[antt-specs] FAIL: antt check returned non-zero", file=sys.stderr)
             return 1
-        if "0 rejected, 0 with holes" not in out or "warning:" in out.lower():
+        if not re.search(r"Lib\.antt: [1-9]\d* declaration\(s\) admitted, 0 rejected, 0 with holes", out) or "warning:" in out.lower():
             print("[antt-specs] FAIL: expected '0 rejected, 0 with holes' with 0 warnings", file=sys.stderr)
             return 1
 
         # 2. Negative mutation proof check (must be rejected by AnTT)
         mut_name, old, new = NEGATIVE_MUTATION
-        assert old in src, f"dead negative mutation {mut_name}"
+        if src.count(old) != 1:
+            raise SystemExit(f"Missing or ambiguous mutation: {mut_name}")
         mut_root = Path(td) / "mut_repo"
         mut_specs = mut_root / "specs"
         shutil.copytree(SPECS_DIR, mut_specs)
@@ -85,8 +89,11 @@ def main() -> int:
         (mut_specs / "Lib.antt").write_text(src.replace(old, new, 1), encoding="utf-8")
 
         mut_proc = run_antt(antt_bin, mut_specs, cache_dir / "mut")
-        if mut_proc.returncode == 0:
-            print(f"[antt-specs] FAIL: negative mutation '{mut_name}' was unexpectedly accepted!", file=sys.stderr)
+        diagnostic = mut_proc.stdout + mut_proc.stderr
+        if (mut_proc.returncode <= 0 or "fatal_alert_closes_app_data" not in diagnostic
+                or not re.search(r"Lib\.antt: \d+ declaration\(s\) admitted, 1 rejected, 0 with holes", diagnostic)):
+            print(diagnostic, file=sys.stderr)
+            print(f"[antt-specs] FAIL: expected rejection of {mut_name}", file=sys.stderr)
             return 1
         print(f"[antt-specs] PASS: negative mutation '{mut_name}' rejected by official AnTT (exit {mut_proc.returncode})")
 

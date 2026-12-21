@@ -5,6 +5,7 @@
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -57,7 +58,23 @@ SUITES = {
 }
 
 
-def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: str, rattle_root: Path, threads: int, expect_fail: bool = False) -> bool:
+def mutations(cfg):
+    """Bind each negative control to the function whose contract it must break."""
+    text = cfg["source"].read_text()
+    for label, old, new in cfg["mutations"]:
+        before, found, after = text.partition(old)
+        if not found:
+            raise SystemExit(f"Missing mutation target: {label}")
+        function = re.findall(r"^pub fn (\w+)\(", before, re.MULTILINE)[-1]
+        yield label, before + new + after, function
+
+
+def rejected_goal(diagnostic: str, function: str) -> bool:
+    errors = [line for line in diagnostic.splitlines() if line.startswith("error:")]
+    return bool(errors) and all(line.startswith(f"error: `{function}` has goals") for line in errors)
+
+
+def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: str, rattle_root: Path, threads: int, expected_goal: str = "") -> bool:
     prove_script = rattle_root / "rattle" / "bootstrap" / "macos" / "prove_macos.py"
     rattle_bin = rattle_root / "build" / "rattle"
     logic_cache = rattle_root / "build" / "logic-cache"
@@ -73,13 +90,13 @@ def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: 
         "-j", str(threads), "--proof", f"Lib.antt={proof.resolve()}",
         str(source.resolve()), str(output.resolve()),
     ]
-    res = subprocess.run(cmd, capture_output=expect_fail, text=True)
-    if expect_fail:
+    res = subprocess.run(cmd, capture_output=bool(expected_goal), text=True)
+    if expected_goal:
         combined = (res.stdout or "") + "\n" + (res.stderr or "")
         proof_rejected = (
-            res.returncode != 0
+            res.returncode > 0
             and not output.exists()
-            and ("rattle theorem failed" in combined or "rattle verdict failed" in combined)
+            and rejected_goal(combined, expected_goal)
         )
         if proof_rejected:
             print(f"[negative-proof] PASS: AnTT theorem rejected mutated `{crate_name}` (exit={res.returncode}, no binary emitted)")
@@ -107,20 +124,18 @@ def main() -> None:
         proof = cfg["proof"]
         cname = cfg["crate_name"]
         out = ROOT / "build" / f"{cname}-{args.target}"
-        run_prove(src, proof, out, cname, args.target, DEFAULT_RATTLE, args.threads, expect_fail=False)
+        run_prove(src, proof, out, cname, args.target, DEFAULT_RATTLE, args.threads)
 
         if args.negative:
-            text = src.read_text(encoding="utf-8")
-            muts = cfg["mutations"]
+            muts = list(mutations(cfg))
             with tempfile.TemporaryDirectory(prefix=f"rattle-tls-neg-{s}-") as tmp:
-                for label, old, new in muts:
-                    assert old in text, f"mutation target missing: {label}"
+                for label, mutated, function in muts:
                     mut = Path(tmp) / f"{label}.rt"
                     mut_out = Path(tmp) / f"{label}.bin"
-                    mut.write_text(text.replace(old, new, 1), encoding="utf-8")
+                    mut.write_text(mutated, encoding="utf-8")
                     safe_crate = f"neg_{label.replace('-', '_')}"
                     print(f"[negative-proof] testing mutation `{label}` ...", flush=True)
-                    if not run_prove(mut, proof, mut_out, safe_crate, args.target, DEFAULT_RATTLE, args.threads, expect_fail=True):
+                    if not run_prove(mut, proof, mut_out, safe_crate, args.target, DEFAULT_RATTLE, args.threads, function):
                         raise SystemExit(1)
             print(f"[negative-proof] ALL {len(muts)}/{len(muts)} NON-DEAD NEGATIVE MUTATIONS FOR `{s}` REJECTED ({args.target})!")
 

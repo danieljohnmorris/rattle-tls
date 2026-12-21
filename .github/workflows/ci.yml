@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -36,9 +38,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Checkout pinned official anthropics/rattle AnTT sources
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           repository: anthropics/rattle
           ref: ${{ env.RATTLE_SHA }}
           path: .rattle
@@ -72,17 +77,32 @@ jobs:
       - name: Run AnTT specification proofs & negative mutation check
         run: python3 scripts/check_antt_specs.py
 
-      - name: Verify Rattle kernel sources and negative mutation hooks
+  linux-verification:
+    name: Rattle libraries, kernels and vectors (Linux x86-64)
+    needs: manifests-and-budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: anthropics/rattle
+          ref: ${{ env.RATTLE_SHA }}
+          path: .rattle
+      - uses: actions/cache@v4
+        with:
+          path: build/downloads
+          key: linux-tools-${{ hashFiles('toolchain/pin.env') }}
+      - name: Check pinned community Rattle compiler and Bazel digests
+        run: bash scripts/setup_linux.sh
+      - name: Compile and execute offline tests (not proofs)
         run: |
-          python3 - <<'PY'
-          import sys
-          sys.path.insert(0, "scripts")
-          import prove
-          for name, cfg in prove.SUITES.items():
-              assert cfg["source"].exists(), f"missing source for {name}"
-              assert cfg["proof"].exists(), f"missing proof for {name}"
-              src = cfg["source"].read_text()
-              for mut_id, old, new in cfg["mutations"]:
-                  assert old in src, f"dead mutation {mut_id} in {name}"
-          print(f"Verified {len(prove.SUITES)} Rattle kernel proof suites and all negative mutation hooks.")
-          PY
+          for test in test_crypto_vectors test_wycheproof_kats; do
+            python3 scripts/build.py --upstream --layers crypto --target x86_64-linux "tests/$test.rt" -o "build/$test"
+            "build/$test"
+          done
+      - name: Check production contracts, kernel verdicts and negative controls
+        run: python3 scripts/verify_linux.py
