@@ -16,11 +16,12 @@ pub struct DerTlv {
 /// Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets.
 #[partial]
 pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv>
-ensures
+ensures {
     bounds: match result {
         Some(t) => t.start <= t.val_start && t.val_start <= t.val_end && t.val_end <= data.len() && t.next == t.val_end,
         None => true,
     },
+}
 {
     if off.saturating_add(2) > data.len() { return None; }
     let tag = data[off];
