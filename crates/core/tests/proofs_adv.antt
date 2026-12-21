@@ -1,0 +1,6 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleIntegers.Proofs.Integer use integers
+
+pub ruleset default_tactic = (integers)

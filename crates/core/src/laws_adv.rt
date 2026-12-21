@@ -1,0 +1,147 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure `#![total]` AnTT-proved advanced RFC 8446 TLS 1.3 & RFC 5280 X.509 laws (`0 axioms`, `0 holes`),
+//! executed directly by `rattle_tls` and `rattle_tls_x509`:
+//!   1. `HelloRetryRequest` at-most-once state transition (2nd HRR MUST abort -> `ok == 0`).
+//!   2. Cipher-to-hash transcript binding (`0x1302 -> SHA-384`, `0x1301/0x1303 -> SHA-256`).
+//!   3. Mutual TLS (`mTLS`) server connection gate (cannot enter `S_CONNECTED` without verified client cert + CV).
+//!   4. 1-RTT PSK ticket validity law (bounded lifetime <= 7 days, age <= lifetime, valid binder, matching cipher).
+//!   5. RFC 5280 `KeyUsage` law (CA requires `keyCertSign`, leaf requires `digitalSignature` when present).
+//!   6. RFC 5280 `ExtendedKeyUsage` law (server requires `serverAuth`, mTLS client requires `clientAuth` when present).
+
+pub const HASH_NONE: u8 = 0;
+pub const HASH_SHA256: u8 = 1;
+pub const HASH_SHA384: u8 = 2;
+pub const PSK_MAX_LIFETIME_SECS: u64 = 604_800; // RFC 8446 §4.6.1: 7 days
+
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct HrrStep {
+    pub next_seen: u8,
+    pub ok: u8,
+}
+
+/// Proved RFC 8446 §4.1.4 `HelloRetryRequest` at-most-once guard: a 2nd HRR MUST abort!
+pub fn hrr_step(seen_hrr: u8, is_hrr: u8) -> HrrStep
+    requires flags_bool { (seen_hrr ≤ 1) × (is_hrr ≤ 1) }
+    ensures ok_bool { result.ok ≤ 1 }
+    ensures seen_bool { result.next_seen ≤ 1 }
+    ensures first_hrr_ok { (seen_hrr ≡ 0) × (is_hrr ≡ 1) → (result.ok ≡ 1) × (result.next_seen ≡ 1) }
+    ensures second_hrr_aborts { (seen_hrr ≡ 1) × (is_hrr ≡ 1) → (result.ok ≡ 0) × (result.next_seen ≡ 1) }
+    ensures normal_sh_ok { (is_hrr ≡ 0) → (result.ok ≡ 1) × (result.next_seen ≡ seen_hrr) }
+{
+    if is_hrr == 1 {
+        if seen_hrr == 0 {
+            HrrStep { next_seen: 1, ok: 1 }
+        } else {
+            HrrStep { next_seen: 1, ok: 0 }
+        }
+    } else {
+        HrrStep { next_seen: seen_hrr, ok: 1 }
+    }
+}
+
+/// Proved TLS 1.3 cipher-to-hash binding (`0x1301`/`0x1303 -> SHA-256`, `0x1302 -> SHA-384`).
+pub fn cipher_hash_alg(cipher: u16) -> u8
+    ensures bounded { result ≤ 2 }
+    ensures aes128_sha256 { (cipher ≡ 4865) → (result ≡ 1) }
+    ensures aes256_sha384 { (cipher ≡ 4866) → (result ≡ 2) }
+    ensures chacha_sha256 { (cipher ≡ 4867) → (result ≡ 1) }
+    ensures unknown_none { (¬ (cipher ≡ 4865)) → (¬ (cipher ≡ 4866)) → (¬ (cipher ≡ 4867)) → (result ≡ 0) }
+{
+    if cipher == 0x1301 || cipher == 0x1303 {
+        HASH_SHA256
+    } else if cipher == 0x1302 {
+        HASH_SHA384
+    } else {
+        HASH_NONE
+    }
+}
+
+/// Proved mutual TLS (mTLS) server connection gate: when `require_client_auth == 1`, server CANNOT
+/// enter `S_CONNECTED` unless client certificate, `CertificateVerify`, AND `Finished` all verified.
+pub fn mtls_server_can_connect(
+    require_client_auth: u8,
+    client_cert_ok: u8,
+    client_cv_ok: u8,
+    client_fin_ok: u8,
+) -> u8
+    requires flags_bool {
+        (require_client_auth ≤ 1) × (client_cert_ok ≤ 1) × (client_cv_ok ≤ 1) × (client_fin_ok ≤ 1)
+    }
+    ensures is_bool { result ≤ 1 }
+    ensures requires_fin { (client_fin_ok ≡ 0) → (result ≡ 0) }
+    ensures mtls_requires_cert { (require_client_auth ≡ 1) × (client_cert_ok ≡ 0) → (result ≡ 0) }
+    ensures mtls_requires_cv { (require_client_auth ≡ 1) × (client_cv_ok ≡ 0) → (result ≡ 0) }
+    ensures mtls_all_ok { (require_client_auth ≡ 1) × (client_cert_ok ≡ 1) × (client_cv_ok ≡ 1) × (client_fin_ok ≡ 1) → (result ≡ 1) }
+    ensures no_mtls_fin_ok { (require_client_auth ≡ 0) × (client_fin_ok ≡ 1) → (result ≡ 1) }
+{
+    if client_fin_ok == 0 {
+        0
+    } else if require_client_auth == 1 {
+        if client_cert_ok == 1 && client_cv_ok == 1 { 1 } else { 0 }
+    } else {
+        1
+    }
+}
+
+/// Proved RFC 8446 §4.6.1 / §4.2.11.2 1-RTT PSK ticket validation law.
+pub fn psk_ticket_valid(age_secs: u64, lifetime_secs: u64, binder_ok: u8, cipher_match: u8) -> u8
+    requires flags_bool { (binder_ok ≤ 1) × (cipher_match ≤ 1) }
+    ensures is_bool { result ≤ 1 }
+    ensures requires_binder { (binder_ok ≡ 0) → (result ≡ 0) }
+    ensures requires_cipher { (cipher_match ≡ 0) → (result ≡ 0) }
+    ensures rejects_zero { (lifetime_secs ≡ 0) → (result ≡ 0) }
+    ensures rejects_over_7d { (lifetime_secs > 604800) → (result ≡ 0) }
+    ensures rejects_expired { (age_secs > lifetime_secs) → (result ≡ 0) }
+{
+    if lifetime_secs >= 1 && lifetime_secs <= PSK_MAX_LIFETIME_SECS
+        && age_secs <= lifetime_secs
+        && binder_ok == 1
+        && cipher_match == 1
+    {
+        1
+    } else {
+        0
+    }
+}
+
+/// Proved RFC 5280 §4.2.1.3 `KeyUsage` enforcement when extension is present.
+pub fn x509_key_usage_ok(is_ca: u8, has_ku: u8, key_cert_sign: u8, digital_sig: u8) -> u8
+    requires flags_bool { (is_ca ≤ 1) × (has_ku ≤ 1) × (key_cert_sign ≤ 1) × (digital_sig ≤ 1) }
+    ensures is_bool { result ≤ 1 }
+    ensures absent_ok { (has_ku ≡ 0) → (result ≡ 1) }
+    ensures ca_needs_cert_sign { (has_ku ≡ 1) × (is_ca ≡ 1) → ((result ≡ 1) ↔ (key_cert_sign ≡ 1)) }
+    ensures leaf_needs_dig_sig { (has_ku ≡ 1) × (is_ca ≡ 0) → ((result ≡ 1) ↔ (digital_sig ≡ 1)) }
+{
+    if has_ku == 0 {
+        1
+    } else if is_ca == 1 {
+        if key_cert_sign == 1 { 1 } else { 0 }
+    } else if digital_sig == 1 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Proved RFC 5280 §4.2.1.12 `ExtendedKeyUsage` enforcement when extension is present.
+pub fn x509_eku_ok(is_server_cert: u8, has_eku: u8, has_server_auth: u8, has_client_auth: u8) -> u8
+    requires flags_bool {
+        (is_server_cert ≤ 1) × (has_eku ≤ 1) × (has_server_auth ≤ 1) × (has_client_auth ≤ 1)
+    }
+    ensures is_bool { result ≤ 1 }
+    ensures absent_ok { (has_eku ≡ 0) → (result ≡ 1) }
+    ensures server_needs_srv_auth { (has_eku ≡ 1) × (is_server_cert ≡ 1) → ((result ≡ 1) ↔ (has_server_auth ≡ 1)) }
+    ensures client_needs_cli_auth { (has_eku ≡ 1) × (is_server_cert ≡ 0) → ((result ≡ 1) ↔ (has_client_auth ≡ 1)) }
+{
+    if has_eku == 0 {
+        1
+    } else if is_server_cert == 1 {
+        if has_server_auth == 1 { 1 } else { 0 }
+    } else if has_client_auth == 1 {
+        1
+    } else {
+        0
+    }
+}

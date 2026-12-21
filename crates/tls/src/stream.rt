@@ -2,22 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Zero-`unsafe`-pinning `TlsStream<S>` implementing `AsyncRead` & `AsyncWrite`,
-//! plus `TlsConnector` & `TlsAcceptor`.
+//! plus `TlsConnector`, `TlsAcceptor`, post-handshake `NewSessionTicket` capture, and `KeyUpdate`.
 
 use core::task::{Context, Poll};
 use rattle_async_core::traits::{AsyncRead, AsyncWrite};
 use rattle_tls_core::{
     ALERT_BAD_RECORD_MAC, ALERT_CLOSE_NOTIFY, ALERT_FATAL, ALERT_WARNING, CT_ALERT,
-    CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, HS_KEY_UPDATE,
+    CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, HASH_SHA384, HS_KEY_UPDATE,
     HS_NEW_SESSION_TICKET, MAX_RECORD_CIPHERTEXT, MAX_RECORD_PLAINTEXT, ROLE_CLIENT, ROLE_SERVER,
-    can_exchange_app_data, decode_key_update, encode_alert, encode_key_update, on_fatal_alert,
-    peek_handshake,
+    can_exchange_app_data, cipher_hash_alg, decode_key_update, encode_alert, encode_key_update,
+    on_fatal_alert, peek_handshake,
 };
+use rattle_tls_handshake::{run_client_handshake, run_server_handshake};
+use rattle_tls_kdf::{derive_psk_from_nonce, derive_psk_from_nonce_384};
+use rattle_tls_record::{
+    ClientConfig, ServerConfig, SessionTicket, TlsError, TlsRecordCipher, alpn_name, unix_now_secs,
+};
+use rattle_tls_wire::decode_new_session_ticket;
 use std::io;
 use std::pin::Pin;
-
-use crate::handshake::{run_client_handshake, run_server_handshake};
-use crate::session::{ClientConfig, ServerConfig, TlsError, TlsRecordCipher, alpn_name};
 
 /// Async TLS 1.3 stream over any `AsyncRead + AsyncWrite` (`AsyncTcpStream`, `SimTcpStream`, etc.).
 /// Uses safe `Pin<Box<S>>` (zero `unsafe` pinning!).
@@ -28,6 +31,11 @@ pub struct TlsStream<S> {
     fsm_state: u8,
     negotiated_cipher: u16,
     negotiated_alpn: u8,
+    psk_resumed: bool,
+    used_hrr: bool,
+    resumption_master: [u8; 48],
+    resumption_len: usize,
+    received_ticket: Option<SessionTicket>,
     rd_cipher: TlsRecordCipher,
     wr_cipher: TlsRecordCipher,
     plain_buf: Vec<u8>,
@@ -48,6 +56,9 @@ impl<S> TlsStream<S> {
     pub fn negotiated_cipher(&self) -> u16 { self.negotiated_cipher }
     pub fn negotiated_alpn_code(&self) -> u8 { self.negotiated_alpn }
     pub fn negotiated_alpn(&self) -> Option<&'static str> { alpn_name(self.negotiated_alpn) }
+    pub fn is_psk_resumed(&self) -> bool { self.psk_resumed }
+    pub fn used_hrr(&self) -> bool { self.used_hrr }
+    pub fn take_session_ticket(&mut self) -> Option<SessionTicket> { self.received_ticket.take() }
 
     #[partial]
     fn fail_with(&mut self, err: TlsError, alert_desc: Option<u8>) -> Poll<io::Result<usize>> {
@@ -66,6 +77,7 @@ impl<S> TlsStream<S> {
 
 impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
     #[partial]
+    #[unconfined]
     fn poll_read(&pin mut self, cx: &mut Context<'_>, buffer: &mut [u8]) -> Poll<io::Result<usize>> {
         if buffer.is_empty() { return Poll::Ready(Ok(0)); }
         if self.eof { return Poll::Ready(Ok(0)); }
@@ -95,15 +107,9 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                     let payload = self.raw_in[5..total].to_vec();
                     self.raw_in = self.raw_in[total..].to_vec();
                     if ct == CT_CHANGE_CIPHER_SPEC { continue; }
-                    if ct == CT_ALERT {
-                        if payload.len() >= 2 && payload[1] == ALERT_CLOSE_NOTIFY {
-                            self.eof = true;
-                            return Poll::Ready(Ok(0));
-                        }
-                        let code = if payload.len() >= 2 { payload[1] } else { ALERT_BAD_RECORD_MAC };
-                        return self.fail_with(TlsError::AlertReceived(code), None);
-                    }
                     if ct != CT_APPLICATION_DATA {
+                        // RFC 8446 §5.1: once application traffic keys are installed, all alerts
+                        // and messages MUST be encrypted — reject plaintext alerts to block truncation!
                         return self.fail_with(TlsError::UnexpectedMessage, Some(ALERT_BAD_RECORD_MAC));
                     }
                     let (inner_ct, plain) = match self.rd_cipher.decrypt_record(payload.as_slice()) {
@@ -118,29 +124,45 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                         Err(e) => return self.fail_with(e, None),
                     };
                     if inner_ct == CT_HANDSHAKE {
+                        if self.post_hs_buf.len().saturating_add(plain.len()) > 65_536 {
+                            return self.fail_with(TlsError::HandshakeFailed, Some(ALERT_BAD_RECORD_MAC));
+                        }
                         self.post_hs_buf.extend_from_slice(plain.as_slice());
                         while let Ok(Some((ht, tot))) = peek_handshake(self.post_hs_buf.as_slice()) {
                             if tot < 4 || tot > self.post_hs_buf.len() { break; }
                             let msg = self.post_hs_buf[..tot].to_vec();
                             self.post_hs_buf = self.post_hs_buf[tot..].to_vec();
-                            if ht == HS_NEW_SESSION_TICKET {
+                            if ht == HS_NEW_SESSION_TICKET && self.role == ROLE_CLIENT {
+                                if let Ok(nst) = decode_new_session_ticket(&msg[4..]) {
+                                    let psk = if cipher_hash_alg(self.negotiated_cipher) == HASH_SHA384 {
+                                        derive_psk_from_nonce_384(&self.resumption_master, nst.nonce.as_slice()).to_vec()
+                                    } else {
+                                        let mut r32 = [0u8; 32];
+                                        r32.copy_from_slice(&self.resumption_master[..32]);
+                                        derive_psk_from_nonce(&r32, nst.nonce.as_slice()).to_vec()
+                                    };
+                                    self.received_ticket = Some(SessionTicket {
+                                        ticket: nst.ticket,
+                                        psk,
+                                        cipher: self.negotiated_cipher,
+                                        lifetime: nst.lifetime,
+                                        age_add: nst.age_add,
+                                        received_unix: unix_now_secs(),
+                                    });
+                                }
                                 continue;
                             } else if ht == HS_KEY_UPDATE {
                                 let req = match decode_key_update(&msg[4..]) {
                                     Ok(v) => v,
                                     Err(e) => return self.fail_with(TlsError::Wire(e), Some(ALERT_BAD_RECORD_MAC)),
                                 };
-                                if let Err(e) = self.rd_cipher.key_update() {
-                                    return self.fail_with(e, None);
-                                }
+                                if let Err(e) = self.rd_cipher.key_update() { return self.fail_with(e, None); }
                                 if req == 1 {
                                     let ku = encode_key_update(0);
                                     if let Ok(rec) = self.wr_cipher.encrypt_record(CT_HANDSHAKE, ku.as_slice()) {
                                         self.raw_out.extend_from_slice(rec.as_slice());
                                     }
-                                    if let Err(e) = self.wr_cipher.key_update() {
-                                        return self.fail_with(e, None);
-                                    }
+                                    if let Err(e) = self.wr_cipher.key_update() { return self.fail_with(e, None); }
                                 }
                             }
                         }
@@ -160,10 +182,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncRead for TlsStream<S> {
                         if n <= plain.len() && n <= buffer.len() {
                             buffer[..n].copy_from_slice(&plain[..n]);
                         }
-                        if n < plain.len() {
-                            self.plain_buf = plain;
-                            self.plain_pos = n;
-                        }
+                        if n < plain.len() { self.plain_buf = plain; self.plain_pos = n; }
                         return Poll::Ready(Ok(n));
                     }
                     return self.fail_with(TlsError::UnexpectedMessage, None);
@@ -206,8 +225,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
             Ok(r) => r,
             Err(e) => { self.last_error = Some(e); return Poll::Ready(Err(io::Error::from(io::ErrorKind::InvalidData))); }
         };
-        self.raw_out = rec;
-        self.raw_out_pos = 0;
+        self.raw_out = rec; self.raw_out_pos = 0;
         while self.raw_out_pos < self.raw_out.len() {
             match S::poll_write(self.inner.as_mut(), cx, &self.raw_out[self.raw_out_pos..]) {
                 Poll::Pending => return Poll::Ready(Ok(chunk_len)),
@@ -271,9 +289,11 @@ impl TlsConnector {
         Ok(TlsStream {
             inner: pinned, role: ROLE_CLIENT, fsm_state: out.fsm,
             negotiated_cipher: out.cipher, negotiated_alpn: out.alpn,
-            rd_cipher: out.app_rd, wr_cipher: out.app_wr,
+            psk_resumed: out.psk_resumed, used_hrr: out.used_hrr,
+            resumption_master: out.resumption_master, resumption_len: out.resumption_len,
+            received_ticket: None, rd_cipher: out.app_rd, wr_cipher: out.app_wr,
             plain_buf: Vec::new(), plain_pos: 0, post_hs_buf: Vec::new(), raw_in: Vec::new(),
-            raw_out: Vec::new(), raw_out_pos: 0, eof: false, last_error: None,
+            raw_out: out.initial_out, raw_out_pos: 0, eof: false, last_error: None,
         })
     }
 }
@@ -286,15 +306,18 @@ impl TlsAcceptor {
     pub fn new(config: ServerConfig) -> TlsAcceptor { TlsAcceptor { config } }
 
     #[partial]
+    #[unconfined]
     pub async fn accept<S: AsyncRead + AsyncWrite + Drop>(&self, stream: S) -> Result<TlsStream<S>, TlsError> {
         let mut pinned = Box::pin(stream);
         let out = run_server_handshake(pinned.as_mut(), &self.config).await?;
         Ok(TlsStream {
             inner: pinned, role: ROLE_SERVER, fsm_state: out.fsm,
             negotiated_cipher: out.cipher, negotiated_alpn: out.alpn,
-            rd_cipher: out.app_rd, wr_cipher: out.app_wr,
+            psk_resumed: out.psk_resumed, used_hrr: out.used_hrr,
+            resumption_master: out.resumption_master, resumption_len: out.resumption_len,
+            received_ticket: None, rd_cipher: out.app_rd, wr_cipher: out.app_wr,
             plain_buf: Vec::new(), plain_pos: 0, post_hs_buf: Vec::new(), raw_in: Vec::new(),
-            raw_out: Vec::new(), raw_out_pos: 0, eof: false, last_error: None,
+            raw_out: out.initial_out, raw_out_pos: 0, eof: false, last_error: None,
         })
     }
 }

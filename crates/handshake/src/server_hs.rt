@@ -1,0 +1,453 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Generic async RFC 8446 TLS 1.3 server handshake supporting:
+//!   - All 3 suites (`0x1301`, `0x1302`, `0x1303`) via AnTT-proved `select_cipher_suite_v3`
+//!   - `X25519` & branchless `P-256` ECDHE + `HelloRetryRequest`
+//!   - Ed25519 (`0x0807`) AND RFC 6979 ECDSA P-256 (`0x0403`) server signing
+//!   - Mutual TLS (`CertificateRequest` + AnTT-proved `mtls_server_can_connect` + `clientAuth` EKU)
+//!   - Stateless AES-256-GCM 1-RTT PSK `NewSessionTicket` issuance & resumption
+
+use rattle_async_core::traits::{AsyncRead, AsyncWrite, write_all};
+use rattle_tls_aes::{aes256_gcm_open, aes256_gcm_seal};
+use rattle_tls_core::{
+    ALERT_BAD_RECORD_MAC, ALERT_CERTIFICATE_REQUIRED, ALERT_DECRYPT_ERROR, ALERT_HANDSHAKE_FAILURE,
+    ALERT_UNEXPECTED_MESSAGE, CIPHER_AES_128_GCM_SHA256, CIPHER_AES_256_GCM_SHA384,
+    CIPHER_CHACHA20_POLY1305_SHA256,
+    CT_ALERT, CT_APPLICATION_DATA, CT_CHANGE_CIPHER_SPEC, CT_HANDSHAKE, EV_RECV_CH, EV_RECV_FIN,
+    GROUP_SECP256R1, GROUP_X25519, HASH_SHA384, HS_CERTIFICATE, HS_CERTIFICATE_VERIFY,
+    HS_CLIENT_HELLO, HS_FINISHED, ROLE_SERVER, S_CONNECTED, S_WAIT_CH, SIG_ECDSA_P256_SHA256,
+    SIG_ED25519, can_exchange_app_data, cipher_hash_alg, decode_certificate_chain,
+    decode_certificate_verify, encode_certificate, encode_certificate_chain,
+    encode_certificate_verify, encode_encrypted_extensions_alpn, encode_record,
+    mtls_server_can_connect, peek_handshake, psk_ticket_valid, select_alpn_protocol,
+    select_cipher_suite_v3, server_fsm_step,
+};
+use rattle_tls_crypto::{ct_eq, ed25519_sign, sha256, sha384, x25519_checked, x25519_public_key};
+use rattle_tls_kdf::{
+    compute_psk_binder, compute_psk_binder_384, compute_verify_data, compute_verify_data_384,
+    derive_psk_from_nonce, derive_psk_from_nonce_384, derive_resumption_master_secret,
+    derive_resumption_master_secret_384, tls13_app_secrets, tls13_app_secrets_384,
+    tls13_handshake_secrets_with_psk, tls13_handshake_secrets_with_psk_384,
+};
+use rattle_tls_p256::{
+    ecdsa_p256_sign, p256_derive_keypair_from_seed, p256_ecdhe_shared_secret,
+};
+use rattle_tls_record::{
+    ServerConfig, ServerSignKey, TlsError, TlsRecordCipher, derive_domain_32, fresh_handshake_seed,
+    unix_now_secs,
+};
+use rattle_tls_wire::{
+    build_cert_verify_input_slice, build_hrr_message_hash, decode_client_hello_full,
+    decode_finished_len, encode_certificate_request, encode_finished_slice, encode_hrr,
+    encode_new_session_ticket, encode_server_hello_full,
+};
+use rattle_tls_x509::{ParsedCert, verify_tls_cert_verify};
+
+use crate::client_hs::{HandshakeOutput, read_raw_record, send_fatal_alert, x509_err_to_alert};
+
+const TICKET_AAD: &[u8] = b"rattle-tls-psk-v1";
+const TICKET_LIFETIME: u32 = 3600;
+
+#[partial]
+fn hash_for_cipher(cipher: u16, data: &[u8]) -> Vec<u8> {
+    if cipher_hash_alg(cipher) == HASH_SHA384 { sha384(data).to_vec() } else { sha256(data).to_vec() }
+}
+
+#[partial]
+fn seal_stateless_ticket(tk: &[u8; 32], nonce12: &[u8; 12], cipher: u16, issued: u64, lifetime: u32, psk: &[u8]) -> Vec<u8> {
+    let mut pt: Vec<u8> = Vec::with_capacity(14usize.saturating_add(psk.len()));
+    pt.push((cipher >> 8) as u8);
+    pt.push((cipher & 0xff) as u8);
+    pt.extend_from_slice(&issued.to_be_bytes());
+    pt.extend_from_slice(&lifetime.to_be_bytes());
+    pt.extend_from_slice(psk);
+    let ct = aes256_gcm_seal(tk, nonce12, TICKET_AAD, pt.as_slice());
+    let mut out = Vec::with_capacity(12usize.saturating_add(ct.len()));
+    out.extend_from_slice(nonce12);
+    out.extend_from_slice(ct.as_slice());
+    out
+}
+
+#[partial]
+fn open_stateless_ticket(tk: &[u8; 32], blob: &[u8]) -> Option<(u16, u64, u32, Vec<u8>)> {
+    if blob.len() < 12 + 16 + 14 + 32 { return None; }
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&blob[..12]);
+    let pt = aes256_gcm_open(tk, &nonce, TICKET_AAD, &blob[12..])?;
+    if pt.len() < 14 + 32 { return None; }
+    let cipher = ((pt[0] as u16) << 8) | (pt[1] as u16);
+    let issued = u64::from_be_bytes([pt[2], pt[3], pt[4], pt[5], pt[6], pt[7], pt[8], pt[9]]);
+    let lifetime = u32::from_be_bytes([pt[10], pt[11], pt[12], pt[13]]);
+    Some((cipher, issued, lifetime, pt[14..].to_vec()))
+}
+
+#[partial]
+#[unconfined]
+pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
+    stream: &pin mut S,
+    cfg: &ServerConfig,
+) -> Result<HandshakeOutput, TlsError> {
+    let mut fsm = S_WAIT_CH;
+    let (ct, ch_raw) = read_raw_record(&pin mut *stream).await?;
+    if ct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+    let Some((ch_type, ch_tot)) = (match peek_handshake(ch_raw.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+        return Err(TlsError::HandshakeFailed);
+    };
+    if ch_type != HS_CLIENT_HELLO || ch_tot < 4 || ch_tot > ch_raw.len() { return Err(TlsError::UnexpectedMessage); }
+    let mut ch = match decode_client_hello_full(&ch_raw[4..ch_tot]) {
+        Ok(c) => c,
+        Err(e) => { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::Wire(e)); }
+    };
+    let pref: u8 = if cfg.preferred_cipher == CIPHER_AES_256_GCM_SHA384 { 1 }
+        else if cfg.preferred_cipher == CIPHER_CHACHA20_POLY1305_SHA256 { 2 } else { 0 };
+    let cipher = select_cipher_suite_v3(
+        if ch.offered_aes128 { 1 } else { 0 },
+        if ch.offered_aes256 { 1 } else { 0 },
+        if ch.offered_chacha { 1 } else { 0 },
+        pref,
+    );
+    if cipher == 0 {
+        send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
+        return Err(TlsError::HandshakeFailed);
+    }
+    let is_384 = cipher_hash_alg(cipher) == HASH_SHA384;
+    let negotiated_alpn = select_alpn_protocol(ch.alpn_mask & 3, cfg.alpn_mask & 3);
+
+    let mut transcript: Vec<u8> = Vec::with_capacity(4096);
+    let mut ch_msg_cur = ch_raw[..ch_tot].to_vec();
+    let mut used_hrr = false;
+
+    // Optional HelloRetryRequest when P-256 is required or no matching key share was offered
+    let need_hrr_p256 = (cfg.require_p256_hrr && ch.p256_pub.is_none() && ch.supports_p256)
+        || (ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_p256);
+    let need_hrr_x25519 = !need_hrr_p256 && ch.x25519_pub.is_none() && ch.p256_pub.is_none() && ch.supports_x25519;
+
+    if need_hrr_p256 || need_hrr_x25519 {
+        let req_grp = if need_hrr_p256 { GROUP_SECP256R1 } else { GROUP_X25519 };
+        let ch1_sid = ch.session_id.clone();
+        let ch1_hash = hash_for_cipher(cipher, ch_msg_cur.as_slice());
+        let hrr_msg = encode_hrr(ch1_sid.as_slice(), cipher, req_grp, Some(b"rattle-hrr"));
+        let hrr_rec = match encode_record(CT_HANDSHAKE, hrr_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
+        if write_all(&pin mut *stream, hrr_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
+        let ccs = [CT_CHANGE_CIPHER_SPEC, 0x03, 0x03, 0x00, 0x01, 0x01];
+        if write_all(&pin mut *stream, &ccs).await.is_err() { return Err(TlsError::Io); }
+
+        transcript.extend_from_slice(build_hrr_message_hash(ch1_hash.as_slice()).as_slice());
+        transcript.extend_from_slice(hrr_msg.as_slice());
+        used_hrr = true;
+
+        let ch2_raw = loop {
+            let (rct, pay) = read_raw_record(&pin mut *stream).await?;
+            if rct == CT_CHANGE_CIPHER_SPEC { continue; }
+            if rct != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+            break pay;
+        };
+        let Some((t2, tot2)) = (match peek_handshake(ch2_raw.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+            return Err(TlsError::HandshakeFailed);
+        };
+        if t2 != HS_CLIENT_HELLO || tot2 < 4 || tot2 > ch2_raw.len() { return Err(TlsError::UnexpectedMessage); }
+        ch = match decode_client_hello_full(&ch2_raw[4..tot2]) {
+            Ok(c) => c,
+            Err(e) => { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::Wire(e)); }
+        };
+        // Enforce RFC 8446 §4.1.4 HRR continuity: group, cookie echo, session_id, and cipher
+        let grp_ok = if req_grp == GROUP_SECP256R1 { ch.p256_pub.is_some() } else { ch.x25519_pub.is_some() };
+        let ck_ok = match &ch.cookie { Some(ck) => ck.as_slice() == b"rattle-hrr", None => false };
+        let cs_ok = (cipher == CIPHER_AES_128_GCM_SHA256 && ch.offered_aes128)
+            || (cipher == CIPHER_AES_256_GCM_SHA384 && ch.offered_aes256)
+            || (cipher == CIPHER_CHACHA20_POLY1305_SHA256 && ch.offered_chacha);
+        if !grp_ok || !ck_ok || ch.session_id != ch1_sid || !cs_ok {
+            send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
+            return Err(TlsError::HandshakeFailed);
+        }
+        ch_msg_cur = ch2_raw[..tot2].to_vec();
+    }
+
+    let pre_ch_transcript = transcript.clone();
+    transcript.extend_from_slice(ch_msg_cur.as_slice());
+    fsm = server_fsm_step(fsm, EV_RECV_CH);
+
+    // Check 1-RTT PSK resumption
+    let now_unix = match cfg.now_unix_override { Some(t) => t, None => unix_now_secs() };
+    let mut psk_bytes: Option<Vec<u8>> = None;
+    if let Some(ref tk) = cfg.ticket_key {
+        if ch.has_psk_dhe_ke {
+            if let (Some(ident), Some(got_binder)) = (&ch.psk_identity, &ch.psk_binder) {
+                if let Some((t_cipher, issued, lifetime, psk)) = open_stateless_ticket(tk, ident.as_slice()) {
+                    let age = now_unix.saturating_sub(issued);
+                    let cmatch: u8 = if cipher_hash_alg(t_cipher) == cipher_hash_alg(cipher) { 1 } else { 0 };
+                    let cut = ch_msg_cur.len().saturating_sub(ch.psk_binders_tail_len);
+                    let mut pbuf = Vec::with_capacity(pre_ch_transcript.len().saturating_add(cut));
+                    pbuf.extend_from_slice(pre_ch_transcript.as_slice());
+                    pbuf.extend_from_slice(&ch_msg_cur[..cut]);
+                    let binder_ok: u8 = if is_384 && psk.len() == 48 {
+                        let mut p48 = [0u8; 48]; p48.copy_from_slice(psk.as_slice());
+                        let exp = compute_psk_binder_384(&p48, &sha384(pbuf.as_slice()));
+                        if ct_eq(got_binder.as_slice(), &exp) { 1 } else { 0 }
+                    } else if !is_384 && psk.len() == 32 {
+                        let mut p32 = [0u8; 32]; p32.copy_from_slice(psk.as_slice());
+                        let exp = compute_psk_binder(&p32, &sha256(pbuf.as_slice()));
+                        if ct_eq(got_binder.as_slice(), &exp) { 1 } else { 0 }
+                    } else { 0 };
+                    if psk_ticket_valid(age, lifetime as u64, binder_ok, cmatch) == 1 {
+                        psk_bytes = Some(psk);
+                    }
+                }
+            }
+        }
+    }
+    let psk_resumed = psk_bytes.is_some();
+
+    let hs_root = fresh_handshake_seed(cfg.use_os_random, cfg.entropy_seed, cfg.next_handshake_seq(), &ch.random)?;
+    let srv_random = derive_domain_32(&hs_root, 11);
+    let (ks_group, ks_pub, shared_opt) = if let Some(ref p256_peer) = ch.p256_pub {
+        if cfg.require_p256_hrr || ch.x25519_pub.is_none() {
+            let (dp, pp) = p256_derive_keypair_from_seed(&derive_domain_32(&hs_root, 12));
+            let sh = p256_ecdhe_shared_secret(&dp, p256_peer.as_slice());
+            (GROUP_SECP256R1, pp.to_vec(), sh)
+        } else if let Some(xpeer) = ch.x25519_pub {
+            let xp = derive_domain_32(&hs_root, 12);
+            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer))
+        } else {
+            (0u16, Vec::new(), None)
+        }
+    } else if !cfg.require_p256_hrr {
+        if let Some(xpeer) = ch.x25519_pub {
+            let xp = derive_domain_32(&hs_root, 12);
+            (GROUP_X25519, x25519_public_key(&xp).to_vec(), x25519_checked(&xp, &xpeer))
+        } else {
+            (0u16, Vec::new(), None)
+        }
+    } else {
+        (0u16, Vec::new(), None)
+    };
+    let Some(shared) = shared_opt else {
+        send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await;
+        return Err(TlsError::HandshakeFailed);
+    };
+
+    let sh_msg = encode_server_hello_full(
+        &srv_random, ch.session_id.as_slice(), cipher, ks_group, ks_pub.as_slice(),
+        if psk_resumed { Some(0) } else { None },
+    );
+    let sh_rec = match encode_record(CT_HANDSHAKE, sh_msg.as_slice()) { Ok(r) => r, Err(e) => return Err(TlsError::Wire(e)) };
+    if write_all(&pin mut *stream, sh_rec.as_slice()).await.is_err() { return Err(TlsError::Io); }
+    if !used_hrr {
+        let ccs = [CT_CHANGE_CIPHER_SPEC, 0x03, 0x03, 0x00, 0x01, 0x01];
+        if write_all(&pin mut *stream, &ccs).await.is_err() { return Err(TlsError::Io); }
+    }
+    transcript.extend_from_slice(sh_msg.as_slice());
+
+    let mut hs_sec_256 = [0u8; 32]; let mut c_hs_256 = [0u8; 32]; let mut s_hs_256 = [0u8; 32];
+    let mut hs_sec_384 = [0u8; 48]; let mut c_hs_384 = [0u8; 48]; let mut s_hs_384 = [0u8; 48];
+    let (mut hs_wr, mut hs_rd) = if is_384 {
+        let p48 = match &psk_bytes {
+            Some(p) if p.len() == 48 => { let mut a = [0u8; 48]; a.copy_from_slice(p.as_slice()); Some(a) }
+            _ => None,
+        };
+        let sec = tls13_handshake_secrets_with_psk_384(match &p48 { Some(x) => Some(x), None => None }, &shared, &sha384(transcript.as_slice()));
+        hs_sec_384 = sec.handshake_secret; c_hs_384 = sec.client_hs_traffic; s_hs_384 = sec.server_hs_traffic;
+        (TlsRecordCipher::from_secret_384(&s_hs_384, cipher), TlsRecordCipher::from_secret_384(&c_hs_384, cipher))
+    } else {
+        let p32 = match &psk_bytes {
+            Some(p) if p.len() == 32 => { let mut a = [0u8; 32]; a.copy_from_slice(p.as_slice()); Some(a) }
+            _ => None,
+        };
+        let sec = tls13_handshake_secrets_with_psk(match &p32 { Some(x) => Some(x), None => None }, &shared, &sha256(transcript.as_slice()));
+        hs_sec_256 = sec.handshake_secret; c_hs_256 = sec.client_hs_traffic; s_hs_256 = sec.server_hs_traffic;
+        (TlsRecordCipher::from_secret(&s_hs_256, cipher), TlsRecordCipher::from_secret(&c_hs_256, cipher))
+    };
+
+    let mut flight: Vec<u8> = Vec::with_capacity(2048);
+    let ee_msg = encode_encrypted_extensions_alpn(negotiated_alpn);
+    transcript.extend_from_slice(ee_msg.as_slice());
+    flight.extend_from_slice(ee_msg.as_slice());
+
+    let require_mtls = !psk_resumed && cfg.client_ca_roots.is_some();
+    if !psk_resumed {
+        if require_mtls {
+            let cr = encode_certificate_request(&[]);
+            transcript.extend_from_slice(cr.as_slice());
+            flight.extend_from_slice(cr.as_slice());
+        }
+        let cert_msg = if !cfg.cert_chain_der.is_empty() {
+            encode_certificate_chain(cfg.cert_chain_der.as_slice())
+        } else {
+            encode_certificate(cfg.cert_der.as_slice())
+        };
+        transcript.extend_from_slice(cert_msg.as_slice());
+        flight.extend_from_slice(cert_msg.as_slice());
+
+        let th_cv = hash_for_cipher(cipher, transcript.as_slice());
+        let cv_in = build_cert_verify_input_slice(true, th_cv.as_slice());
+        let (scheme, cv_sig) = match &cfg.sign_key {
+            ServerSignKey::Ed25519(seed) => (SIG_ED25519, ed25519_sign(seed, cv_in.as_slice()).to_vec()),
+            ServerSignKey::EcdsaP256(priv_be) => {
+                let Some(s) = ecdsa_p256_sign(priv_be, cv_in.as_slice()) else { return Err(TlsError::HandshakeFailed); };
+                (SIG_ECDSA_P256_SHA256, s)
+            }
+        };
+        let cv_msg = encode_certificate_verify(scheme, cv_sig.as_slice());
+        transcript.extend_from_slice(cv_msg.as_slice());
+        flight.extend_from_slice(cv_msg.as_slice());
+    }
+
+    let s_fin_vd = if is_384 {
+        compute_verify_data_384(&s_hs_384, &sha384(transcript.as_slice())).to_vec()
+    } else {
+        compute_verify_data(&s_hs_256, &sha256(transcript.as_slice())).to_vec()
+    };
+    let fin_msg = encode_finished_slice(s_fin_vd.as_slice());
+    transcript.extend_from_slice(fin_msg.as_slice());
+    flight.extend_from_slice(fin_msg.as_slice());
+    let server_fin_hash = hash_for_cipher(cipher, transcript.as_slice());
+
+    let enc_flight = hs_wr.encrypt_record(CT_HANDSHAKE, flight.as_slice())?;
+    if write_all(&pin mut *stream, enc_flight.as_slice()).await.is_err() { return Err(TlsError::Io); }
+
+    let (mut app_wr, app_rd, master_256, master_384) = if is_384 {
+        let mut sf48 = [0u8; 48];
+        if server_fin_hash.len() == 48 { sf48.copy_from_slice(server_fin_hash.as_slice()); }
+        let app = tls13_app_secrets_384(&hs_sec_384, &sf48);
+        (TlsRecordCipher::from_secret_384(&app.server_app_traffic, cipher), TlsRecordCipher::from_secret_384(&app.client_app_traffic, cipher), [0u8; 32], app.master_secret)
+    } else {
+        let mut sf32 = [0u8; 32];
+        if server_fin_hash.len() == 32 { sf32.copy_from_slice(server_fin_hash.as_slice()); }
+        let app = tls13_app_secrets(&hs_sec_256, &sf32);
+        (TlsRecordCipher::from_secret(&app.server_app_traffic, cipher), TlsRecordCipher::from_secret(&app.client_app_traffic, cipher), app.master_secret, [0u8; 48])
+    };
+
+    // Read client handshake flight (optional mTLS Certificate + CertificateVerify + Finished)
+    let mut cli_buf: Vec<u8> = Vec::new();
+    let mut cli_cert: Option<ParsedCert> = None;
+    let mut cli_cert_ok: u8 = 0;
+    let mut cli_cv_ok: u8 = 0;
+    let mut cli_fin_ok: u8 = 0;
+
+    while cli_fin_ok == 0 {
+        while cli_buf.len() < 4 || match peek_handshake(cli_buf.as_slice()) { Ok(None) => true, Ok(Some(_)) => false, Err(_) => false } {
+            let (rct, pay) = read_raw_record(&pin mut *stream).await?;
+            if rct == CT_CHANGE_CIPHER_SPEC { continue; }
+            if rct == CT_ALERT && pay.len() >= 2 { return Err(TlsError::AlertReceived(pay[1])); }
+            if rct != CT_APPLICATION_DATA { return Err(TlsError::UnexpectedMessage); }
+            let (ict, plain) = match hs_rd.decrypt_record(pay.as_slice()) {
+                Ok(x) => x,
+                Err(TlsError::BadRecordMac) => {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_BAD_RECORD_MAC).await;
+                    return Err(TlsError::BadRecordMac);
+                }
+                Err(e) => return Err(e),
+            };
+            if ict == CT_ALERT && plain.len() >= 2 { return Err(TlsError::AlertReceived(plain[1])); }
+            if ict != CT_HANDSHAKE { return Err(TlsError::UnexpectedMessage); }
+            cli_buf.extend_from_slice(plain.as_slice());
+        }
+        let Some((ht, tot)) = (match peek_handshake(cli_buf.as_slice()) { Ok(x) => x, Err(e) => return Err(TlsError::Wire(e)) }) else {
+            return Err(TlsError::HandshakeFailed);
+        };
+        if tot < 4 || tot > cli_buf.len() { return Err(TlsError::HandshakeFailed); }
+        let msg = cli_buf[..tot].to_vec();
+        cli_buf = cli_buf[tot..].to_vec();
+        let body = &msg[4..];
+
+        if require_mtls && cli_cert_ok == 0 && ht == HS_CERTIFICATE {
+            let chain = match decode_certificate_chain(body) {
+                Ok(c) => c,
+                Err(_) => {
+                    send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_CERTIFICATE_REQUIRED).await;
+                    return Err(TlsError::ClientAuthRequired);
+                }
+            };
+            if let Some(ref ca) = cfg.client_ca_roots {
+                match ca.verify_client_chain(chain.as_slice(), now_unix) {
+                    Ok(leaf) => { cli_cert = Some(leaf); cli_cert_ok = 1; }
+                    Err(xe) => {
+                        send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), x509_err_to_alert(xe)).await;
+                        return Err(TlsError::X509(xe));
+                    }
+                }
+            }
+            transcript.extend_from_slice(msg.as_slice());
+        } else if require_mtls && cli_cert_ok == 1 && cli_cv_ok == 0 && ht == HS_CERTIFICATE_VERIFY {
+            let (scheme, sig) = match decode_certificate_verify(body) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
+            let Some(ref leaf) = cli_cert else {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_DECRYPT_ERROR).await;
+                return Err(TlsError::CertificateVerifyFailed);
+            };
+            let th_cv = hash_for_cipher(cipher, transcript.as_slice());
+            let cv_in = build_cert_verify_input_slice(false, th_cv.as_slice());
+            if !verify_tls_cert_verify(leaf, scheme, cv_in.as_slice(), sig.as_slice()) {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_DECRYPT_ERROR).await;
+                return Err(TlsError::CertificateVerifyFailed);
+            }
+            cli_cv_ok = 1;
+            transcript.extend_from_slice(msg.as_slice());
+        } else if ht == HS_FINISHED {
+            if require_mtls && (cli_cert_ok == 0 || cli_cv_ok == 0) {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_CERTIFICATE_REQUIRED).await;
+                return Err(TlsError::ClientAuthRequired);
+            }
+            let flen = if is_384 { 48 } else { 32 };
+            let got_vd = match decode_finished_len(body, flen) { Ok(v) => v, Err(e) => return Err(TlsError::Wire(e)) };
+            let exp_vd = if is_384 {
+                compute_verify_data_384(&c_hs_384, &sha384(transcript.as_slice())).to_vec()
+            } else {
+                compute_verify_data(&c_hs_256, &sha256(transcript.as_slice())).to_vec()
+            };
+            if !ct_eq(got_vd.as_slice(), exp_vd.as_slice()) {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_DECRYPT_ERROR).await;
+                return Err(TlsError::BadRecordMac);
+            }
+            cli_fin_ok = 1;
+            transcript.extend_from_slice(msg.as_slice());
+            if !cli_buf.is_empty() {
+                send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_UNEXPECTED_MESSAGE).await;
+                return Err(TlsError::UnexpectedMessage);
+            }
+        } else {
+            send_fatal_alert(&pin mut *stream, Some(&mut hs_wr), ALERT_UNEXPECTED_MESSAGE).await;
+            return Err(TlsError::UnexpectedMessage);
+        }
+    }
+
+    if mtls_server_can_connect(if require_mtls { 1 } else { 0 }, cli_cert_ok, cli_cv_ok, cli_fin_ok) == 0 {
+        return Err(TlsError::ClientAuthRequired);
+    }
+    fsm = server_fsm_step(fsm, EV_RECV_FIN);
+    if fsm != S_CONNECTED || can_exchange_app_data(ROLE_SERVER, fsm) == 0 { return Err(TlsError::HandshakeFailed); }
+
+    // Issue post-handshake NewSessionTicket if ticket_key configured
+    let mut initial_out: Vec<u8> = Vec::new();
+    let mut resumption_master = [0u8; 48];
+    let resumption_len = if is_384 { 48 } else { 32 };
+    if is_384 {
+        resumption_master = derive_resumption_master_secret_384(&master_384, &sha384(transcript.as_slice()));
+    } else {
+        let rms = derive_resumption_master_secret(&master_256, &sha256(transcript.as_slice()));
+        resumption_master[..32].copy_from_slice(&rms);
+    }
+    if let Some(ref tk) = cfg.ticket_key {
+        let t_nonce = [0u8, 0u8, 0u8, 1u8];
+        let psk = if is_384 {
+            derive_psk_from_nonce_384(&resumption_master, &t_nonce).to_vec()
+        } else {
+            let mut r32 = [0u8; 32]; r32.copy_from_slice(&resumption_master[..32]);
+            derive_psk_from_nonce(&r32, &t_nonce).to_vec()
+        };
+        let ent = derive_domain_32(&hs_root, 21);
+        let mut n12 = [0u8; 12]; n12.copy_from_slice(&ent[..12]);
+        let age_add = u32::from_be_bytes([ent[12], ent[13], ent[14], ent[15]]);
+        let blob = seal_stateless_ticket(tk, &n12, cipher, now_unix, TICKET_LIFETIME, psk.as_slice());
+        let nst = encode_new_session_ticket(TICKET_LIFETIME, age_add, &t_nonce, blob.as_slice());
+        if let Ok(rec) = app_wr.encrypt_record(CT_HANDSHAKE, nst.as_slice()) {
+            let _ = write_all(&pin mut *stream, rec.as_slice()).await;
+            initial_out.clear();
+        }
+    }
+
+    Ok(HandshakeOutput {
+        app_rd, app_wr, fsm, cipher, alpn: negotiated_alpn, psk_resumed, used_hrr,
+        resumption_master, resumption_len, initial_out,
+    })
+}

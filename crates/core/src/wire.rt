@@ -19,10 +19,13 @@ pub const HS_SERVER_HELLO: u8 = 2;
 pub const HS_NEW_SESSION_TICKET: u8 = 4;
 pub const HS_ENCRYPTED_EXTENSIONS: u8 = 8;
 pub const HS_CERTIFICATE: u8 = 11;
+pub const HS_CERTIFICATE_REQUEST: u8 = 13;
 pub const HS_CERTIFICATE_VERIFY: u8 = 15;
 pub const HS_FINISHED: u8 = 20;
 pub const HS_KEY_UPDATE: u8 = 24;
+pub const HS_MESSAGE_HASH: u8 = 254;
 
+pub const GROUP_SECP256R1: u16 = 0x0017;
 pub const GROUP_X25519: u16 = 0x001d;
 pub const SIG_ED25519: u16 = 0x0807;
 pub const SIG_ECDSA_P256_SHA256: u16 = 0x0403;
@@ -36,8 +39,16 @@ pub const EXT_SERVER_NAME: u16 = 0x0000;
 pub const EXT_SUPPORTED_GROUPS: u16 = 0x000a;
 pub const EXT_SIGNATURE_ALGORITHMS: u16 = 0x000d;
 pub const EXT_ALPN: u16 = 0x0010;
+pub const EXT_PRE_SHARED_KEY: u16 = 0x0029;
 pub const EXT_SUPPORTED_VERSIONS: u16 = 0x002b;
+pub const EXT_COOKIE: u16 = 0x002c;
+pub const EXT_PSK_KEY_EXCHANGE_MODES: u16 = 0x002d;
 pub const EXT_KEY_SHARE: u16 = 0x0033;
+
+pub const HRR_MAGIC_RANDOM: [u8; 32] = [
+    0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+    0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
+];
 
 pub const ALERT_WARNING: u8 = 1;
 pub const ALERT_FATAL: u8 = 2;
@@ -46,9 +57,14 @@ pub const ALERT_UNEXPECTED_MESSAGE: u8 = 10;
 pub const ALERT_BAD_RECORD_MAC: u8 = 20;
 pub const ALERT_RECORD_OVERFLOW: u8 = 22;
 pub const ALERT_HANDSHAKE_FAILURE: u8 = 40;
+pub const ALERT_BAD_CERTIFICATE: u8 = 42;
+pub const ALERT_CERTIFICATE_EXPIRED: u8 = 45;
+pub const ALERT_UNKNOWN_CA: u8 = 48;
 pub const ALERT_DECODE_ERROR: u8 = 50;
 pub const ALERT_DECRYPT_ERROR: u8 = 51;
 pub const ALERT_PROTOCOL_VERSION: u8 = 70;
+pub const ALERT_MISSING_EXTENSION: u8 = 109;
+pub const ALERT_CERTIFICATE_REQUIRED: u8 = 116;
 
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
 pub enum WireError {
@@ -489,68 +505,39 @@ pub fn decode_encrypted_extensions_alpn(body: &[u8]) -> Result<u8, WireError> {
 pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
     let entry_len = cert_der.len().saturating_add(5);
     let mut body: Vec<u8> = Vec::with_capacity(entry_len.saturating_add(4));
-    body.push(0); // certificate_request_context len = 0
-    push_u24(&mut body, (entry_len & 0x00ff_ffff) as u32);
+    body.push(0); push_u24(&mut body, (entry_len & 0x00ff_ffff) as u32);
     push_u24(&mut body, (cert_der.len() & 0x00ff_ffff) as u32);
-    body.extend_from_slice(cert_der);
-    push_u16(&mut body, 0); // cert extensions
+    body.extend_from_slice(cert_der); push_u16(&mut body, 0);
     wrap_handshake(HS_CERTIFICATE, body.as_slice())
 }
-
-/// Extract leaf certificate DER bytes from an RFC 8446 `Certificate` handshake body.
+#[partial]
 pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> {
-    if body.is_empty() { return Err(WireError::Truncated); }
-    let ctx_len = body[0] as usize;
-    let off = ctx_len.saturating_add(1);
-    let list_len = rd_u24(body, off)?;
-    let Some(list_start) = off.checked_add(3) else { return Err(WireError::InvalidHandshake); };
-    let Some(list_end) = list_start.checked_add(list_len) else { return Err(WireError::InvalidHandshake); };
-    if list_end > body.len() || list_len < 5 { return Err(WireError::InvalidHandshake); }
-    let cert_len = rd_u24(body, list_start)?;
-    let Some(start) = list_start.checked_add(3) else { return Err(WireError::Truncated); };
-    let Some(cend) = start.checked_add(cert_len) else { return Err(WireError::Truncated); };
-    if cend > body.len() { return Err(WireError::Truncated); }
-    Ok(body[start..cend].to_vec())
+    let chain = decode_certificate_chain(body)?;
+    Ok(chain[0].clone())
 }
-
 pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> {
     let mut body: Vec<u8> = Vec::with_capacity(sig.len().saturating_add(4));
-    push_u16(&mut body, sig_scheme);
-    push_u16(&mut body, (sig.len() & 0xffff) as u16);
-    body.extend_from_slice(sig);
-    wrap_handshake(HS_CERTIFICATE_VERIFY, body.as_slice())
+    push_u16(&mut body, sig_scheme); push_u16(&mut body, (sig.len() & 0xffff) as u16);
+    body.extend_from_slice(sig); wrap_handshake(HS_CERTIFICATE_VERIFY, body.as_slice())
 }
-
 pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireError> {
     if body.len() < 4 { return Err(WireError::Truncated); }
-    let scheme = rd_u16(body, 0)?;
-    let slen = rd_u16(body, 2)? as usize;
+    let scheme = rd_u16(body, 0)?; let slen = rd_u16(body, 2)? as usize;
     let Some(send) = slen.checked_add(4) else { return Err(WireError::Truncated); };
     if send > body.len() { return Err(WireError::Truncated); }
     Ok((scheme, body[4..send].to_vec()))
 }
-
-/// Build the exact RFC 8446 §4.4.3 `CertificateVerify` signing transcript:
-/// `64 × 0x20 || context_string || 0x00 || transcript_hash`.
 #[partial]
 pub fn build_cert_verify_input(server: bool, transcript_hash: &[u8; 32]) -> Vec<u8> {
     let ctx: &[u8] = if server { b"TLS 1.3, server CertificateVerify" } else { b"TLS 1.3, client CertificateVerify" };
     let mut out = Vec::with_capacity(ctx.len().saturating_add(97));
-    let mut i: usize = 0;
-    while i < 64 { out.push(0x20); i = i.saturating_add(1); }
-    out.extend_from_slice(ctx);
-    out.push(0x00);
-    out.extend_from_slice(transcript_hash);
-    out
+    let mut i: usize = 0; while i < 64 { out.push(0x20); i = i.saturating_add(1); }
+    out.extend_from_slice(ctx); out.push(0x00); out.extend_from_slice(transcript_hash); out
 }
-
 pub fn encode_finished(verify_data: &[u8; 32]) -> Vec<u8> { wrap_handshake(HS_FINISHED, verify_data) }
-
 pub fn decode_finished(body: &[u8]) -> Result<[u8; 32], WireError> {
     if body.len() != 32 { return Err(WireError::InvalidHandshake); }
-    let mut out = [0u8; 32];
-    out.copy_from_slice(body);
-    Ok(out)
+    let mut out = [0u8; 32]; out.copy_from_slice(body); Ok(out)
 }
 
 /// Encode a multi-certificate RFC 8446 `Certificate` handshake message (`leaf` + intermediates).

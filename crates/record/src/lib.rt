@@ -1,0 +1,14 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_tls_record` — 3-cipher AEAD record layer (`0x1301`/`0x1302`/`0x1303`) with Drop zeroization,
+//! OS CSPRNG, wall-clock time, fail-closed `ClientConfig`, ECDSA P-256 / Ed25519 `ServerConfig`, and
+//! 1-RTT `SessionTicket` state.
+
+pub mod session;
+
+pub use session::{
+    ClientConfig, ServerConfig, ServerSignKey, SessionTicket, TlsError, TlsRecordCipher,
+    alpn_name, derive_domain_32, derive_handshake_entropy, derive_random_32, fresh_handshake_seed,
+    os_random_32, unix_now_secs,
+};

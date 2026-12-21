@@ -1,0 +1,11 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_tls_handshake` — Async RFC 8446 TLS 1.3 client & server handshake engines
+//! (all 3 suites, HRR, X25519 + P-256 ECDHE, Ed25519 + ECDSA P-256 signing, mTLS, 1-RTT PSK).
+
+pub mod client_hs;
+pub mod server_hs;
+
+pub use client_hs::{HandshakeOutput, run_client_handshake};
+pub use server_hs::run_server_handshake;

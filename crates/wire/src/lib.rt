@@ -1,0 +1,16 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_tls_wire` — Extended RFC 8446 TLS 1.3 wire codecs (`HelloRetryRequest`, `P-256` key share,
+//! `CertificateRequest` mTLS, `NewSessionTicket`, 1-RTT `pre_shared_key`, SHA-384 `Finished`).
+
+pub mod wire_ext;
+
+pub use wire_ext::{
+    ClientHelloFullOpts, ParsedClientHelloFull, ParsedNewSessionTicket, ParsedServerHelloFull,
+    build_cert_verify_input_slice, build_hrr_message_hash, decode_certificate_request,
+    decode_client_hello_full, decode_finished_len, decode_new_session_ticket,
+    decode_server_hello_full, encode_certificate_request, encode_certificate_with_ctx,
+    encode_client_hello_full, encode_finished_slice, encode_hrr, encode_new_session_ticket,
+    encode_server_hello_full, is_hrr_random,
+};
