@@ -12,7 +12,7 @@ CRATES = ["core", "wire", "aes", "crypto", "kdf", "mlkem", "p256", "sig", "x509"
 MAX_LOC = 1000
 BANNED_RT = ["Pin::new_unchecked", "get_unchecked_mut", "Waker::from_raw", "RawWaker", "static AtomicU64"]
 BANNED_HYPE = ["tokio-surpassing", "world-class", "flagship", "production-grade", "cutting-edge", "next-gen", "battle-tested"]
-BANNED_ANTT = ["sorry", "admit", "postulate"]
+BANNED_ANTT = ["sorry", "admit", "postulate", "axiom"]
 
 
 def main() -> None:

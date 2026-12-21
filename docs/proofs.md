@@ -1,6 +1,12 @@
 # Formal verification and constant-time checks
 
-`rattle-tls` uses Rattle's native theorem prover (AnTT) to verify protocol state machines, framing bounds, and X.509 certificate validation rules. Every proved kernel is `#![total]`, carries `0 axioms` and `0 holes`, and is verified across all three targets (`arm64-macos`, `aarch64-linux`, `x86_64-linux`).
+Start with the [Linux setup](../CONTRIBUTING.md#first-build-on-linux). There are three proof checks:
+
+- `python3 scripts/check_antt_specs.py` checks the mathematics in `specs/` with upstream AnTT. It does not read the production Rattle functions.
+- `python3 scripts/verify_linux.py --library core` checks the production crate, including the contracts in `src/fsm.rt` and `src/laws_adv.rt`. Use `x509` for `src/laws.rt`. The `crypto` and `sig` builds check the obligations declared today. A `#[partial]` hash function with no digest postcondition has no functional equivalence proof.
+- `python3 scripts/verify_linux.py` checks all four libraries, then proves and runs the three standalone kernels below on x86-64 Linux. The kernels contain their own `#![total]` functions. Their verdicts do not cover the production transport.
+
+The [claims table](claims.md) lists runtime evidence separately. In particular, `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers.
 
 ## AnTT verification kernels
 
@@ -14,7 +20,7 @@ Total: 9/9 target verdicts (`0 axioms`, `0 holes`), 19/19 non-dead negative inva
 
 ## Negative mutation testing
 
-Every negative mutation test injects a deliberate bug into a temporary copy of the proved kernel, verifies that the mutated source still parses cleanly, and asserts that `rattle theorem` rejects the broken invariant with zero output binary emitted.
+Each control edits one named function in a temporary copy. The check requires an open proof goal for that function and no output binary. A syntax error, failed download or missing compiler fails the run.
 
 | Kernel | Mutation ID | Injected bug |
 | :--- | :--- | :--- |
@@ -31,18 +37,20 @@ Every negative mutation test injects a deliberate bug into a temporary copy of t
 | `x509` | `x509-non-ca-intermediate` | Accept an intermediate certificate with `CA=false` |
 | `x509` | `x509-tld-wildcard-allowed` | Accept a two-label wildcard like `*.com` |
 | `x509` | `tls-keyupdate-seq-not-reset` | Fail to reset record sequence to `0` on `KeyUpdate` |
-| `advanced` | `hrr-second-allowed` | Allow a second `HelloRetryRequest` instead of closing |
-| `advanced` | `cipher-hash-mismatch` | Bind `TLS_AES_256_GCM_SHA384` to SHA-256 instead of SHA-384 |
-| `advanced` | `mtls-skip-client-cv` | Enter `S_CONNECTED` without verified client `CertificateVerify` |
-| `advanced` | `psk-expired-ticket` | Accept a PSK ticket past its lifetime |
-| `advanced` | `psk-bad-binder` | Accept a PSK `ClientHello` with a mismatched binder |
-| `advanced` | `x509-missing-keycertsign` | Allow a CA certificate lacking `keyCertSign` when `KeyUsage` is present |
+| `advanced` | `hrr-loop-allowed` | Allow a second `HelloRetryRequest` |
+| `advanced` | `cipher-sha384-wrong-hash` | Bind `TLS_AES_256_GCM_SHA384` to SHA-256 |
+| `advanced` | `mtls-bypass-without-cv` | Connect without verified client `CertificateVerify` |
+| `advanced` | `psk-expired-ticket-accepted` | Accept a PSK ticket past its lifetime |
+| `advanced` | `x509-ca-missing-keycertsign` | Allow a CA missing `keyCertSign` |
+| `advanced` | `x509-wrong-eku-accepted` | Accept server usage in place of client usage |
 
 ## Disassembly constant-time verification
 
 AnTT proves functional safety invariants, not hardware timing side-channel freedom. To check compiled machine code for secret-dependent branches, `scripts/check_ct_asm.py` disassembles `-O3` binaries for both `arm64-macos` (`otool -tV`) and `aarch64-linux` (`objdump -d`) and checks 14 cryptographic primitives (`xtime`, `gf256_mul`, `gf128_mul`, `aes_sbox`, `fe_cswap`, `fe_cselect`, `ct_sub_mod_l`, `ed_cselect`, `p256_ct_select`, `p256_ct_is_zero`, `p256_ct_eq`, `p256_pt_cselect`, `p256_complete_add`, `mlkem_ct_select_32`) for zero secret-dependent conditional branches.
 
-## Reproducing locally
+## Maintainer checks on Apple Silicon
+
+Set `RATTLE_ROOT` as described in [CONTRIBUTING.md](../CONTRIBUTING.md#reproduce-ci). These commands use the fork, not the upstream Linux CLI. The disassembly probe needs the maintainer's full build environment.
 
 ```sh
 # Run all 3 AnTT kernels and all 19 negative mutations across all 3 targets
@@ -55,6 +63,6 @@ python3 scripts/build.py tests/ct_asm_probe.rt --target arm64-macos -o build/ct_
 python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos
 
 # Run offline Wycheproof, NIST SP 800-38D, and RFC crypto vectors
-python3 scripts/build.py tests/test_wycheproof_kats.rt --target arm64-macos -o build/test_wycheproof_kats-arm64-macos
+python3 scripts/build.py tests/test_wycheproof_kats.rt --target arm64-macos --layers crypto --o3 -o build/test_wycheproof_kats-arm64-macos
 ./build/test_wycheproof_kats-arm64-macos
 ```
