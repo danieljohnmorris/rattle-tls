@@ -429,6 +429,7 @@ pub fn p256_derive_keypair_from_seed(seed32: &[u8; 32]) -> ([u8; 32], [u8; 65]) 
 fn der_encode_pos_int(be32: &[u8; 32]) -> Vec<u8> {
     let mut start: usize = 0;
     while start < 31 && be32[start] == 0 { start = start.saturating_add(1); }
+    if start > 31 { start = 31; }
     let need_zero = (be32[start] & 0x80) != 0;
     let body_len = (32usize.saturating_sub(start)).saturating_add(if need_zero { 1 } else { 0 });
     let mut out = Vec::with_capacity(body_len.saturating_add(2));
