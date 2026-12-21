@@ -21,7 +21,7 @@ const DIGEST_INFO_SHA384: [u8; 19] = [
 fn trim_leading_zeros(b: &[u8]) -> &[u8] {
     let mut i: usize = 0;
     while i < b.len() && b[i] == 0 { i = i.saturating_add(1); }
-    &b[i..]
+    if i > b.len() { &b[b.len()..] } else { &b[i..] }
 }
 
 #[partial]
@@ -113,15 +113,16 @@ fn rsa_pss_verify_core(n_be: &[u8], e_be: &[u8], m_hash: &[u8], sig: &[u8], use_
         z = z.saturating_add(1);
     }
     let em = &em_full[drop_lead..];
-    if em[em_len.saturating_sub(1)] != 0xbc { return false; }
+    if em.len() < em_len || em_len == 0 || em[em_len.saturating_sub(1)] != 0xbc { return false; }
 
     let db_len = em_len.saturating_sub(h_len).saturating_sub(1);
+    if db_len == 0 || db_len.saturating_add(h_len) > em.len() { return false; }
     let masked_db = &em[..db_len];
     let h = &em[db_len..db_len.saturating_add(h_len)];
 
     let top_zero_bits = em_len.wrapping_mul(8).saturating_sub(em_bits);
     if top_zero_bits > 0 && top_zero_bits < 8 {
-        let mask = 0xffu8.wrapping_shl((8usize.saturating_sub(top_zero_bits)) as u32);
+        let mask = 0xffu8.wrapping_shl(((8usize.saturating_sub(top_zero_bits)) & 7) as u32);
         if (masked_db[0] & mask) != 0 { return false; }
     }
 
@@ -133,7 +134,7 @@ fn rsa_pss_verify_core(n_be: &[u8], e_be: &[u8], m_hash: &[u8], sig: &[u8], use_
         i = i.saturating_add(1);
     }
     if top_zero_bits > 0 && top_zero_bits < 8 && !db.is_empty() {
-        db[0] &= 0xffu8.wrapping_shr(top_zero_bits as u32);
+        db[0] &= 0xffu8.wrapping_shr((top_zero_bits & 7) as u32);
     }
 
     let ps_len = db_len.saturating_sub(s_len).saturating_sub(1);
