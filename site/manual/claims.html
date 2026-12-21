@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>6. Proofs &amp; Claims Table | rattle-tls</title>
+  <meta name="description" content="Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.">
+  <meta property="og:title" content="6. Proofs &amp; Claims Table | rattle-tls">
+  <meta property="og:description" content="Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.">
+  <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    (function () {
+      try {
+        var q = window.location.search;
+        var saved = q.indexOf("theme=dark") !== -1 ? "dark" : (q.indexOf("theme=light") !== -1 ? "light" : localStorage.getItem("rt-theme"));
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="page-docs">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="../index.html" aria-label="rattle-tls home">
+      <img class="brand-logo logo-light" src="../assets/logo.svg" alt="rattle-tls" height="28">
+      <img class="brand-logo logo-dark" src="../assets/logo-dark.svg" alt="rattle-tls" height="28">
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="../manual/index.html">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html" class="is-active">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search manual and API">
+        <span>Search</span><span class="search-kbd">&#8984;K</span>
+      </button>
+      <a class="icon-link" href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a class="icon-link" href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+    </div>
+  </div>
+  <div class="mobile-drawer" id="mobile-drawer" hidden>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="../manual/index.html">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html" class="is-active">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+      <a href="../manual/porting.html">Comparisons</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+    </nav>
+  </div>
+</header>
+  <div class="docs-shell">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Manual chapters">
+    <div class="side-title">The rattle-tls Manual</div>
+    <ul><li><a href="../manual/index.html">1. Getting Started</a></li><li><a href="../manual/defaults.html">2. Sensible Defaults</a></li><li><a href="../manual/features.html">3. Protocol Features &amp; Interop</a></li><li><a href="../manual/vulnerabilities.html">4. Vulnerabilities Prevented</a></li><li><a href="../manual/providers.html">5. Providers &amp; Verifiers</a></li><li><a href="../manual/claims.html" class="is-current">6. Proofs &amp; Claims Table</a></li><li><a href="../manual/porting.html">7. Comparisons &amp; Benchmarking</a></li></ul>
+  </aside>
+  <main id="content" class="docs-article">
+    <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
+    <article class="prose">
+      <h1>6. Proofs &amp; Claims Table</h1>
+      <p class="lead">Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.</p>
+      
+<h2 id="claims-table">Claims table</h2>
+<div class="table-scroll">
+  <table>
+    <thead><tr><th>Component</th><th>Claim</th><th>Status</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td><code>crates/core/src/fsm.rt</code></td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and 3-suite cipher intersection</td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
+      <tr><td><code>crates/core/src/laws_adv.rt</code></td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
+      <tr><td><code>crates/x509</code> policy laws</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Proved in AnTT</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
+      <tr><td><code>crates/wire</code> &amp; <code>crates/mlkem</code></td><td>Panic-free codecs and FIPS 202/203 ML-KEM-768 operations</td><td><strong>Compiler-checked (<code>#[never_panics]</code>) + Tested</strong></td><td>Wycheproof + OpenSSL 4.1.0 ML-KEM-768 KATs</td></tr>
+      <tr><td>14 secret-handling primitives</td><td>Zero secret-dependent conditional branches in compiled ARM64 code</td><td><strong>Checked in ARM64 disassembly</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
+      <tr><td>Wire interoperability</td><td>13/13 OpenSSL 4.1.0 scenarios + live public HTTPS (async &amp; sync)</td><td><strong>Tested</strong></td><td><code>scripts/test_openssl_interop.sh</code> + <code>tests/test_pq_and_sync.rt --live</code></td></tr>
+      <tr><td>Adversarial code review</td><td>Multi-round review (<code>DeepSeek-V4.1-Flash-1214-Uncensored</code>)</td><td><strong>AI-assisted (not human-audited)</strong></td><td><a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/security-audit-deepseek.md">Audit report</a></td></tr>
+      <tr><td>OS CSPRNG, OS roots, sockets, compiler, CPU</td><td>Randomness quality, CA store integrity, kernel networking, codegen, microarchitecture</td><td><strong>Assumed (TCB)</strong></td><td>Outside AnTT and disassembly scope</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2 id="reproducing-every-check-locally">Reproducing every check locally</h2>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/ci_check.py
+<span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--negative</span>
+<span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> aarch64-linux
+<span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> x86_64-linux
+<span class="tok-fn">python3</span> scripts/build.py tests/ct_asm_probe.rt <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">-o</span> build/ct_asm_probe-arm64-macos
+<span class="tok-fn">python3</span> scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos
+<span class="tok-fn">bash</span> scripts/test_openssl_interop.sh build/tls_interop-arm64-macos</code></pre></div>
+
+      <nav class="doc-pager" aria-label="Chapter navigation"><a class="pager-link prev" href="../manual/providers.html"><span class="pager-dir">Previous chapter</span><span class="pager-label">5. Providers &amp; Verifiers</span></a><a class="pager-link next" href="../manual/porting.html"><span class="pager-dir">Next chapter</span><span class="pager-label">7. Comparisons &amp; Benchmarking</span></a></nav>
+    </article>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#claims-table">Claims table</a></li><li><a href="#reproducing-every-check-locally">Reproducing every check locally</a></li></ul></aside>
+</div>
+  <footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-col">
+      <div class="footer-title">rattle-tls</div>
+      <p class="footer-note">Pure-Rattle TLS 1.3 client and server library. Apache-2.0 licensed.</p>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Manual</div>
+      <a href="../manual/index.html">Getting Started</a>
+      <a href="../manual/defaults.html">Sensible Defaults</a>
+      <a href="../manual/providers.html">Providers &amp; Verifiers</a>
+      <a href="../api.html">API Reference</a>
+      <a href="../manual/porting.html">Comparisons &amp; Benchmarks</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Assurance</div>
+      <a href="../manual/claims.html">Proofs &amp; Claims Table</a>
+      <a href="../manual/vulnerabilities.html">Vulnerabilities Prevented</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">Security Policy</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Ecosystem</div>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
+      <a href="https://maraca.dev">maraca.dev registry</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+    </div>
+  </div>
+</footer>
+  <div class="search-backdrop" id="search-backdrop" hidden>
+    <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search rattle-tls docs">
+      <div class="search-input-row">
+        <input class="search-input" id="search-input" type="search" placeholder="Search manual chapters, proofs, and public API symbols..." autocomplete="off">
+        <button type="button" class="copy-btn" id="search-close">Esc</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../app.js"></script>
+</body>
+</html>

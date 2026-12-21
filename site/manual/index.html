@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Getting Started | rattle-tls</title>
+  <meta name="description" content="Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.">
+  <meta property="og:title" content="1. Getting Started | rattle-tls">
+  <meta property="og:description" content="Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.">
+  <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    (function () {
+      try {
+        var q = window.location.search;
+        var saved = q.indexOf("theme=dark") !== -1 ? "dark" : (q.indexOf("theme=light") !== -1 ? "light" : localStorage.getItem("rt-theme"));
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="page-docs">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="../index.html" aria-label="rattle-tls home">
+      <img class="brand-logo logo-light" src="../assets/logo.svg" alt="rattle-tls" height="28">
+      <img class="brand-logo logo-dark" src="../assets/logo-dark.svg" alt="rattle-tls" height="28">
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="../manual/index.html" class="is-active">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search manual and API">
+        <span>Search</span><span class="search-kbd">&#8984;K</span>
+      </button>
+      <a class="icon-link" href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a class="icon-link" href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+    </div>
+  </div>
+  <div class="mobile-drawer" id="mobile-drawer" hidden>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="../manual/index.html" class="is-active">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+      <a href="../manual/porting.html">Comparisons</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+    </nav>
+  </div>
+</header>
+  <div class="docs-shell">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Manual chapters">
+    <div class="side-title">The rattle-tls Manual</div>
+    <ul><li><a href="../manual/index.html" class="is-current">1. Getting Started</a></li><li><a href="../manual/defaults.html">2. Sensible Defaults</a></li><li><a href="../manual/features.html">3. Protocol Features &amp; Interop</a></li><li><a href="../manual/vulnerabilities.html">4. Vulnerabilities Prevented</a></li><li><a href="../manual/providers.html">5. Providers &amp; Verifiers</a></li><li><a href="../manual/claims.html">6. Proofs &amp; Claims Table</a></li><li><a href="../manual/porting.html">7. Comparisons &amp; Benchmarking</a></li></ul>
+  </aside>
+  <main id="content" class="docs-article">
+    <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
+    <article class="prose">
+      <h1>1. Getting Started</h1>
+      <p class="lead">Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.</p>
+      
+<h2 id="installing-rattle-tls">Installing rattle_tls</h2>
+<p>All twelve crates in <code>rattle-tls</code> are published and server-verified on <a href="https://maraca.dev">maraca.dev</a>:</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">maraca</span> add rattle_tls</code></pre></div>
+<p>Manifests for Shed (<code>Shed.toml</code> / <code>Rattle.toml</code>), Bazel (<code>MODULE.bazel</code> / <code>BUILD.bazel</code>), <code>rattlebell.json</code>, and <code>snekpm.toml</code> are also maintained at the repository root.</p>
+
+<h2 id="synchronous-https-client-no-async-runtime">Synchronous HTTPS client (no async runtime)</h2>
+<p>If your program is a CLI tool or blocking service, use <code>rattle_tls::sync::TlsStream</code> directly. It resolves DNS, loads OS root certificates, draws OS randomness, and negotiates TLS 1.3 (including <code>X25519MLKEM768</code> when supported by the peer):</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">src/main.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_tls::sync::<span class="tok-type">TlsStream</span>;
+
+<span class="tok-proof-attr">#[partial]</span>
+<span class="tok-proof-attr">#[unconfined]</span>
+<span class="tok-kw">fn</span> <span class="tok-fn">main</span>() -&gt; <span class="tok-type">u8</span> {
+    <span class="tok-kw">let</span> <span class="tok-type">Ok</span>(<span class="tok-kw">mut</span> tls) = <span class="tok-type">TlsStream</span>::<span class="tok-fn">connect</span>(<span class="tok-string">&quot;api.github.com&quot;</span>, <span class="tok-number">443</span>) <span class="tok-kw">else</span> {
+        <span class="tok-kw">return</span> <span class="tok-number">1</span>;
+    };
+    <span class="tok-kw">if</span> tls.<span class="tok-fn">write_all</span>(<span class="tok-string">b&quot;GET /zen HTTP/1.1\r\nHost: api.github.com\r\n&quot;</span>).<span class="tok-fn">is_err</span>() {
+        <span class="tok-kw">return</span> <span class="tok-number">1</span>;
+    }
+    <span class="tok-kw">if</span> tls.<span class="tok-fn">write_all</span>(<span class="tok-string">b&quot;User-Agent: rattle-tls\r\nConnection: close\r\n\r\n&quot;</span>).<span class="tok-fn">is_err</span>() {
+        <span class="tok-kw">return</span> <span class="tok-number">1</span>;
+    }
+    <span class="tok-kw">let</span> <span class="tok-kw">mut</span> body = <span class="tok-type">Vec</span>::<span class="tok-fn">new</span>();
+    <span class="tok-kw">let</span> _ = tls.<span class="tok-fn">read_to_end</span>(&amp;<span class="tok-kw">mut</span> body);
+    <span class="tok-macro">println!</span>(<span class="tok-string">&quot;{}&quot;</span>, core::<span class="tok-type">str</span>::<span class="tok-fn">from_utf8</span>(body.<span class="tok-fn">as_slice</span>()).<span class="tok-fn">unwrap_or</span>(<span class="tok-string">&quot;&quot;</span>));
+    <span class="tok-number">0</span>
+}</code></pre></div>
+
+<h2 id="asynchronous-https-client-rattle-async">Asynchronous HTTPS client (rattle-async)</h2>
+<p>Inside a <code>rattle-async</code> application, wrap any <code>AsyncTcpStream</code> with <code>rattle_tls::connect_stream</code>:</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">src/async_get.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_async::run_local;
+<span class="tok-kw">use</span> rattle_tls::connect_stream;
+
+<span class="tok-proof-attr">#[partial]</span>
+<span class="tok-proof-attr">#[unconfined]</span>
+<span class="tok-kw">fn</span> <span class="tok-fn">main</span>() -&gt; <span class="tok-type">u8</span> {
+    <span class="tok-kw">let</span> res = <span class="tok-fn">run_local</span>(|h| <span class="tok-kw">async</span> <span class="tok-kw">move</span> {
+        <span class="tok-kw">let</span> tcp = h.<span class="tok-fn">tcp_connect_str</span>(<span class="tok-string">&quot;example.com:443&quot;</span>).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+        <span class="tok-kw">let</span> <span class="tok-kw">mut</span> tls = <span class="tok-fn">connect_stream</span>(tcp, <span class="tok-string">&quot;example.com&quot;</span>).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+        <span class="tok-kw">let</span> req = <span class="tok-string">b&quot;GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n&quot;</span>;
+        tls.<span class="tok-fn">write_all</span>(req).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+        <span class="tok-kw">let</span> <span class="tok-kw">mut</span> buf = [<span class="tok-number">0u8</span>; <span class="tok-number">4096</span>];
+        <span class="tok-kw">let</span> n = tls.<span class="tok-fn">read</span>(&amp;<span class="tok-kw">mut</span> buf).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+        <span class="tok-macro">println!</span>(<span class="tok-string">&quot;cipher={} group={} bytes={n}&quot;</span>, tls.<span class="tok-fn">negotiated_cipher_name</span>(), tls.<span class="tok-fn">negotiated_group_name</span>());
+        <span class="tok-type">Some</span>(())
+    });
+    <span class="tok-kw">if</span> <span class="tok-macro">matches!</span>(res, <span class="tok-type">Ok</span>(<span class="tok-type">Some</span>(()))) { <span class="tok-number">0</span> } <span class="tok-kw">else</span> { <span class="tok-number">1</span> }
+}</code></pre></div>
+
+<h2 id="running-a-tls-1-3-server">Running a TLS 1.3 server</h2>
+<p>Load an Ed25519 or ECDSA P-256 PEM certificate chain and private key with <code>ServerConfig::from_pem_files</code> (which auto-detects the signing key algorithm):</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">server.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_tls::{<span class="tok-type">ServerConfig</span>, <span class="tok-type">TlsStream</span>};
+
+<span class="tok-kw">let</span> cfg = <span class="tok-type">ServerConfig</span>::<span class="tok-fn">from_pem_files</span>(<span class="tok-string">&quot;cert.pem&quot;</span>, <span class="tok-string">&quot;key.pem&quot;</span>)?;
+<span class="tok-kw">let</span> <span class="tok-kw">mut</span> tls = <span class="tok-type">TlsStream</span>::<span class="tok-fn">accept</span>(tcp_stream, cfg).<span class="tok-kw">await</span>?;</code></pre></div>
+
+<h2 id="included-cli-tools">Included CLI tools</h2>
+<p>Build and run the two example binaries directly from the repository:</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/build.py examples/tls_client/src/main.rt <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--o3</span> <span class="tok-attr">-o</span> build/tls_client
+<span class="tok-fn">./build/tls_client</span> example.com 443 <span class="tok-attr">--path</span> /
+
+<span class="tok-fn">python3</span> scripts/build.py examples/tls_server/src/main.rt <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--o3</span> <span class="tok-attr">-o</span> build/tls_server
+<span class="tok-fn">./build/tls_server</span> <span class="tok-attr">--listen</span> 127.0.0.1:8443 <span class="tok-attr">--cert</span> cert.pem <span class="tok-attr">--key</span> key.pem</code></pre></div>
+
+      <nav class="doc-pager" aria-label="Chapter navigation"><a class="pager-link next" href="../manual/defaults.html"><span class="pager-dir">Next chapter</span><span class="pager-label">2. Sensible Defaults</span></a></nav>
+    </article>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#installing-rattle-tls">Installing rattle_tls</a></li><li><a href="#synchronous-https-client-no-async-runtime">Synchronous HTTPS client (no async runtime)</a></li><li><a href="#asynchronous-https-client-rattle-async">Asynchronous HTTPS client (rattle-async)</a></li><li><a href="#running-a-tls-1-3-server">Running a TLS 1.3 server</a></li><li><a href="#included-cli-tools">Included CLI tools</a></li></ul></aside>
+</div>
+  <footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-col">
+      <div class="footer-title">rattle-tls</div>
+      <p class="footer-note">Pure-Rattle TLS 1.3 client and server library. Apache-2.0 licensed.</p>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Manual</div>
+      <a href="../manual/index.html">Getting Started</a>
+      <a href="../manual/defaults.html">Sensible Defaults</a>
+      <a href="../manual/providers.html">Providers &amp; Verifiers</a>
+      <a href="../api.html">API Reference</a>
+      <a href="../manual/porting.html">Comparisons &amp; Benchmarks</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Assurance</div>
+      <a href="../manual/claims.html">Proofs &amp; Claims Table</a>
+      <a href="../manual/vulnerabilities.html">Vulnerabilities Prevented</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">Security Policy</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Ecosystem</div>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
+      <a href="https://maraca.dev">maraca.dev registry</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+    </div>
+  </div>
+</footer>
+  <div class="search-backdrop" id="search-backdrop" hidden>
+    <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search rattle-tls docs">
+      <div class="search-input-row">
+        <input class="search-input" id="search-input" type="search" placeholder="Search manual chapters, proofs, and public API symbols..." autocomplete="off">
+        <button type="button" class="copy-btn" id="search-close">Esc</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../app.js"></script>
+</body>
+</html>

@@ -1,156 +1,294 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-root="">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rattle-tls — Pure-Rattle TLS 1.3</title>
-  <meta name="description" content="Pure-Rattle TLS 1.3 (RFC 8446) and WebPKI X.509 certificate verification built on rattle-async, with AnTT-proved state machines.">
+  <title>rattle-tls</title>
+  <meta name="description" content="A pure-Rattle TLS 1.3 client and server library with WebPKI verification, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.">
   <meta property="og:title" content="rattle-tls">
-  <meta property="og:description" content="Pure-Rattle TLS 1.3 (RFC 8446) and WebPKI X.509 built on rattle-async.">
+  <meta property="og:description" content="A pure-Rattle TLS 1.3 client and server library with WebPKI verification, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.">
   <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        var q = window.location.search;
+        var saved = q.indexOf("theme=dark") !== -1 ? "dark" : (q.indexOf("theme=light") !== -1 ? "light" : localStorage.getItem("rt-theme"));
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
+  <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header">
-    <div class="header-inner">
-      <a class="logo" href="index.html">
-        <span>rattle-tls</span>
-        <span class="logo-ver">0.4.0</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="index.html" class="current">Overview</a>
-        <a href="guide.html">Guide</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="security.html">Security</a>
-        <span class="nav-sep" aria-hidden="true"></span>
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </nav>
+  <div class="header-inner">
+    <a class="brand" href="index.html" aria-label="rattle-tls home">
+      <img class="brand-logo logo-light" src="assets/logo.svg" alt="rattle-tls" height="28">
+      <img class="brand-logo logo-dark" src="assets/logo-dark.svg" alt="rattle-tls" height="28">
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="manual/index.html">Manual</a><a href="api.html">API</a><a href="manual/features.html">Features</a><a href="manual/claims.html">Claims & Proofs</a><a href="manual/vulnerabilities.html">Security</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search manual and API">
+        <span>Search</span><span class="search-kbd">&#8984;K</span>
+      </button>
+      <a class="icon-link" href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a class="icon-link" href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
     </div>
-  </header>
+  </div>
+  <div class="mobile-drawer" id="mobile-drawer" hidden>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="manual/index.html">Manual</a><a href="api.html">API</a><a href="manual/features.html">Features</a><a href="manual/claims.html">Claims & Proofs</a><a href="manual/vulnerabilities.html">Security</a>
+      <a href="manual/porting.html">Comparisons</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+    </nav>
+  </div>
+</header>
+  <main id="content" class="home-main">
+  <section class="hero-quiet">
+    <div class="hero-mark">
+      <img class="logo-light" src="assets/logo.svg" alt="rattle-tls">
+      <img class="logo-dark" src="assets/logo-dark.svg" alt="rattle-tls">
+    </div>
+    <h1>A modern TLS 1.3 library for Rattle.</h1>
+    <p class="hero-sub">
+      Pure-Rattle RFC 8446 TLS 1.3, WebPKI X.509 verification, and hybrid post-quantum <code>X25519MLKEM768</code>
+      with zero C dependencies and fail-closed defaults.
+    </p>
+    <div class="install-pill">
+      <span class="prompt">$</span>
+      <code>maraca add rattle_tls</code>
+      <button type="button" class="copy-btn" data-copy-text="maraca add rattle_tls">Copy</button>
+    </div>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="manual/index.html">Read the Manual</a>
+      <a class="btn btn-secondary" href="api.html">API Reference</a>
+    </div>
+  </section>
 
-  <main>
-    <section class="hero">
-      <div class="container hero-grid">
-        <div>
-          <h1>TLS 1.3 in Rattle, verified in AnTT.</h1>
-          <p class="hero-sub">
-            RFC 8446 handshakes, WebPKI X.509 verification, and branchless cryptography built on <code>rattle-async</code> with zero C code.
-          </p>
-          <div class="hero-actions">
-            <div class="install-cmd">
-              <span>$ maraca add rattle_tls</span>
-              <button type="button" data-copy="maraca add rattle_tls">Copy</button>
-            </div>
-            <div class="hero-btns">
-              <a class="btn-primary" href="guide.html">Get started</a>
-              <a class="btn-secondary" href="security.html">Security status</a>
-            </div>
-          </div>
-        </div>
+  <div class="audit-band">
+    <div class="audit-box">
+      <strong>Audit status:</strong> <code>rattle-tls</code> has <strong>not</strong> undergone an independent third-party human cryptographic audit.
+      Review the <a href="manual/claims.html">Claims Table</a> and <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">SECURITY.md</a> before adopting it for sensitive workloads.
+    </div>
+  </div>
 
-        <div class="code-box">
-          <div class="code-box-head">
-            <span>examples/https_get/src/main.rt</span>
-            <span>fail-closed client</span>
-          </div>
-<pre>use rattle_async::io::{read, write_all};
-use rattle_async::LocalRuntime;
-use rattle_tls::{ClientConfig, TlsConnector};
+  <section class="section" aria-label="Core approach">
+    <div class="trio">
+      <div class="trio-col">
+        <h3>Safe by default</h3>
+        <p>TLS 1.3 only. No SSL, no TLS 1.2, no CBC modes, no RSA key transport. Clients load OS root certificates and <code>getrandom</code> entropy automatically and fail closed when trust is missing.</p>
+      </div>
+      <div class="trio-col">
+        <h3>Post-quantum ready</h3>
+        <p>Clients offer FIPS 203 <code>X25519MLKEM768</code> alongside <code>X25519</code> in one flight, negotiating hybrid PQ in 1-RTT with peers like Cloudflare and OpenSSL 4.1 while falling back cleanly to classical peers.</p>
+      </div>
+      <div class="trio-col">
+        <h3>Async or sync</h3>
+        <p>Use <code>TlsStream&lt;S&gt;</code> over any <code>rattle-async</code> transport, or call <code>rattle_tls::sync::TlsStream::connect</code> directly on blocking sockets with zero async runtime required.</p>
+      </div>
+    </div>
+  </section>
 
-#[partial]
-#[unconfined]
-fn main() -&gt; u8 {
-    let Ok(rt) = LocalRuntime::new() else { return 1; };
-    rt.block_on_with(|h| async move {
-        let Ok(tcp) = h.tcp_connect_host("api.github.com", 443)
-            .await else { return 1; };
-        let Ok(cfg) = ClientConfig::new("api.github.com")
-            else { return 1; };
-        let pin mut tls = match TlsConnector::new(cfg)
-            .connect(tcp).await
-        {
-            Ok(s) =&gt; s,
-            Err(_) =&gt; return 1,
-        };
-        let req = b"GET /zen HTTP/1.1\r\n\
-Host: api.github.com\r\nConnection: close\r\n\r\n";
-        if write_all(&amp;pin mut tls, req).await.is_err() {
-            return 1;
+  <section class="section">
+    <h2>Compile-time handshake contracts</h2>
+    <p class="section-lead">Application data cannot leave a TLS 1.3 session before <code>Finished</code> completes and keys switch to <code>Connected</code>. AnTT checks this invariant with zero axioms and refuses to emit a binary if a change weakens it.</p>
+    <div class="proof-tabs" role="tablist" aria-label="Verified contract versus injected bug">
+      <button type="button" class="proof-tab is-active" role="tab" aria-selected="true" data-proof-tab="verified">Verified contract</button>
+      <button type="button" class="proof-tab" role="tab" aria-selected="false" data-proof-tab="bug">Inject a 1-line bug</button>
+    </div>
+    <div class="proof-panel is-active" data-proof-panel="verified">
+      <p class="proof-meta">Checked by <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/crates/core/tests/proofs.antt"><code>crates/core/tests/proofs.antt</code></a> (<code>0 axioms</code>, <code>0 holes</code> across all three targets). <a href="manual/claims.html">Read the full Claims Table &rarr;</a></p>
+      <div class="code-wrap"><div class="code-bar"><span class="code-file">crates/core/tests/verify_tls_core.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-proof-attr">#![total]</span>
+
+<span class="tok-kw">pub</span> <span class="tok-kw">fn</span> <span class="tok-fn">can_exchange_app_data</span>(role: <span class="tok-type">u8</span>, state: <span class="tok-type">u8</span>) -&gt; <span class="tok-type">u8</span>
+    <span class="tok-proof">requires</span> valid { (role <span class="tok-proof">≤</span> <span class="tok-number">1</span>) <span class="tok-proof">×</span> (state <span class="tok-proof">≤</span> <span class="tok-number">7</span>) }
+    <span class="tok-proof">ensures</span> is_bool { result <span class="tok-proof">≤</span> <span class="tok-number">1</span> }
+    <span class="tok-proof">ensures</span> client_exact { (role <span class="tok-proof">≡</span> <span class="tok-number">0</span>) <span class="tok-proof">→</span> ((result <span class="tok-proof">≡</span> <span class="tok-number">1</span>) <span class="tok-proof">↔</span> (state <span class="tok-proof">≡</span> <span class="tok-number">6</span>)) }
+    <span class="tok-proof">ensures</span> server_exact { (role <span class="tok-proof">≡</span> <span class="tok-number">1</span>) <span class="tok-proof">→</span> ((result <span class="tok-proof">≡</span> <span class="tok-number">1</span>) <span class="tok-proof">↔</span> (state <span class="tok-proof">≡</span> <span class="tok-number">2</span>)) }
+{
+    <span class="tok-kw">if</span> role == <span class="tok-const">ROLE_CLIENT</span> {
+        <span class="tok-kw">if</span> state == <span class="tok-const">C_CONNECTED</span> { <span class="tok-number">1</span> } <span class="tok-kw">else</span> { <span class="tok-number">0</span> }
+    } <span class="tok-kw">else</span> <span class="tok-kw">if</span> state == <span class="tok-const">S_CONNECTED</span> {
+        <span class="tok-number">1</span>
+    } <span class="tok-kw">else</span> {
+        <span class="tok-number">0</span>
+    }
+}</code></pre></div>
+    </div>
+    <div class="proof-panel" data-proof-panel="bug">
+      <p class="proof-meta">Mutation <code>plaintext-before-finished</code> permits application plaintext while still in <code>C_WAIT_FIN</code>. Verbatim AnTT compiler rejection:</p>
+      <div class="code-wrap"><div class="code-bar"><span class="code-file">rattle theorem (mutated)</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-diff"><span class="tok-del">- if state == C_CONNECTED { 1 } else { 0 }</span>
+<span class="tok-add">+ if state &gt;= C_WAIT_FIN { 1 } else { 0 }</span>
+
+<span class="tok-comment">[prove] proving theorem for `negcap_rattle_tls` (mut.rt) ...</span>
+
+<span class="tok-err">error: `can_exchange_app_data` has goals that its tactic doesn&#x27;t prove</span>
+<span class="tok-comment">  --&gt; verify_mutated.rt:52:1</span>
+   |
+52 | pub fn can_exchange_app_data(role: u8, state: u8) -&gt; u8
+   | ^
+      this-call : ThisCall
+      args : { role : ℕ; state : ℕ; }
+      requires : ⟦valid : (role ≤ 1) × (state ≤ 7)⟧ where role = args.role, state = args.state
+      ranges : { role : args.role &lt; (2 ^ 8); state : args.state &lt; (2 ^ 8); }
+      if-role-eq0 : { value : ℕ; branch :
+      | inl way
+        if-role-eq0 : { is : args.role ≡ 0; }
+        if-state-ge5 : { value : ℕ; branch :
+        | inl way
+          if-state-ge5 : { is : 5 ≤ args.state; }
+          value-is : if-state-ge5.value ≡ 1
+        | inr way
+          if-state-ge5 : { is : args.state &lt; 5; }
+          value-is : if-state-ge5.value ≡ 0
         }
-        let mut buf = [0u8; 4096];
-        let _ = read(&amp;pin mut tls, &amp;mut buf).await;
-        0
-    })
-}</pre>
-        </div>
-      </div>
-    </section>
+        ranges-if-state-ge5 : { value : if-state-ge5.value &lt; (2 ^ 8); }
+        value-is : if-role-eq0.value ≡ if-state-ge5.value
+      | inr way
+        if-role-eq0 : { is : ¬ (args.role ≡ 0); }
+        if-state-eq2 : { value : ℕ; branch :
+        | inl way
+          if-state-eq2 : { is : args.state ≡ 2; }
+          value-is : if-state-eq2.value ≡ 1
+        | inr way
+          if-state-eq2 : { is : ¬ (args.state ≡ 2); }
+          value-is : if-state-eq2.value ≡ 0
+        }
+        ranges-if-state-eq2 : { value : if-state-eq2.value &lt; (2 ^ 8); }
+        value-is : if-role-eq0.value ≡ if-state-eq2.value
+      }
+      ranges-if-role-eq0 : { value : if-role-eq0.value &lt; (2 ^ 8); }
+<span class="tok-err">    goal returns-clause-client_exact, line 64 : ⟦(role ≡ 0) → ((result ≡ 1) ↔ (state ≡ 6))⟧ where role = args.role, state = args.state, result = if-role-eq0.value</span>
+<span class="tok-err">    if a goal is false, fix the code, its contract or an invariant</span>
+<span class="tok-err">    otherwise answer each goal in proofs/, like this:</span>
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.negcap_rattle_tls.crate.needs use can_exchange_app_data-returns-clause-client_exact-goal
+<span class="tok-err">      pub can_exchange_app_data-returns-clause-client_exact {𝓁} : can_exchange_app_data-returns-clause-client_exact-goal {𝓁}</span>
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      can_exchange_app_data-returns-clause-client_exact known = grind_qf
 
-    <div class="container">
-      <div class="feature-grid">
-        <div>
-          <h3>Fail closed by default</h3>
-          <p><code>ClientConfig::new</code> loads OS root certificates and draws fresh per-handshake entropy from <code>getrandom</code>. Insecure test mode requires an explicit opt-in.</p>
-        </div>
-        <div>
-          <h3>Full TLS 1.3 wire parity</h3>
-          <p>Supports <code>AES-128-GCM</code>, <code>AES-256-GCM</code>, and <code>ChaCha20-Poly1305</code>, X25519 and P-256 ECDHE with <code>HelloRetryRequest</code>, ALPN, <code>KeyUpdate</code>, 1-RTT PSK, and mTLS.</p>
-        </div>
-        <div>
-          <h3>Machine-checked invariants</h3>
-          <p>Three <code>#![total]</code> AnTT kernels prove handshake ordering, nonce-wrap refusal, X.509 policy, HRR limits, and mTLS gating with zero axioms across three targets.</p>
-        </div>
-      </div>
+found 1 error
+<span class="tok-del">-&gt; rattle theorem exited with code 1 (0 binary bytes emitted)</span></code></pre></div>
+    </div>
+  </section>
 
-      <h2>Workspace crates</h2>
-      <p>The codebase is split into 11 stock-Rattle crates (each <code>&lt;= 1,000 LOC</code>), published independently on <a href="https://maraca.dev">maraca.dev</a>.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Crate</th>
-              <th>Role</th>
-              <th class="num">LOC</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>rattle_tls_core</code></td><td><code>#![total]</code> AnTT-proved RFC 8446 FSM, nonce guards, ALPN/cipher selection, HRR, mTLS, PSK laws</td><td class="num">999</td></tr>
-            <tr><td><code>rattle_tls_wire</code></td><td>TLS 1.3 handshake, extension, HRR, certificate, and record wire codec</td><td class="num">610</td></tr>
-            <tr><td><code>rattle_tls_aes</code></td><td>Branchless FIPS 197 AES-128/256 and NIST SP 800-38D GCM (<code>0x1301</code>, <code>0x1302</code>)</td><td class="num">355</td></tr>
-            <tr><td><code>rattle_tls_crypto</code></td><td>SHA-256/384/512, ChaCha20-Poly1305 (<code>0x1303</code>), X25519 (all-zero check), branchless Ed25519</td><td class="num">990</td></tr>
-            <tr><td><code>rattle_tls_kdf</code></td><td>HMAC-SHA256/384, HKDF-Expand-Label, and TLS 1.3 SHA-256/SHA-384 key schedules</td><td class="num">357</td></tr>
-            <tr><td><code>rattle_tls_p256</code></td><td>Fixed-width <code>[u32; 8]</code> branchless Montgomery P-256 ECDHE and RFC 6979 ECDSA signing</td><td class="num">596</td></tr>
-            <tr><td><code>rattle_tls_sig</code></td><td>CIOS Montgomery verification for ECDSA P-256/P-384 and RSA-PKCS#1/PSS (2048/4096-bit)</td><td class="num">879</td></tr>
-            <tr><td><code>rattle_tls_x509</code></td><td>AnTT-proved X.509 v3 DER/PEM parser, RFC 6125 wildcards, <code>KeyUsage</code>/<code>EKU</code>, OS root store</td><td class="num">970</td></tr>
-            <tr><td><code>rattle_tls_record</code></td><td>AEAD record framing, <code>KeyUpdate</code> rekeying, and fail-closed session config</td><td class="num">496</td></tr>
-            <tr><td><code>rattle_tls_handshake</code></td><td>Async RFC 8446 client and server handshake state machines (HRR, mTLS, 1-RTT PSK)</td><td class="num">964</td></tr>
-            <tr><td><code>rattle_tls</code></td><td>Umbrella crate exposing <code>TlsStream&lt;S&gt;</code>, <code>TlsConnector</code>, and <code>TlsAcceptor</code></td><td class="num">351</td></tr>
-          </tbody>
-        </table>
-      </div>
+  <section class="section">
+    <h2>Two APIs, one protocol engine</h2>
+    <p class="section-lead">Start with blocking sockets in a CLI tool, or layer async TLS over <code>rattle-async</code> inside a high-concurrency server.</p>
+    <div class="mode-tabs" role="tablist" aria-label="API examples">
+      <button type="button" class="mode-tab is-active" role="tab" aria-selected="true" data-mode-tab="sync">Blocking (sync)</button>
+      <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode-tab="async">Async (rattle-async)</button>
+      <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode-tab="cli">CLI tools</button>
+    </div>
+    <div class="mode-panel is-active" data-mode-panel="sync">
+      <p class="mode-caption">Zero async runtime needed. Works natively on macOS and Linux with built-in OS root loading and DNS.</p>
+      <div class="code-wrap"><div class="code-bar"><span class="code-file">sync_client.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_tls::sync::<span class="tok-type">TlsStream</span>;
 
-      <div class="callout">
-        <strong>Audit boundary:</strong> <code>rattle-tls</code> has not undergone an independent third-party human cryptographic audit. Read the <a href="security.html">Security page</a> for what is proved in AnTT, what is verified by ARM64 disassembly and OpenSSL 4.1.0 interop, and what remains in the TCB.
+<span class="tok-kw">let</span> <span class="tok-type">Ok</span>(<span class="tok-kw">mut</span> tls) = <span class="tok-type">TlsStream</span>::<span class="tok-fn">connect</span>(<span class="tok-string">&quot;api.github.com&quot;</span>, <span class="tok-number">443</span>) <span class="tok-kw">else</span> {
+    <span class="tok-kw">return</span> <span class="tok-number">1</span>;
+};
+<span class="tok-kw">let</span> req = <span class="tok-string">b&quot;GET /zen HTTP/1.1\r\nHost: api.github.com\r\nUser-Agent: rattle-tls\r\nConnection: close\r\n\r\n&quot;</span>;
+tls.<span class="tok-fn">write_all</span>(req)?;
+<span class="tok-kw">let</span> <span class="tok-kw">mut</span> body = <span class="tok-type">Vec</span>::<span class="tok-fn">new</span>();
+<span class="tok-kw">let</span> _ = tls.<span class="tok-fn">read_to_end</span>(&amp;<span class="tok-kw">mut</span> body);</code></pre></div>
+    </div>
+    <div class="mode-panel" data-mode-panel="async">
+      <p class="mode-caption">Wraps any <code>rattle_async_core::AsyncRead + AsyncWrite</code> stream including <code>AsyncTcpStream</code> and <code>SimTcpStream</code>.</p>
+      <div class="code-wrap"><div class="code-bar"><span class="code-file">async_client.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_async::run_local;
+<span class="tok-kw">use</span> rattle_tls::connect_stream;
+
+<span class="tok-kw">let</span> _ = <span class="tok-fn">run_local</span>(|h| <span class="tok-kw">async</span> <span class="tok-kw">move</span> {
+    <span class="tok-kw">let</span> tcp = h.<span class="tok-fn">tcp_connect_str</span>(<span class="tok-string">&quot;example.com:443&quot;</span>).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+    <span class="tok-kw">let</span> <span class="tok-kw">mut</span> tls = <span class="tok-fn">connect_stream</span>(tcp, <span class="tok-string">&quot;example.com&quot;</span>).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+    tls.<span class="tok-fn">write_all</span>(<span class="tok-string">b&quot;GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n&quot;</span>).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+    <span class="tok-kw">let</span> <span class="tok-kw">mut</span> buf = [<span class="tok-number">0u8</span>; <span class="tok-number">4096</span>];
+    <span class="tok-kw">let</span> n = tls.<span class="tok-fn">read</span>(&amp;<span class="tok-kw">mut</span> buf).<span class="tok-kw">await</span>.<span class="tok-fn">ok</span>()?;
+    <span class="tok-macro">println!</span>(<span class="tok-string">&quot;group={} bytes={n}&quot;</span>, tls.<span class="tok-fn">negotiated_group_name</span>());
+    <span class="tok-type">Some</span>(())
+});</code></pre></div>
+    </div>
+    <div class="mode-panel" data-mode-panel="cli">
+      <p class="mode-caption">Compiled client and server binaries shipped in <code>examples/tls_client</code> and <code>examples/tls_server</code>.</p>
+      <div class="code-wrap"><div class="code-bar"><span class="code-file">terminal</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-comment"># Connect to a public HTTPS endpoint and inspect negotiated cipher, group, and ALPN</span>
+<span class="tok-fn">./build/tls_client-arm64-macos</span> example.com 443 <span class="tok-attr">--path</span> /
+<span class="tok-comment"># connected (async): cipher=TLS_AES_128_GCM_SHA256 group=X25519MLKEM768 alpn=http/1.1</span>
+
+<span class="tok-comment"># Serve TLS 1.3 with a PEM certificate and optional client CA for mTLS</span>
+<span class="tok-fn">./build/tls_server-arm64-macos</span> <span class="tok-attr">--listen</span> 127.0.0.1:8443 <span class="tok-attr">--cert</span> cert.pem <span class="tok-attr">--key</span> key.pem</code></pre></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Verification boundary</h2>
+    <p class="section-lead">Every assurance claim is scoped explicitly rather than bundled into a vague security slogan. <a href="manual/claims.html">Read the full Claims Table &rarr;</a></p>
+    <div class="assurance-list">
+      <div class="assurance-item">
+        <h3>Proved in AnTT</h3>
+        <p>Handshake state machines, zero plaintext before <code>Finished</code>, 64-bit AEAD nonce non-wrap, at-most-once HRR, mTLS gating, PSK constraints, ALPN/cipher offer intersection, and X.509 wildcard and CA rules.</p>
+      </div>
+      <div class="assurance-item">
+        <h3>Checked in ARM64 disassembly</h3>
+        <p>14 branchless cryptographic primitives (<code>AES-GCM</code>, <code>X25519</code>, <code>Ed25519</code>, <code>P-256</code>, <code>ML-KEM-768</code> implicit rejection) checked for zero secret-dependent branches across <code>arm64-macos</code> and <code>aarch64-linux</code>.</p>
+      </div>
+      <div class="assurance-item">
+        <h3>Tested live and offline</h3>
+        <p>NIST SP 800-38D, FIPS 202/203, RFC 7748/8032/8448, and Wycheproof KATs, plus 13 bidirectional OpenSSL 4.1.0 interop tests and live public HTTPS runs against <code>example.com</code>, <code>api.github.com</code>, and <code>maraca.dev</code>.</p>
+      </div>
+      <div class="assurance-item">
+        <h3>Assumed (TCB)</h3>
+        <p>OS <code>getrandom</code> entropy, system root CA bundles, kernel sockets, Rattle compiler codegen, and CPU microarchitectural behavior remain outside formal proof scope.</p>
       </div>
     </div>
-  </main>
-
+  </section>
+</main>
   <footer class="site-footer">
-    <div class="footer-inner">
-      <div>rattle-tls 0.4.0 · Apache-2.0</div>
-      <div class="footer-links">
-        <a href="guide.html">Guide</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="security.html">Security</a>
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </div>
+  <div class="footer-inner">
+    <div class="footer-col">
+      <div class="footer-title">rattle-tls</div>
+      <p class="footer-note">Pure-Rattle TLS 1.3 client and server library. Apache-2.0 licensed.</p>
     </div>
-  </footer>
+    <div class="footer-col">
+      <div class="footer-heading">Manual</div>
+      <a href="manual/index.html">Getting Started</a>
+      <a href="manual/defaults.html">Sensible Defaults</a>
+      <a href="manual/providers.html">Providers &amp; Verifiers</a>
+      <a href="api.html">API Reference</a>
+      <a href="manual/porting.html">Comparisons &amp; Benchmarks</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Assurance</div>
+      <a href="manual/claims.html">Proofs &amp; Claims Table</a>
+      <a href="manual/vulnerabilities.html">Vulnerabilities Prevented</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">Security Policy</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Ecosystem</div>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
+      <a href="https://maraca.dev">maraca.dev registry</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+    </div>
+  </div>
+</footer>
+  <div class="search-backdrop" id="search-backdrop" hidden>
+    <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search rattle-tls docs">
+      <div class="search-input-row">
+        <input class="search-input" id="search-input" type="search" placeholder="Search manual chapters, proofs, and public API symbols..." autocomplete="off">
+        <button type="button" class="copy-btn" id="search-close">Esc</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>

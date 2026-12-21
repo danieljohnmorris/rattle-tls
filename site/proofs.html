@@ -1,84 +1,12 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Formal Proofs — rattle-tls</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <meta http-equiv="refresh" content="0; url=manual/claims.html">
+  <link rel="canonical" href="manual/claims.html">
+  <title>Redirecting to Proofs and Claims Table | rattle-tls</title>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">0.4.0</span></a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="index.html">Overview</a>
-        <a href="guide.html">Guide</a>
-        <a href="proofs.html" class="current">Proofs</a>
-        <a href="security.html">Security</a>
-        <span class="nav-sep" aria-hidden="true"></span>
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </nav>
-    </div>
-  </header>
-
-  <main class="container doc-page">
-    <h1>AnTT formal proofs</h1>
-    <p>Three standalone <code>#![total]</code> kernels pass <code>rattle theorem</code> and <code>rattle verdict</code> with <strong>0 axioms and 0 holes</strong> across <code>arm64-macos</code>, <code>aarch64-linux</code> (<code>FROM scratch</code>, zero LSE opcodes), and <code>x86_64-linux</code>.</p>
-
-    <h2>Verification kernels</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Kernel</th><th>Invariants proved</th><th class="num">Verdicts</th><th class="num">Neg mutations</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><code>verify_tls_core.rt</code></td>
-            <td>Handshake transition order, zero plaintext before <code>Finished</code>, 64-bit nonce wrap refusal, <code>&lt;= 16,384</code>/<code>16,640</code> record bounds, TLS 1.2 downgrade rejection, fatal alert close, ALPN and cipher intersection</td>
-            <td class="num">3/3</td>
-            <td class="num">8/8 rejected</td>
-          </tr>
-          <tr>
-            <td><code>verify_x509.rt</code></td>
-            <td>Non-empty chain depth bounds, certificate validity window, <code>BasicConstraints CA=true</code> and <code>pathLenConstraint</code>, RFC 6125 wildcard matching, <code>KeyUpdate</code> sequence reset</td>
-            <td class="num">3/3</td>
-            <td class="num">5/5 rejected</td>
-          </tr>
-          <tr>
-            <td><code>verify_tls_advanced.rt</code></td>
-            <td>At-most-once <code>HelloRetryRequest</code>, cipher-to-hash binding (<code>0x1302</code> to SHA-384), mTLS <code>require_client_auth</code> gate, PSK lifetime and binder checks, <code>KeyUsage</code> and <code>ExtendedKeyUsage</code> policy</td>
-            <td class="num">3/3</td>
-            <td class="num">6/6 rejected</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h2>Constant-time disassembly check</h2>
-    <p><code>scripts/check_ct_asm.py</code> disassembles compiled <code>-O3</code> binaries for both <code>arm64-macos</code> and <code>aarch64-linux</code> and verifies zero secret-dependent conditional branches across 13 cryptographic primitives: <code>xtime</code>, <code>gf256_mul</code>, <code>aes_sbox</code>, <code>gf128_mul</code>, <code>ct_eq_16</code>, <code>fe_cswap</code>, <code>fe_cselect</code>, <code>ct_is_zero_32</code>, <code>ed_cselect</code>, <code>ct_sub_mod_l</code>, <code>poly1305_mac</code>, <code>p256_ct_select</code>, and <code>p256_ct_eq</code>.</p>
-
-    <h2>Reproducing locally</h2>
-<pre>python3 scripts/prove.py --suite all --target arm64-macos --negative
-python3 scripts/prove.py --suite all --target aarch64-linux --negative
-python3 scripts/prove.py --suite all --target x86_64-linux --negative
-python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos</pre>
-  </main>
-
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div>rattle-tls 0.4.0 · Apache-2.0</div>
-      <div class="footer-links">
-        <a href="index.html">Overview</a>
-        <a href="guide.html">Guide</a>
-        <a href="security.html">Security</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </div>
-    </div>
-  </footer>
-  <script src="app.js"></script>
+  <p>Redirecting to <a href="manual/claims.html">manual/claims.html</a>...</p>
 </body>
 </html>

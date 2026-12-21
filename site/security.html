@@ -1,71 +1,12 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Security &amp; Audit — rattle-tls</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <meta http-equiv="refresh" content="0; url=manual/vulnerabilities.html">
+  <link rel="canonical" href="manual/vulnerabilities.html">
+  <title>Redirecting to Vulnerabilities Prevented | rattle-tls</title>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">0.4.0</span></a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="index.html">Overview</a>
-        <a href="guide.html">Guide</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="security.html" class="current">Security</a>
-        <span class="nav-sep" aria-hidden="true"></span>
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </nav>
-    </div>
-  </header>
-
-  <main class="container doc-page">
-    <h1>Security and verification boundary</h1>
-    <div class="callout">
-      <strong>Not independently audited:</strong> <code>rattle-tls</code> has not undergone an independent third-party human cryptographic audit. Treat its AnTT proofs, ARM64 disassembly checks, and AI-assisted red-team rounds as engineering assurance rather than a formal certification.
-    </div>
-
-    <h2>What is proved vs. tested</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Layer</th><th>Status</th><th>Details</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Protocol FSM, nonce bounds, ALPN/cipher, HRR, mTLS, PSK, X.509 policy</td><td><strong>Proved in AnTT</strong></td><td>3 <code>#![total]</code> kernels, 0 axioms, 0 holes, 19 negative mutations rejected across 3 targets.</td></tr>
-          <tr><td>AES-128/256-GCM, ChaCha20-Poly1305, X25519, Ed25519, P-256</td><td><strong>Disassembly-checked + KATs</strong></td><td>13 primitives verified branchless in <code>-O3</code> ARM64 disassembly plus NIST, RFC, and Wycheproof edge-case vectors.</td></tr>
-          <tr><td>Handshake, wire parser, async stream, OS root loading</td><td><strong>Memory-safe Rattle + red-team tested</strong></td><td>Checked by Rattle's ownership rules, 11 OpenSSL 4.1.0 interop scenarios, live public HTTPS, and multi-round adversarial review.</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h2>External review and adversarial audit</h2>
-    <ul>
-      <li>Community review (<a href="https://github.com/danieljohnmorris/rattle-tls/issues/1">Issue #1</a> / <a href="https://github.com/danieljohnmorris/rattle-tls/pull/2">PR #2</a>, credited to <code>@babang1da</code>): fail-closed <code>ClientConfig::new</code> defaults, RFC 8446 <code>decrypt_error (51)</code> alerts, strict DER Ed25519 SPKI parsing, and fixed negative mutation coverage.</li>
-      <li>AI-assisted red-team audit (<a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/security-audit-deepseek.md">docs/security-audit-deepseek.md</a>): multi-round review across six threat personas using <code>DeepSeek-V4.1-Flash-1214-Uncensored</code>, catching and closing per-handshake CSPRNG reuse, post-handshake plaintext alert truncation, unbounded <code>post_hs_buf</code> buffering, HRR/cipher echo checks, and canonical DER edge cases.</li>
-    </ul>
-
-    <h2>Reporting vulnerabilities</h2>
-    <p>Report security issues privately through <a href="https://github.com/danieljohnmorris/rattle-tls/security/advisories/new">GitHub Security Advisories</a>. See <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">SECURITY.md</a> for supported versions.</p>
-  </main>
-
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div>rattle-tls 0.4.0 · Apache-2.0</div>
-      <div class="footer-links">
-        <a href="index.html">Overview</a>
-        <a href="guide.html">Guide</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </div>
-    </div>
-  </footer>
-  <script src="app.js"></script>
+  <p>Redirecting to <a href="manual/vulnerabilities.html">manual/vulnerabilities.html</a>...</p>
 </body>
 </html>

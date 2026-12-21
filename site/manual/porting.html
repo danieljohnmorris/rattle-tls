@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. Comparisons &amp; Benchmarking | rattle-tls</title>
+  <meta name="description" content="How rattle-tls compares to rustls and other Rattle libraries, and how to measure handshake and record throughput.">
+  <meta property="og:title" content="7. Comparisons &amp; Benchmarking | rattle-tls">
+  <meta property="og:description" content="How rattle-tls compares to rustls and other Rattle libraries, and how to measure handshake and record throughput.">
+  <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    (function () {
+      try {
+        var q = window.location.search;
+        var saved = q.indexOf("theme=dark") !== -1 ? "dark" : (q.indexOf("theme=light") !== -1 ? "light" : localStorage.getItem("rt-theme"));
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="page-docs">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="../index.html" aria-label="rattle-tls home">
+      <img class="brand-logo logo-light" src="../assets/logo.svg" alt="rattle-tls" height="28">
+      <img class="brand-logo logo-dark" src="../assets/logo-dark.svg" alt="rattle-tls" height="28">
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="../manual/index.html" class="is-active">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search manual and API">
+        <span>Search</span><span class="search-kbd">&#8984;K</span>
+      </button>
+      <a class="icon-link" href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a class="icon-link" href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+    </div>
+  </div>
+  <div class="mobile-drawer" id="mobile-drawer" hidden>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="../manual/index.html" class="is-active">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html">Security</a>
+      <a href="../manual/porting.html">Comparisons</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+    </nav>
+  </div>
+</header>
+  <div class="docs-shell">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Manual chapters">
+    <div class="side-title">The rattle-tls Manual</div>
+    <ul><li><a href="../manual/index.html">1. Getting Started</a></li><li><a href="../manual/defaults.html">2. Sensible Defaults</a></li><li><a href="../manual/features.html">3. Protocol Features &amp; Interop</a></li><li><a href="../manual/vulnerabilities.html">4. Vulnerabilities Prevented</a></li><li><a href="../manual/providers.html">5. Providers &amp; Verifiers</a></li><li><a href="../manual/claims.html">6. Proofs &amp; Claims Table</a></li><li><a href="../manual/porting.html" class="is-current">7. Comparisons &amp; Benchmarking</a></li></ul>
+  </aside>
+  <main id="content" class="docs-article">
+    <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
+    <article class="prose">
+      <h1>7. Comparisons &amp; Benchmarking</h1>
+      <p class="lead">How rattle-tls compares to rustls and other Rattle libraries, and how to measure handshake and record throughput.</p>
+      
+<h2 id="comparison-with-rustls-and-go-crypto-tls">Comparison with rustls and Go crypto/tls</h2>
+<div class="table-scroll">
+  <table>
+    <thead><tr><th>Dimension</th><th>rattle-tls 0.5.0</th><th>rustls (Rust)</th><th>Go crypto/tls</th></tr></thead>
+    <tbody>
+      <tr><td>Implementation</td><td>Pure Rattle (zero C, zero asm)</td><td>Rust + <code>aws-lc-rs</code> / <code>ring</code> (C/asm)</td><td>Go + hand-written assembly crypto</td></tr>
+      <tr><td>TLS versions</td><td>TLS 1.3 only</td><td>TLS 1.2 and 1.3</td><td>TLS 1.0 to 1.3 (1.2+ default)</td></tr>
+      <tr><td>Post-quantum hybrid</td><td><code>X25519MLKEM768</code> (default on)</td><td><code>X25519MLKEM768</code></td><td><code>X25519MLKEM768</code></td></tr>
+      <tr><td>Formal protocol proofs</td><td>3 AnTT kernels (<code>0 axioms</code>, <code>0 holes</code>)</td><td>Extensive fuzzing and testing</td><td>Extensive fuzzing and testing</td></tr>
+      <tr><td>Hardware crypto acceleration</td><td>Not yet (pure software Rattle)</td><td>AES-NI, ARMv8 Crypto, AVX2</td><td>AES-NI, ARMv8 Crypto, AVX2</td></tr>
+      <tr><td>Human crypto audit</td><td>None yet</td><td>Multiple independent audits</td><td>Widely audited and deployed</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2 id="other-rattle-libraries">Other Rattle libraries</h2>
+<ul>
+  <li><code>apenugon/tls13</code>: synchronous pure-Rattle TLS 1.3 client with a minimal API.</li>
+  <li><code>openssl-rattle</code>: C FFI bindings to OpenSSL when you need TLS 1.2 or hardware-accelerated libcrypto.</li>
+  <li><code>rattle_noise</code>: Noise protocol transport for peer-to-peer protocols that do not use X.509 or TLS.</li>
+</ul>
+
+<h2 id="benchmarking-notes">Benchmarking notes</h2>
+<p>Always build with <code>--o3</code> when measuring TLS latency or throughput. Unoptimized debug builds run pure-software algebraic AES S-boxes and CIOS Montgomery arithmetic roughly 5x to 15x slower than <code>-O3</code> builds. Because <code>rattle-tls</code> has no hardware AES intrinsics yet, <code>ChaCha20-Poly1305</code> (<code>0x1303</code>) is faster than software <code>AES-GCM</code> for large bulk transfers.</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/build.py examples/tls_client/src/main.rt \
+  <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--o3</span> <span class="tok-attr">-o</span> build/tls_client-arm64-macos-o3
+<span class="tok-fn">time</span> ./build/tls_client-arm64-macos-o3 example.com 443 <span class="tok-attr">--path</span> /</code></pre></div>
+
+      <nav class="doc-pager" aria-label="Chapter navigation"><a class="pager-link prev" href="../manual/claims.html"><span class="pager-dir">Previous chapter</span><span class="pager-label">6. Proofs &amp; Claims Table</span></a></nav>
+    </article>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#comparison-with-rustls-and-go-crypto-tls">Comparison with rustls and Go crypto/tls</a></li><li><a href="#other-rattle-libraries">Other Rattle libraries</a></li><li><a href="#benchmarking-notes">Benchmarking notes</a></li></ul></aside>
+</div>
+  <footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-col">
+      <div class="footer-title">rattle-tls</div>
+      <p class="footer-note">Pure-Rattle TLS 1.3 client and server library. Apache-2.0 licensed.</p>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Manual</div>
+      <a href="../manual/index.html">Getting Started</a>
+      <a href="../manual/defaults.html">Sensible Defaults</a>
+      <a href="../manual/providers.html">Providers &amp; Verifiers</a>
+      <a href="../api.html">API Reference</a>
+      <a href="../manual/porting.html">Comparisons &amp; Benchmarks</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Assurance</div>
+      <a href="../manual/claims.html">Proofs &amp; Claims Table</a>
+      <a href="../manual/vulnerabilities.html">Vulnerabilities Prevented</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">Security Policy</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Ecosystem</div>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
+      <a href="https://maraca.dev">maraca.dev registry</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+    </div>
+  </div>
+</footer>
+  <div class="search-backdrop" id="search-backdrop" hidden>
+    <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search rattle-tls docs">
+      <div class="search-input-row">
+        <input class="search-input" id="search-input" type="search" placeholder="Search manual chapters, proofs, and public API symbols..." autocomplete="off">
+        <button type="button" class="copy-btn" id="search-close">Esc</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../app.js"></script>
+</body>
+</html>

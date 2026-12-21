@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4. Vulnerabilities Prevented | rattle-tls</title>
+  <meta name="description" content="Protocol and implementation bug classes eliminated by design, plus honest scope limits.">
+  <meta property="og:title" content="4. Vulnerabilities Prevented | rattle-tls">
+  <meta property="og:description" content="Protocol and implementation bug classes eliminated by design, plus honest scope limits.">
+  <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    (function () {
+      try {
+        var q = window.location.search;
+        var saved = q.indexOf("theme=dark") !== -1 ? "dark" : (q.indexOf("theme=light") !== -1 ? "light" : localStorage.getItem("rt-theme"));
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="page-docs">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="../index.html" aria-label="rattle-tls home">
+      <img class="brand-logo logo-light" src="../assets/logo.svg" alt="rattle-tls" height="28">
+      <img class="brand-logo logo-dark" src="../assets/logo-dark.svg" alt="rattle-tls" height="28">
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="../manual/index.html">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html" class="is-active">Security</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search manual and API">
+        <span>Search</span><span class="search-kbd">&#8984;K</span>
+      </button>
+      <a class="icon-link" href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a class="icon-link" href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+    </div>
+  </div>
+  <div class="mobile-drawer" id="mobile-drawer" hidden>
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="../manual/index.html">Manual</a><a href="../api.html">API</a><a href="../manual/features.html">Features</a><a href="../manual/claims.html">Claims & Proofs</a><a href="../manual/vulnerabilities.html" class="is-active">Security</a>
+      <a href="../manual/porting.html">Comparisons</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
+    </nav>
+  </div>
+</header>
+  <div class="docs-shell">
+  <aside class="docs-sidebar" id="docs-sidebar" aria-label="Manual chapters">
+    <div class="side-title">The rattle-tls Manual</div>
+    <ul><li><a href="../manual/index.html">1. Getting Started</a></li><li><a href="../manual/defaults.html">2. Sensible Defaults</a></li><li><a href="../manual/features.html">3. Protocol Features &amp; Interop</a></li><li><a href="../manual/vulnerabilities.html" class="is-current">4. Vulnerabilities Prevented</a></li><li><a href="../manual/providers.html">5. Providers &amp; Verifiers</a></li><li><a href="../manual/claims.html">6. Proofs &amp; Claims Table</a></li><li><a href="../manual/porting.html">7. Comparisons &amp; Benchmarking</a></li></ul>
+  </aside>
+  <main id="content" class="docs-article">
+    <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
+    <article class="prose">
+      <h1>4. Vulnerabilities Prevented</h1>
+      <p class="lead">Protocol and implementation bug classes eliminated by design, plus honest scope limits.</p>
+      
+<h2 id="memory-safety-and-zero-c-parser-surface">Memory safety and zero C parser surface</h2>
+<p>Every ASN.1 DER decoder, TLS record parser, key schedule, and cryptographic primitive is written in pure Rattle with zero C code, zero FFI bindings, and zero <code>unsafe</code> pinning. Heartbleed-style buffer over-reads, uninitialized memory disclosure, and manual pointer arithmetic bugs in wire parsers are eliminated at compile time.</p>
+
+<h2 id="protocol-bug-classes-eliminated">Protocol bug classes eliminated</h2>
+<ul>
+  <li><strong>Version downgrade and legacy attacks (POODLE, BEAST, Lucky13, ROBOT, FREAK, Logjam)</strong>: SSL and TLS 1.0/1.1/1.2, CBC cipher suites, RSA key exchange, and finite-field DHE are completely absent.</li>
+  <li><strong>State-machine confusion (earlyccs, skipping <code>Finished</code>, second HRR loops)</strong>: handshake transitions are governed by AnTT-proved <code>#![total]</code> state machines; application plaintext before <code>Connected</code> or after <code>Closed</code> is mathematically unreachable in the proved kernel.</li>
+  <li><strong>AEAD nonce reuse by wraparound</strong>: 64-bit record sequence counters saturate and close the session before wrapping back to zero.</li>
+  <li><strong>Certificate SPKI spoofing</strong>: <code>extract_ed25519_spki_pubkey</code> parses strict ASN.1 DER <code>Certificate -&gt; TBSCertificate -&gt; SubjectPublicKeyInfo</code> rather than scanning raw bytes, preventing an attacker from embedding an Ed25519 SPKI byte sequence inside a Subject CN field.</li>
+  <li><strong>Overbroad wildcard certificates</strong>: RFC 6125 matching rejects two-label TLD wildcards (such as <code>*.com</code>), partial-label wildcards, and multi-label wildcard spans.</li>
+  <li><strong>Small-subgroup X25519 shared secrets</strong>: RFC 7748 section 6.1 all-zero shared secrets are rejected in constant time.</li>
+  <li><strong>Invalid ML-KEM-768 encapsulation keys</strong>: coefficient decoding strictly enforces <code>&lt; 3329</code> per FIPS 203, and decapsulation uses branchless implicit rejection via <code>mlkem_ct_select_32</code>.</li>
+</ul>
+
+<h2 id="constant-time-discipline-and-scope-limits">Constant-time discipline and scope limits</h2>
+<p>Core symmetric and elliptic-curve primitives avoid lookup tables and secret-dependent branches (algebraic bit-sliced AES S-box, branchless GF(2^8)/GF(2^128) multiplication, constant-time X25519 ladder, branchless Ed25519 scalar multiplication, complete Renes-Costello-Batina P-256 addition, and branchless ML-KEM-768 implicit rejection). <code>scripts/check_ct_asm.py</code> inspects compiled ARM64 disassembly for all 14 primitives across both macOS and Linux.</p>
+
+<div class="callout"><p><strong>Honest boundary:</strong> Disassembly inspection catches compiler-introduced branches, but it is not a formal hardware timing proof against CPU microarchitectural side channels, nor is it a substitute for an independent third-party human cryptographic audit.</p></div>
+
+      <nav class="doc-pager" aria-label="Chapter navigation"><a class="pager-link prev" href="../manual/features.html"><span class="pager-dir">Previous chapter</span><span class="pager-label">3. Protocol Features &amp; Interop</span></a><a class="pager-link next" href="../manual/providers.html"><span class="pager-dir">Next chapter</span><span class="pager-label">5. Providers &amp; Verifiers</span></a></nav>
+    </article>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#memory-safety-and-zero-c-parser-surface">Memory safety and zero C parser surface</a></li><li><a href="#protocol-bug-classes-eliminated">Protocol bug classes eliminated</a></li><li><a href="#constant-time-discipline-and-scope-limits">Constant-time discipline and scope limits</a></li></ul></aside>
+</div>
+  <footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-col">
+      <div class="footer-title">rattle-tls</div>
+      <p class="footer-note">Pure-Rattle TLS 1.3 client and server library. Apache-2.0 licensed.</p>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Manual</div>
+      <a href="../manual/index.html">Getting Started</a>
+      <a href="../manual/defaults.html">Sensible Defaults</a>
+      <a href="../manual/providers.html">Providers &amp; Verifiers</a>
+      <a href="../api.html">API Reference</a>
+      <a href="../manual/porting.html">Comparisons &amp; Benchmarks</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Assurance</div>
+      <a href="../manual/claims.html">Proofs &amp; Claims Table</a>
+      <a href="../manual/vulnerabilities.html">Vulnerabilities Prevented</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/SECURITY.md">Security Policy</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-heading">Ecosystem</div>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
+      <a href="https://maraca.dev">maraca.dev registry</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
+      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+    </div>
+  </div>
+</footer>
+  <div class="search-backdrop" id="search-backdrop" hidden>
+    <div class="search-dialog" role="dialog" aria-modal="true" aria-label="Search rattle-tls docs">
+      <div class="search-input-row">
+        <input class="search-input" id="search-input" type="search" placeholder="Search manual chapters, proofs, and public API symbols..." autocomplete="off">
+        <button type="button" class="copy-btn" id="search-close">Esc</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../app.js"></script>
+</body>
+</html>

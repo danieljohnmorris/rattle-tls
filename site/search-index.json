@@ -1,0 +1,3404 @@
+[
+  {
+    "kind": "page",
+    "title": "1. Getting Started",
+    "meta": "Manual",
+    "href": "manual/index.html",
+    "text": "1. Getting Started"
+  },
+  {
+    "kind": "page",
+    "title": "2. Sensible Defaults",
+    "meta": "Manual",
+    "href": "manual/defaults.html",
+    "text": "2. Sensible Defaults"
+  },
+  {
+    "kind": "page",
+    "title": "3. Protocol Features & Interop",
+    "meta": "Manual",
+    "href": "manual/features.html",
+    "text": "3. Protocol Features & Interop"
+  },
+  {
+    "kind": "page",
+    "title": "4. Vulnerabilities Prevented",
+    "meta": "Manual",
+    "href": "manual/vulnerabilities.html",
+    "text": "4. Vulnerabilities Prevented"
+  },
+  {
+    "kind": "page",
+    "title": "5. Providers & Verifiers",
+    "meta": "Manual",
+    "href": "manual/providers.html",
+    "text": "5. Providers & Verifiers"
+  },
+  {
+    "kind": "page",
+    "title": "6. Proofs & Claims Table",
+    "meta": "Manual",
+    "href": "manual/claims.html",
+    "text": "6. Proofs & Claims Table"
+  },
+  {
+    "kind": "page",
+    "title": "7. Comparisons & Benchmarking",
+    "meta": "Manual",
+    "href": "manual/porting.html",
+    "text": "7. Comparisons & Benchmarking"
+  },
+  {
+    "kind": "page",
+    "title": "API Reference",
+    "meta": "Reference",
+    "href": "api.html",
+    "text": "API reference public structs functions"
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream",
+    "text": "pub struct TlsStream<S> Async TLS 1.3 stream over any `AsyncRead + AsyncWrite` (`AsyncTcpStream`, `SimTcpStream`, etc.). Uses safe `Pin<Box<S>>` (zero `unsafe` pinning!)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::fsm_state",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-fsm-state",
+    "text": "pub fn fsm_state(&self) -> u8 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::last_tls_error",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-last-tls-error",
+    "text": "pub fn last_tls_error(&self) -> Option<TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::read_seq",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-read-seq",
+    "text": "pub fn read_seq(&self) -> u64 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::write_seq",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-write-seq",
+    "text": "pub fn write_seq(&self) -> u64 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_cipher",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-cipher",
+    "text": "pub fn negotiated_cipher(&self) -> u16 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_cipher_name",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-cipher-name",
+    "text": "pub fn negotiated_cipher_name(&self) -> &'static str "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_group",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-group",
+    "text": "pub fn negotiated_group(&self) -> u16 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_group_name",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-group-name",
+    "text": "pub fn negotiated_group_name(&self) -> &'static str "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_alpn_code",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-alpn-code",
+    "text": "pub fn negotiated_alpn_code(&self) -> u8 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::negotiated_alpn",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-negotiated-alpn",
+    "text": "pub fn negotiated_alpn(&self) -> Option<&'static str> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::is_psk_resumed",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-is-psk-resumed",
+    "text": "pub fn is_psk_resumed(&self) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::used_hrr",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-used-hrr",
+    "text": "pub fn used_hrr(&self) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::take_session_ticket",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-take-session-ticket",
+    "text": "pub fn take_session_ticket(&mut self) -> Option<SessionTicket> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::read",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-read",
+    "text": "pub fn read<'a, 'b>(&'a mut self, buf: &'b mut [u8]) -> TlsReadFuture<'a, 'b, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::write",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-write",
+    "text": "pub fn write<'a, 'b>(&'a mut self, bytes: &'b [u8]) -> TlsWriteFuture<'a, 'b, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::flush",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-flush",
+    "text": "pub fn flush<'a>(&'a mut self) -> TlsFlushFuture<'a, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::shutdown",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-shutdown",
+    "text": "pub fn shutdown<'a>(&'a mut self) -> TlsShutdownFuture<'a, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::read_exact",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-read-exact",
+    "text": "pub async fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::write_all",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsstream-write-all",
+    "text": "pub async fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsReadFuture",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsreadfuture",
+    "text": "pub struct TlsReadFuture<'a, 'b, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsWriteFuture",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlswritefuture",
+    "text": "pub struct TlsWriteFuture<'a, 'b, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsFlushFuture",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsflushfuture",
+    "text": "pub struct TlsFlushFuture<'a, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsShutdownFuture",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsshutdownfuture",
+    "text": "pub struct TlsShutdownFuture<'a, S> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsConnector",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsconnector",
+    "text": "pub struct TlsConnector Async TLS 1.3 client connector (`tokio_rustls::TlsConnector`-familiar)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsConnector::new",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsconnector-new",
+    "text": "pub fn new(config: ClientConfig) -> TlsConnector "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsConnector::connect",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsconnector-connect",
+    "text": "pub async fn connect<S: AsyncRead + AsyncWrite + Drop>(&self, stream: S) -> Result<TlsStream<S>, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::connect_stream",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-connect-stream",
+    "text": "pub async fn connect_stream<S: AsyncRead + AsyncWrite + Drop>( stream: S, server_name: &str, ) -> Result<TlsStream<S>, TlsError> One-line fail-closed async TLS 1.3 client handshake over any `AsyncRead + AsyncWrite + Drop`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsAcceptor",
+    "meta": "struct in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsacceptor",
+    "text": "pub struct TlsAcceptor Async TLS 1.3 server acceptor (`tokio_rustls::TlsAcceptor`-familiar)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsAcceptor::new",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsacceptor-new",
+    "text": "pub fn new(config: ServerConfig) -> TlsAcceptor "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsAcceptor::accept",
+    "meta": "fn in crates/tls/src/stream.rt",
+    "href": "api.html#rattle-tls-tlsacceptor-accept",
+    "text": "pub async fn accept<S: AsyncRead + AsyncWrite + Drop>(&self, stream: S) -> Result<TlsStream<S>, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::SyncIo",
+    "meta": "enum in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-syncio",
+    "text": "pub enum SyncIo Blocking socket transport supporting both portable raw fd sockets and `std::net::TcpStream`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::connect",
+    "meta": "fn in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-tlsstream-connect",
+    "text": "pub fn connect(host: &str, port: u16) -> Result<TlsStream, TlsError> Connect to `(host, port)` with fail-closed OS root verification, OS CSPRNG, ALPN `\"http/1.1\"`, and hybrid post-quantum `X25519MLKEM768`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::connect_with_config",
+    "meta": "fn in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-tlsstream-connect-with-config",
+    "text": "pub fn connect_with_config(host: &str, port: u16, cfg: ClientConfig) -> Result<TlsStream, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::connect_tcp",
+    "meta": "fn in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-tlsstream-connect-tcp",
+    "text": "pub fn connect_tcp(tcp: TcpStream, cfg: ClientConfig) -> Result<TlsStream, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::accept",
+    "meta": "fn in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-tlsstream-accept",
+    "text": "pub fn accept(tcp: TcpStream, cfg: ServerConfig) -> Result<TlsStream, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls::TlsStream::read_to_end",
+    "meta": "fn in crates/tls/src/sync.rt",
+    "href": "api.html#rattle-tls-tlsstream-read-to-end",
+    "text": "pub fn read_to_end(&mut self, out: &mut Vec<u8>) -> io::Result<usize> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::GROUP_X25519MLKEM768_ID",
+    "meta": "const in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-group-x25519mlkem768-id",
+    "text": "pub const GROUP_X25519MLKEM768_ID: u16 = 0x11ec; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerCertVerifier",
+    "meta": "trait in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-servercertverifier",
+    "text": "pub trait ServerCertVerifier: Send + Sync + Drop Pluggable certificate chain verifier (`rustls::client::danger::ServerCertVerifier`-style).  Implement this trait to enforce custom trust anchors, leaf SHA-256 pinning, or private PKI policies without modifying the TLS handshake state machine."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::WebPkiServerVerifier",
+    "meta": "struct in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-webpkiserververifier",
+    "text": "pub struct WebPkiServerVerifier Default RFC 5280 WebPKI server certificate verifier backed by a `RootCertStore`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::WebPkiServerVerifier::new",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-webpkiserververifier-new",
+    "text": "pub fn new(roots: RootCertStore) -> WebPkiServerVerifier "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::WebPkiServerVerifier::from_system_roots",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-webpkiserververifier-from-system-roots",
+    "text": "pub fn from_system_roots() -> Option<WebPkiServerVerifier> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::PinnedCertVerifier",
+    "meta": "struct in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-pinnedcertverifier",
+    "text": "pub struct PinnedCertVerifier Leaf DER SHA-256 certificate pin verifier (zero CA bundle needed for pinned endpoints)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::PinnedCertVerifier::from_leaf_sha256",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-pinnedcertverifier-from-leaf-sha256",
+    "text": "pub fn from_leaf_sha256(digest: [u8; 32]) -> PinnedCertVerifier "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::PinnedCertVerifier::from_leaf_der",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-pinnedcertverifier-from-leaf-der",
+    "text": "pub fn from_leaf_der(leaf_der: &[u8]) -> PinnedCertVerifier "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::CryptoProvider",
+    "meta": "struct in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-cryptoprovider",
+    "text": "pub struct CryptoProvider Cryptographic suite and key-exchange policy descriptor (`rustls::crypto::CryptoProvider`-style)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::CryptoProvider::default_provider",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-cryptoprovider-default-provider",
+    "text": "pub fn default_provider() -> CryptoProvider Default pure-Rattle branchless provider: all 3 TLS 1.3 AEAD suites + hybrid post-quantum `X25519MLKEM768` (`0x11ec`) with 1-RTT `X25519` fallback and `secp256r1` HRR support."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::CryptoProvider::classical_provider",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-cryptoprovider-classical-provider",
+    "text": "pub fn classical_provider() -> CryptoProvider Classical-only provider (`X25519` + `secp256r1`, no post-quantum key share)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::CryptoProvider::aes_gcm_only_provider",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-cryptoprovider-aes-gcm-only-provider",
+    "text": "pub fn aes_gcm_only_provider() -> CryptoProvider AES-GCM-only provider (`0x1301` + `0x1302`, prefers `AES-256-GCM-SHA384`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::cipher_name",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-cipher-name",
+    "text": "pub fn cipher_name(cipher: u16) -> &'static str "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::group_name",
+    "meta": "fn in crates/record/src/provider.rt",
+    "href": "api.html#rattle-tls-record-group-name",
+    "text": "pub fn group_name(group: u16) -> &'static str "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsError",
+    "meta": "enum in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlserror",
+    "text": "pub enum TlsError "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::SessionTicket",
+    "meta": "struct in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-sessionticket",
+    "text": "pub struct SessionTicket Reusable 1-RTT TLS 1.3 PSK session ticket received via `NewSessionTicket`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerSignKey",
+    "meta": "enum in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serversignkey",
+    "text": "pub enum ServerSignKey Private signing key for TLS 1.3 server or mTLS client (zeroized on `Drop`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher",
+    "meta": "struct in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher",
+    "text": "pub struct TlsRecordCipher Per-direction TLS 1.3 AEAD record cipher (`0x1301`/`0x1302`/`0x1303`) with zeroization on `Drop`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::new",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-new",
+    "text": "pub fn new(keys: TrafficKeys) -> TlsRecordCipher "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::from_secret",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-from-secret",
+    "text": "pub fn from_secret(traffic_secret: &[u8; 32], cipher: u16) -> TlsRecordCipher "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::from_secret_384",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-from-secret-384",
+    "text": "pub fn from_secret_384(traffic_secret: &[u8; 48], cipher: u16) -> TlsRecordCipher "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::key_update",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-key-update",
+    "text": "pub fn key_update(&mut self) -> Result<(), TlsError> RFC 8446 \u00a77.2 traffic key update guarded by AnTT-proved `key_update_step` & `cipher_hash_alg`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::encrypt_record",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-encrypt-record",
+    "text": "pub fn encrypt_record(&mut self, inner_ct: u8, payload: &[u8]) -> Result<Vec<u8>, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::TlsRecordCipher::decrypt_record",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-tlsrecordcipher-decrypt-record",
+    "text": "pub fn decrypt_record(&mut self, ciphertext: &[u8]) -> Result<(u8, Vec<u8>), TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::os_random_32",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-os-random-32",
+    "text": "pub fn os_random_32() -> Option<[u8; 32]> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::unix_now_secs",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-unix-now-secs",
+    "text": "pub fn unix_now_secs() -> u64 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::fresh_handshake_seed",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-fresh-handshake-seed",
+    "text": "pub fn fresh_handshake_seed(use_os_random: bool, seed: u64, seq: u64, peer_salt: &[u8]) -> Result<[u8; 32], TlsError> Acquire fresh per-handshake 32-byte entropy: - When `use_os_random` is true, calls OS CSPRNG (`getrandom`) fresh on EVERY handshake and fails closed with `Err(TlsError::RngFailed)` if the OS RNG fails (never falls back to seed 0!). - When `use_os_random` is false (explicit deterministic testing / SimCluster), mixes `seed` + monotonic `seq` + `peer_salt` so repeated handshakes never reuse ECDHE keys or ticket nonces."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::derive_domain_32",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-derive-domain-32",
+    "text": "pub fn derive_domain_32(root_entropy: &[u8; 32], domain: u64) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::derive_random_32",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-derive-random-32",
+    "text": "pub fn derive_random_32(seed: u64, domain: u64) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::derive_handshake_entropy",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-derive-handshake-entropy",
+    "text": "pub fn derive_handshake_entropy(os_entropy: Option<[u8; 32]>, seed: u64, domain: u64) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::alpn_name",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-alpn-name",
+    "text": "pub fn alpn_name(code: u8) -> Option<&'static str> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig",
+    "meta": "struct in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig",
+    "text": "pub struct ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::next_handshake_seq",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-next-handshake-seq",
+    "text": "pub fn next_handshake_seq(&self) -> u64 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::new",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-new",
+    "text": "pub fn new(server_name: &str) -> Result<ClientConfig, TlsError> Fail-closed default client config: loads OS Root CA trust store + per-handshake OS CSPRNG."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_system_roots",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-system-roots",
+    "text": "pub fn with_system_roots(server_name: &str) -> Result<ClientConfig, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_root_store",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-root-store",
+    "text": "pub fn with_root_store(server_name: &str, store: RootCertStore) -> ClientConfig Fail-closed client config trusting ONLY the caller-provided `RootCertStore`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_custom_verifier",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-custom-verifier",
+    "text": "pub fn with_custom_verifier(server_name: &str, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig Fail-closed client config using a custom `ServerCertVerifier` (e.g. `PinnedCertVerifier`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::dangerous_skip_cert_verification",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-dangerous-skip-cert-verification",
+    "text": "pub fn dangerous_skip_cert_verification(server_name: &str, entropy_seed: u64) -> ClientConfig DANGEROUS, TESTING ONLY: disables X.509 trust-chain & hostname validation (still verifies `CertificateVerify` signature when leaf key parses). NEVER use on untrusted networks!"
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_os_random",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-os-random",
+    "text": "pub fn with_os_random(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_entropy_seed",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-entropy-seed",
+    "text": "pub fn with_entropy_seed(mut self, seed: u64) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_now_unix",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-now-unix",
+    "text": "pub fn with_now_unix(mut self, now_unix: u64) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_alpn_mask",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-alpn-mask",
+    "text": "pub fn with_alpn_mask(mut self, mask: u8) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_alpn_h2",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-alpn-h2",
+    "text": "pub fn with_alpn_h2(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_alpn_h2_only",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-alpn-h2-only",
+    "text": "pub fn with_alpn_h2_only(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_alpn_http11",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-alpn-http11",
+    "text": "pub fn with_alpn_http11(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_cipher_aes128_only",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-cipher-aes128-only",
+    "text": "pub fn with_cipher_aes128_only(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_cipher_aes256_only",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-cipher-aes256-only",
+    "text": "pub fn with_cipher_aes256_only(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_cipher_chacha_only",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-cipher-chacha-only",
+    "text": "pub fn with_cipher_chacha_only(mut self) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_pq_hybrid",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-pq-hybrid",
+    "text": "pub fn with_pq_hybrid(mut self, yes: bool) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_prefer_p256_share",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-prefer-p256-share",
+    "text": "pub fn with_prefer_p256_share(mut self, yes: bool) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_resumption_ticket",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-resumption-ticket",
+    "text": "pub fn with_resumption_ticket(mut self, ticket: SessionTicket) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_cert_verifier",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-cert-verifier",
+    "text": "pub fn with_cert_verifier(mut self, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_crypto_provider",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-crypto-provider",
+    "text": "pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_client_cert_ed25519",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-client-cert-ed25519",
+    "text": "pub fn with_client_cert_ed25519(mut self, chain: Vec<Vec<u8>>, seed: [u8; 32]) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_client_cert_p256",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-client-cert-p256",
+    "text": "pub fn with_client_cert_p256(mut self, chain: Vec<Vec<u8>>, priv_be: [u8; 32]) -> ClientConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ClientConfig::with_client_cert_pem_p256",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-clientconfig-with-client-cert-pem-p256",
+    "text": "pub fn with_client_cert_pem_p256(mut self, cert_pem: &[u8], key_pem: &[u8]) -> Option<ClientConfig> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig",
+    "meta": "struct in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig",
+    "text": "pub struct ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::next_handshake_seq",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-next-handshake-seq",
+    "text": "pub fn next_handshake_seq(&self) -> u64 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::self_signed",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-self-signed",
+    "text": "pub fn self_signed(ed25519_seed: [u8; 32], cn: &str, entropy_seed: u64) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::self_signed_os_random",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-self-signed-os-random",
+    "text": "pub fn self_signed_os_random(ed25519_seed: [u8; 32], cn: &str) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::from_pem_ed25519",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-from-pem-ed25519",
+    "text": "pub fn from_pem_ed25519(cert_pem: &[u8], key_pem: &[u8]) -> Option<ServerConfig> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::from_pem_ecdsa_p256",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-from-pem-ecdsa-p256",
+    "text": "pub fn from_pem_ecdsa_p256(cert_pem: &[u8], key_pem: &[u8]) -> Option<ServerConfig> Load a standard OpenSSL / Let's Encrypt PEM cert chain + ECDSA P-256 private key (PKCS#8 or SEC1)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::from_pem_files",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-from-pem-files",
+    "text": "pub fn from_pem_files(cert_path: &str, key_path: &str) -> Result<ServerConfig, TlsError> Load PEM certificate chain and private key from disk (auto-detecting Ed25519 or ECDSA P-256)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_alpn_mask",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-alpn-mask",
+    "text": "pub fn with_alpn_mask(mut self, mask: u8) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_alpn_h2",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-alpn-h2",
+    "text": "pub fn with_alpn_h2(mut self) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_prefer_aes128",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-prefer-aes128",
+    "text": "pub fn with_prefer_aes128(mut self, yes: bool) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_preferred_cipher",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-preferred-cipher",
+    "text": "pub fn with_preferred_cipher(mut self, cipher: u16) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_pq_hybrid",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-pq-hybrid",
+    "text": "pub fn with_pq_hybrid(mut self, yes: bool) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_crypto_provider",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-crypto-provider",
+    "text": "pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_client_ca_roots",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-client-ca-roots",
+    "text": "pub fn with_client_ca_roots(mut self, store: RootCertStore) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_require_p256_hrr",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-require-p256-hrr",
+    "text": "pub fn with_require_p256_hrr(mut self, yes: bool) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_ticket_key",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-ticket-key",
+    "text": "pub fn with_ticket_key(mut self, key: [u8; 32]) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::ServerConfig::with_now_unix",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-serverconfig-with-now-unix",
+    "text": "pub fn with_now_unix(mut self, now_unix: u64) -> ServerConfig "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_record::alpn_none_const",
+    "meta": "fn in crates/record/src/session.rt",
+    "href": "api.html#rattle-tls-record-alpn-none-const",
+    "text": "pub fn alpn_none_const() -> u8 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_handshake::HandshakeOutput",
+    "meta": "struct in crates/handshake/src/client_hs.rt",
+    "href": "api.html#rattle-tls-handshake-handshakeoutput",
+    "text": "pub struct HandshakeOutput "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_handshake::run_client_handshake",
+    "meta": "fn in crates/handshake/src/client_hs.rt",
+    "href": "api.html#rattle-tls-handshake-run-client-handshake",
+    "text": "pub async fn run_client_handshake<S: AsyncRead + AsyncWrite>( stream: &pin mut S, cfg: &ClientConfig, ) -> Result<HandshakeOutput, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_handshake::run_server_handshake",
+    "meta": "fn in crates/handshake/src/server_hs.rt",
+    "href": "api.html#rattle-tls-handshake-run-server-handshake",
+    "text": "pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>( stream: &pin mut S, cfg: &ServerConfig, ) -> Result<HandshakeOutput, TlsError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ROLE_CLIENT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-role-client",
+    "text": "pub const ROLE_CLIENT: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ROLE_SERVER",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-role-server",
+    "text": "pub const ROLE_SERVER: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_START",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-start",
+    "text": "pub const C_START: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_WAIT_SH",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-wait-sh",
+    "text": "pub const C_WAIT_SH: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_WAIT_EE",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-wait-ee",
+    "text": "pub const C_WAIT_EE: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_WAIT_CERT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-wait-cert",
+    "text": "pub const C_WAIT_CERT: u8 = 3; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_WAIT_CV",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-wait-cv",
+    "text": "pub const C_WAIT_CV: u8 = 4; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_WAIT_FIN",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-wait-fin",
+    "text": "pub const C_WAIT_FIN: u8 = 5; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_CONNECTED",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-connected",
+    "text": "pub const C_CONNECTED: u8 = 6; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::C_CLOSED",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-c-closed",
+    "text": "pub const C_CLOSED: u8 = 7; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::S_WAIT_CH",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-s-wait-ch",
+    "text": "pub const S_WAIT_CH: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::S_WAIT_FIN",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-s-wait-fin",
+    "text": "pub const S_WAIT_FIN: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::S_CONNECTED",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-s-connected",
+    "text": "pub const S_CONNECTED: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::S_CLOSED",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-s-closed",
+    "text": "pub const S_CLOSED: u8 = 3; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_SEND_CH",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-send-ch",
+    "text": "pub const EV_SEND_CH: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_SH",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-sh",
+    "text": "pub const EV_RECV_SH: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_EE",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-ee",
+    "text": "pub const EV_RECV_EE: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_CERT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-cert",
+    "text": "pub const EV_RECV_CERT: u8 = 3; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_CV",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-cv",
+    "text": "pub const EV_RECV_CV: u8 = 4; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_FIN",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-fin",
+    "text": "pub const EV_RECV_FIN: u8 = 5; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_RECV_CH",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-recv-ch",
+    "text": "pub const EV_RECV_CH: u8 = 6; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EV_FATAL_ALERT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-ev-fatal-alert",
+    "text": "pub const EV_FATAL_ALERT: u8 = 7; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::TLS_VERSION_1_3",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-tls-version-1-3",
+    "text": "pub const TLS_VERSION_1_3: u16 = 0x0304; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CIPHER_AES_128_GCM_SHA256",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-cipher-aes-128-gcm-sha256",
+    "text": "pub const CIPHER_AES_128_GCM_SHA256: u16 = 0x1301; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CIPHER_AES_256_GCM_SHA384",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-cipher-aes-256-gcm-sha384",
+    "text": "pub const CIPHER_AES_256_GCM_SHA384: u16 = 0x1302; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CIPHER_CHACHA20_POLY1305_SHA256",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-cipher-chacha20-poly1305-sha256",
+    "text": "pub const CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_NONE",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-none",
+    "text": "pub const ALPN_NONE: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_HTTP11",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-http11",
+    "text": "pub const ALPN_HTTP11: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_H2",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-h2",
+    "text": "pub const ALPN_H2: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_MASK_NONE",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-mask-none",
+    "text": "pub const ALPN_MASK_NONE: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_MASK_HTTP11",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-mask-http11",
+    "text": "pub const ALPN_MASK_HTTP11: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_MASK_H2",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-mask-h2",
+    "text": "pub const ALPN_MASK_H2: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALPN_MASK_H2_HTTP11",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-alpn-mask-h2-http11",
+    "text": "pub const ALPN_MASK_H2_HTTP11: u8 = 3; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::MAX_RECORD_PLAINTEXT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-max-record-plaintext",
+    "text": "pub const MAX_RECORD_PLAINTEXT: u32 = 16_384; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::MAX_RECORD_CIPHERTEXT",
+    "meta": "const in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-max-record-ciphertext",
+    "text": "pub const MAX_RECORD_CIPHERTEXT: u32 = 16_640; // 16384 + 1 (type) + 255 (max overhead/AEAD tag) /// Proved gate: zero application plaintext is permitted before `Connected` (or after `Closed`). pub fn can_exchange_app_data(role: u8, state: u8) -> u8 requires valid { (role \u2264 1) \u00d7 (state \u2264 7) } "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::client_fsm_step",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-client-fsm-step",
+    "text": "pub fn client_fsm_step(state: u8, event: u8) -> u8 requires valid Proved strict RFC 8446 client handshake FSM: no skipped messages, fatal alert always closes, and `C_CLOSED` is strictly absorbing."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::server_fsm_step",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-server-fsm-step",
+    "text": "pub fn server_fsm_step(state: u8, event: u8) -> u8 requires valid Proved strict RFC 8446 server handshake FSM."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::check_tls13_version",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-check-tls13-version",
+    "text": "pub fn check_tls13_version(version: u16) -> u8 ensures is_bool Proved anti-downgrade check: rejects TLS 1.2 (`0x0303`) and every version except TLS 1.3 (`0x0304`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SeqStep",
+    "meta": "struct in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-seqstep",
+    "text": "pub struct SeqStep "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::next_record_seq",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-next-record-seq",
+    "text": "pub fn next_record_seq(seq: u64) -> SeqStep ensures is_bool Proved monotonic 64-bit AEAD record sequence step: strictly forbids wraparound / nonce reuse."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::validate_record_lengths",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-validate-record-lengths",
+    "text": "pub fn validate_record_lengths(plain_len: u32, cipher_len: u32) -> u8 ensures is_bool Proved RFC 8446 \u00a75.1-5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::on_fatal_alert",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-on-fatal-alert",
+    "text": "pub fn on_fatal_alert(role: u8) -> u8 requires valid Proved fatal alert closure across both client and server roles."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::select_cipher_suite",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-select-cipher-suite",
+    "text": "pub fn select_cipher_suite(offered_aes128: u8, offered_chacha: u8, prefer_aes128: u8) -> u16 requires valid Proved TLS 1.3 cipher-suite selector (`0x1301` AES-128-GCM-SHA256 or `0x1303` ChaCha20-Poly1305-SHA256). Never selects an unoffered or non-TLS-1.3 suite (`0` indicates no common suite)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::select_cipher_suite_v3",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-select-cipher-suite-v3",
+    "text": "pub fn select_cipher_suite_v3(offered_aes128: u8, offered_aes256: u8, offered_chacha: u8, pref: u8) -> u16 requires valid Proved 3-suite TLS 1.3 AEAD selector (`0x1301` AES-128-GCM-SHA256, `0x1302` AES-256-GCM-SHA384, `0x1303` ChaCha20-Poly1305-SHA256). `pref`: `0` = AES-128, `1` = AES-256, `2` = ChaCha20."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::select_alpn_protocol",
+    "meta": "fn in crates/core/src/fsm.rt",
+    "href": "api.html#rattle-tls-core-select-alpn-protocol",
+    "text": "pub fn select_alpn_protocol(client_mask: u8, server_mask: u8) -> u8 requires valid Proved RFC 7301 ALPN protocol selector (`bit0 = http/1.1`, `bit1 = h2`). Selected protocol is guaranteed to be BOTH offered by the client AND supported by the server."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HASH_NONE",
+    "meta": "const in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-hash-none",
+    "text": "pub const HASH_NONE: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HASH_SHA256",
+    "meta": "const in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-hash-sha256",
+    "text": "pub const HASH_SHA256: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HASH_SHA384",
+    "meta": "const in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-hash-sha384",
+    "text": "pub const HASH_SHA384: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::PSK_MAX_LIFETIME_SECS",
+    "meta": "const in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-psk-max-lifetime-secs",
+    "text": "pub const PSK_MAX_LIFETIME_SECS: u64 = 604_800; // RFC 8446 \u00a74.6.1: 7 days #[derive(Clone, Copy, Drop, PartialEq, Eq)] pub struct HrrStep { "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HrrStep",
+    "meta": "struct in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-hrrstep",
+    "text": "pub struct HrrStep "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::hrr_step",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-hrr-step",
+    "text": "pub fn hrr_step(seen_hrr: u8, is_hrr: u8) -> HrrStep requires flags_bool Proved RFC 8446 \u00a74.1.4 `HelloRetryRequest` at-most-once guard: a 2nd HRR MUST abort!"
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::cipher_hash_alg",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-cipher-hash-alg",
+    "text": "pub fn cipher_hash_alg(cipher: u16) -> u8 ensures bounded Proved TLS 1.3 cipher-to-hash binding (`0x1301`/`0x1303 -> SHA-256`, `0x1302 -> SHA-384`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::mtls_server_can_connect",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-mtls-server-can-connect",
+    "text": "pub fn mtls_server_can_connect( require_client_auth: u8, client_cert_ok: u8, client_cv_ok: u8, client_fin_ok: u8, ) -> u8 requires flags_bool Proved mutual TLS (mTLS) server connection gate: when `require_client_auth == 1`, server CANNOT enter `S_CONNECTED` unless client certificate, `CertificateVerify`, AND `Finished` all verified."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::psk_ticket_valid",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-psk-ticket-valid",
+    "text": "pub fn psk_ticket_valid(age_secs: u64, lifetime_secs: u64, binder_ok: u8, cipher_match: u8) -> u8 requires flags_bool Proved RFC 8446 \u00a74.6.1 / \u00a74.2.11.2 1-RTT PSK ticket validation law."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::x509_key_usage_ok",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-x509-key-usage-ok",
+    "text": "pub fn x509_key_usage_ok(is_ca: u8, has_ku: u8, key_cert_sign: u8, digital_sig: u8) -> u8 requires flags_bool Proved RFC 5280 \u00a74.2.1.3 `KeyUsage` enforcement when extension is present."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::x509_eku_ok",
+    "meta": "fn in crates/core/src/laws_adv.rt",
+    "href": "api.html#rattle-tls-core-x509-eku-ok",
+    "text": "pub fn x509_eku_ok(is_server_cert: u8, has_eku: u8, has_server_auth: u8, has_client_auth: u8) -> u8 requires flags_bool Proved RFC 5280 \u00a74.2.1.12 `ExtendedKeyUsage` enforcement when extension is present."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CT_CHANGE_CIPHER_SPEC",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ct-change-cipher-spec",
+    "text": "pub const CT_CHANGE_CIPHER_SPEC: u8 = 20; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CT_ALERT",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ct-alert",
+    "text": "pub const CT_ALERT: u8 = 21; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CT_HANDSHAKE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ct-handshake",
+    "text": "pub const CT_HANDSHAKE: u8 = 22; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::CT_APPLICATION_DATA",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ct-application-data",
+    "text": "pub const CT_APPLICATION_DATA: u8 = 23; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_CLIENT_HELLO",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-client-hello",
+    "text": "pub const HS_CLIENT_HELLO: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_SERVER_HELLO",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-server-hello",
+    "text": "pub const HS_SERVER_HELLO: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_NEW_SESSION_TICKET",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-new-session-ticket",
+    "text": "pub const HS_NEW_SESSION_TICKET: u8 = 4; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_ENCRYPTED_EXTENSIONS",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-encrypted-extensions",
+    "text": "pub const HS_ENCRYPTED_EXTENSIONS: u8 = 8; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_CERTIFICATE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-certificate",
+    "text": "pub const HS_CERTIFICATE: u8 = 11; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_CERTIFICATE_REQUEST",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-certificate-request",
+    "text": "pub const HS_CERTIFICATE_REQUEST: u8 = 13; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_CERTIFICATE_VERIFY",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-certificate-verify",
+    "text": "pub const HS_CERTIFICATE_VERIFY: u8 = 15; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_FINISHED",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-finished",
+    "text": "pub const HS_FINISHED: u8 = 20; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_KEY_UPDATE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-key-update",
+    "text": "pub const HS_KEY_UPDATE: u8 = 24; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HS_MESSAGE_HASH",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hs-message-hash",
+    "text": "pub const HS_MESSAGE_HASH: u8 = 254; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::GROUP_SECP256R1",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-group-secp256r1",
+    "text": "pub const GROUP_SECP256R1: u16 = 0x0017; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::GROUP_X25519",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-group-x25519",
+    "text": "pub const GROUP_X25519: u16 = 0x001d; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_ED25519",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-ed25519",
+    "text": "pub const SIG_ED25519: u16 = 0x0807; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_ECDSA_P256_SHA256",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-ecdsa-p256-sha256",
+    "text": "pub const SIG_ECDSA_P256_SHA256: u16 = 0x0403; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_ECDSA_P384_SHA384",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-ecdsa-p384-sha384",
+    "text": "pub const SIG_ECDSA_P384_SHA384: u16 = 0x0503; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_RSA_PSS_RSAE_SHA256",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-rsa-pss-rsae-sha256",
+    "text": "pub const SIG_RSA_PSS_RSAE_SHA256: u16 = 0x0804; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_RSA_PSS_RSAE_SHA384",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-rsa-pss-rsae-sha384",
+    "text": "pub const SIG_RSA_PSS_RSAE_SHA384: u16 = 0x0805; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_RSA_PKCS1_SHA256",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-rsa-pkcs1-sha256",
+    "text": "pub const SIG_RSA_PKCS1_SHA256: u16 = 0x0401; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::SIG_RSA_PKCS1_SHA384",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-sig-rsa-pkcs1-sha384",
+    "text": "pub const SIG_RSA_PKCS1_SHA384: u16 = 0x0501; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_SERVER_NAME",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-server-name",
+    "text": "pub const EXT_SERVER_NAME: u16 = 0x0000; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_SUPPORTED_GROUPS",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-supported-groups",
+    "text": "pub const EXT_SUPPORTED_GROUPS: u16 = 0x000a; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_SIGNATURE_ALGORITHMS",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-signature-algorithms",
+    "text": "pub const EXT_SIGNATURE_ALGORITHMS: u16 = 0x000d; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_ALPN",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-alpn",
+    "text": "pub const EXT_ALPN: u16 = 0x0010; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_PRE_SHARED_KEY",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-pre-shared-key",
+    "text": "pub const EXT_PRE_SHARED_KEY: u16 = 0x0029; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_SUPPORTED_VERSIONS",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-supported-versions",
+    "text": "pub const EXT_SUPPORTED_VERSIONS: u16 = 0x002b; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_COOKIE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-cookie",
+    "text": "pub const EXT_COOKIE: u16 = 0x002c; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_PSK_KEY_EXCHANGE_MODES",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-psk-key-exchange-modes",
+    "text": "pub const EXT_PSK_KEY_EXCHANGE_MODES: u16 = 0x002d; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::EXT_KEY_SHARE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-ext-key-share",
+    "text": "pub const EXT_KEY_SHARE: u16 = 0x0033; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::HRR_MAGIC_RANDOM",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-hrr-magic-random",
+    "text": "pub const HRR_MAGIC_RANDOM: [u8; 32] = [ 0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91, 0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_WARNING",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-warning",
+    "text": "pub const ALERT_WARNING: u8 = 1; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_FATAL",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-fatal",
+    "text": "pub const ALERT_FATAL: u8 = 2; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_CLOSE_NOTIFY",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-close-notify",
+    "text": "pub const ALERT_CLOSE_NOTIFY: u8 = 0; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_UNEXPECTED_MESSAGE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-unexpected-message",
+    "text": "pub const ALERT_UNEXPECTED_MESSAGE: u8 = 10; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_BAD_RECORD_MAC",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-bad-record-mac",
+    "text": "pub const ALERT_BAD_RECORD_MAC: u8 = 20; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_RECORD_OVERFLOW",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-record-overflow",
+    "text": "pub const ALERT_RECORD_OVERFLOW: u8 = 22; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_HANDSHAKE_FAILURE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-handshake-failure",
+    "text": "pub const ALERT_HANDSHAKE_FAILURE: u8 = 40; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_BAD_CERTIFICATE",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-bad-certificate",
+    "text": "pub const ALERT_BAD_CERTIFICATE: u8 = 42; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_CERTIFICATE_EXPIRED",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-certificate-expired",
+    "text": "pub const ALERT_CERTIFICATE_EXPIRED: u8 = 45; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_UNKNOWN_CA",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-unknown-ca",
+    "text": "pub const ALERT_UNKNOWN_CA: u8 = 48; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_DECODE_ERROR",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-decode-error",
+    "text": "pub const ALERT_DECODE_ERROR: u8 = 50; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_DECRYPT_ERROR",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-decrypt-error",
+    "text": "pub const ALERT_DECRYPT_ERROR: u8 = 51; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_PROTOCOL_VERSION",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-protocol-version",
+    "text": "pub const ALERT_PROTOCOL_VERSION: u8 = 70; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_MISSING_EXTENSION",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-missing-extension",
+    "text": "pub const ALERT_MISSING_EXTENSION: u8 = 109; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ALERT_CERTIFICATE_REQUIRED",
+    "meta": "const in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-alert-certificate-required",
+    "text": "pub const ALERT_CERTIFICATE_REQUIRED: u8 = 116; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::WireError",
+    "meta": "enum in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-wireerror",
+    "text": "pub enum WireError "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_record",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-record",
+    "text": "pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireError> Frame a TLS 1.3 record header (`[type, 0x03, 0x03, len_hi, len_lo] || payload`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::build_record_aad",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-build-record-aad",
+    "text": "pub fn build_record_aad(ciphertext_len: usize) -> Result<[u8; 5], WireError> Build the 5-byte additional authenticated data (AAD) for an RFC 8446 \u00a75.2 encrypted record."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::build_inner_plaintext",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-build-inner-plaintext",
+    "text": "pub fn build_inner_plaintext(content: &[u8], content_type: u8) -> Result<Vec<u8>, WireError> Build TLSInnerPlaintext (`content || content_type`) with proved plaintext length check."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::strip_inner_plaintext",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-strip-inner-plaintext",
+    "text": "pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError> Strip RFC 8446 \u00a75.4 trailing zero padding from decrypted TLSInnerPlaintext -> `(content_type, payload_len)`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::wrap_handshake",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-wrap-handshake",
+    "text": "pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> Wrap a handshake payload with its 4-byte `[hs_type, u24 len]` header."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::peek_handshake",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-peek-handshake",
+    "text": "pub fn peek_handshake(buf: &[u8]) -> Result<Option<(u8, usize)>, WireError> Parse one handshake message `[hs_type, u24 len, body]` from a stream buffer -> `(hs_type, total_consumed)`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ParsedClientHello",
+    "meta": "struct in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-parsedclienthello",
+    "text": "pub struct ParsedClientHello "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_client_hello",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-client-hello",
+    "text": "pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32]) -> Vec<u8> Encode an RFC 8446 `ClientHello` offering both TLS 1.3 AEAD suites (`0x1301` + `0x1303`) + `X25519`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_client_hello_ext",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-client-hello-ext",
+    "text": "pub fn encode_client_hello_ext( random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32], alpn_mask: u8, offer_aes128: bool, offer_chacha: bool, ) -> Vec<u8> Encode an RFC 8446 `ClientHello` with configurable ALPN (`bit0=http/1.1`, `bit1=h2`) and cipher suites."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_client_hello",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-client-hello",
+    "text": "pub fn decode_client_hello(body: &[u8]) -> Result<ParsedClientHello, WireError> Decode a `ClientHello` handshake body (without the 4-byte handshake header)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::ParsedServerHello",
+    "meta": "struct in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-parsedserverhello",
+    "text": "pub struct ParsedServerHello "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_server_hello",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-server-hello",
+    "text": "pub fn encode_server_hello(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32]) -> Vec<u8> Encode an RFC 8446 `ServerHello` selecting `TLS 1.3` + `0x1303` + `X25519`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_server_hello_cipher",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-server-hello-cipher",
+    "text": "pub fn encode_server_hello_cipher(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32], cipher: u16) -> Vec<u8> Encode an RFC 8446 `ServerHello` selecting `TLS 1.3` + `cipher` (`0x1301` or `0x1303`) + `X25519`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_server_hello",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-server-hello",
+    "text": "pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> Decode a `ServerHello` handshake body, enforcing TLS 1.3 anti-downgrade via proved `check_tls13_version`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_encrypted_extensions",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-encrypted-extensions",
+    "text": "pub fn encode_encrypted_extensions() -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_encrypted_extensions_alpn",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-encrypted-extensions-alpn",
+    "text": "pub fn encode_encrypted_extensions_alpn(alpn_proto: u8) -> Vec<u8> Encode RFC 8446 `EncryptedExtensions` carrying the selected RFC 7301 ALPN protocol (`ALPN_H2` or `ALPN_HTTP11`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_encrypted_extensions_alpn",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-encrypted-extensions-alpn",
+    "text": "pub fn decode_encrypted_extensions_alpn(body: &[u8]) -> Result<u8, WireError> Decode selected ALPN protocol from an `EncryptedExtensions` body (`ALPN_NONE`, `ALPN_HTTP11`, or `ALPN_H2`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_certificate",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-certificate",
+    "text": "pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_leaf_certificate",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-leaf-certificate",
+    "text": "pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_certificate_verify",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-certificate-verify",
+    "text": "pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_certificate_verify",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-certificate-verify",
+    "text": "pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::build_cert_verify_input",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-build-cert-verify-input",
+    "text": "pub fn build_cert_verify_input(server: bool, transcript_hash: &[u8; 32]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_finished",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-finished",
+    "text": "pub fn encode_finished(verify_data: &[u8; 32]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_finished",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-finished",
+    "text": "pub fn decode_finished(body: &[u8]) -> Result<[u8; 32], WireError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_certificate_chain",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-certificate-chain",
+    "text": "pub fn encode_certificate_chain(certs: &[Vec<u8>]) -> Vec<u8> Encode a multi-certificate RFC 8446 `Certificate` handshake message (`leaf` + intermediates)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_certificate_chain",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-certificate-chain",
+    "text": "pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError> Extract ALL DER certificates from an RFC 8446 `Certificate` handshake body (leaf first)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_key_update",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-key-update",
+    "text": "pub fn encode_key_update(request_update: u8) -> Vec<u8> Encode RFC 8446 \u00a74.6.3 `KeyUpdate` handshake message (`request_update`: 0 or 1)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::decode_key_update",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-decode-key-update",
+    "text": "pub fn decode_key_update(body: &[u8]) -> Result<u8, WireError> Decode RFC 8446 \u00a74.6.3 `KeyUpdate` handshake body -> `request_update` (`0` or `1`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_core::encode_alert",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-alert",
+    "text": "pub fn encode_alert(level: u8, description: u8) -> [u8; 2] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::GROUP_X25519MLKEM768",
+    "meta": "const in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-group-x25519mlkem768",
+    "text": "pub const GROUP_X25519MLKEM768: u16 = 0x11ec; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::X25519MLKEM768_CLI_LEN",
+    "meta": "const in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-x25519mlkem768-cli-len",
+    "text": "pub const X25519MLKEM768_CLI_LEN: usize = 1216; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::X25519MLKEM768_SRV_LEN",
+    "meta": "const in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-x25519mlkem768-srv-len",
+    "text": "pub const X25519MLKEM768_SRV_LEN: usize = 1120; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::is_hrr_random",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-is-hrr-random",
+    "text": "pub fn is_hrr_random(random: &[u8; 32]) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::build_hrr_message_hash",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-build-hrr-message-hash",
+    "text": "pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8> RFC 8446 \u00a74.4.1 synthetic `message_hash` handshake message (`[254, 0, 0, hash_len] || H(CH1)`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::build_cert_verify_input_slice",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-build-cert-verify-input-slice",
+    "text": "pub fn build_cert_verify_input_slice(server: bool, transcript_hash: &[u8]) -> Vec<u8> RFC 8446 \u00a74.4.3 `CertificateVerify` input accepting either 32B SHA-256 or 48B SHA-384 transcript hash."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_finished_slice",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-finished-slice",
+    "text": "pub fn encode_finished_slice(verify_data: &[u8]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::decode_finished_len",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-decode-finished-len",
+    "text": "pub fn decode_finished_len(body: &[u8], expected_len: usize) -> Result<Vec<u8>, WireError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_certificate_request",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-certificate-request",
+    "text": "pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8> Encode RFC 8446 \u00a74.3.2 `CertificateRequest` (for mutual TLS)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::decode_certificate_request",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-decode-certificate-request",
+    "text": "pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError> Decode RFC 8446 \u00a74.3.2 `CertificateRequest` -> `certificate_request_context`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_certificate_with_ctx",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-certificate-with-ctx",
+    "text": "pub fn encode_certificate_with_ctx(ctx: &[u8], certs: &[Vec<u8>]) -> Vec<u8> Encode RFC 8446 \u00a74.4.2 `Certificate` echoing `certificate_request_context` (supports empty chain)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::ParsedNewSessionTicket",
+    "meta": "struct in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-parsednewsessionticket",
+    "text": "pub struct ParsedNewSessionTicket "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_new_session_ticket",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-new-session-ticket",
+    "text": "pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], ticket: &[u8]) -> Vec<u8> Encode RFC 8446 \u00a74.6.1 `NewSessionTicket`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::decode_new_session_ticket",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-decode-new-session-ticket",
+    "text": "pub fn decode_new_session_ticket(body: &[u8]) -> Result<ParsedNewSessionTicket, WireError> Decode RFC 8446 \u00a74.6.1 `NewSessionTicket`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::ClientHelloFullOpts",
+    "meta": "struct in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-clienthellofullopts",
+    "text": "pub struct ClientHelloFullOpts "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_client_hello_full",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-client-hello-full",
+    "text": "pub fn encode_client_hello_full(opts: &ClientHelloFullOpts) -> (Vec<u8>, usize) Encode a full RFC 8446 `ClientHello` supporting all 3 cipher suites, X25519 + P-256 groups, optional HRR `cookie`, and optional `pre_shared_key` (with zero-filled binder placeholder of `psk_binder_len` bytes at the exact tail so the caller can hash `&msg[..msg.len() - binder_block_len]` and overwrite the binder bytes in place!)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::ParsedClientHelloFull",
+    "meta": "struct in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-parsedclienthellofull",
+    "text": "pub struct ParsedClientHelloFull "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::decode_client_hello_full",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-decode-client-hello-full",
+    "text": "pub fn decode_client_hello_full(body: &[u8]) -> Result<ParsedClientHelloFull, WireError> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::ParsedServerHelloFull",
+    "meta": "struct in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-parsedserverhellofull",
+    "text": "pub struct ParsedServerHelloFull "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_server_hello_full",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-server-hello-full",
+    "text": "pub fn encode_server_hello_full( random: &[u8; 32], session_id: &[u8], cipher: u16, key_share_group: u16, key_share_bytes: &[u8], selected_psk: Option<u16>, ) -> Vec<u8> Encode a full RFC 8446 `ServerHello` (any of the 3 suites, X25519 or P-256 key share, optional PSK)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::encode_hrr",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-encode-hrr",
+    "text": "pub fn encode_hrr(session_id: &[u8], cipher: u16, selected_group: u16, cookie: Option<&[u8]>) -> Vec<u8> Encode an RFC 8446 \u00a74.1.4 `HelloRetryRequest` (`ServerHello` with magic HRR random)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_wire::decode_server_hello_full",
+    "meta": "fn in crates/wire/src/wire_ext.rt",
+    "href": "api.html#rattle-tls-wire-decode-server-hello-full",
+    "text": "pub fn decode_server_hello_full(body: &[u8]) -> Result<ParsedServerHelloFull, WireError> Decode a `ServerHello` or `HelloRetryRequest` supporting all 3 suites, X25519/P-256/X25519MLKEM768, cookie, and PSK."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::SigAlg",
+    "meta": "enum in crates/x509/src/cert.rt",
+    "href": "api.html#rattle-tls-x509-sigalg",
+    "text": "pub enum SigAlg "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::PubKey",
+    "meta": "enum in crates/x509/src/cert.rt",
+    "href": "api.html#rattle-tls-x509-pubkey",
+    "text": "pub enum PubKey "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::ParsedCert",
+    "meta": "struct in crates/x509/src/cert.rt",
+    "href": "api.html#rattle-tls-x509-parsedcert",
+    "text": "pub struct ParsedCert "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::parse_x509_cert",
+    "meta": "fn in crates/x509/src/cert.rt",
+    "href": "api.html#rattle-tls-x509-parse-x509-cert",
+    "text": "pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> Parse a strict canonical DER-encoded X.509 v3 certificate into `ParsedCert`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::parse_pkcs8_ed25519_key",
+    "meta": "fn in crates/x509/src/cert.rt",
+    "href": "api.html#rattle-tls-x509-parse-pkcs8-ed25519-key",
+    "text": "pub fn parse_pkcs8_ed25519_key(der: &[u8]) -> Option<[u8; 32]> Extract a 32-byte Ed25519 private seed from a PKCS#8 v1/v2 DER `PrivateKeyInfo`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::DerTlv",
+    "meta": "struct in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-dertlv",
+    "text": "pub struct DerTlv "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::read_tlv",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-read-tlv",
+    "text": "pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> Parse one strict canonical definite-length ASN.1 DER TLV starting at `off`. Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::base64_decode",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-base64-decode",
+    "text": "pub fn base64_decode(input: &[u8]) -> Option<Vec<u8>> Decode standard RFC 4648 Base64 ignoring ASCII whitespace (`\\r`, `\\n`, `' '`, `\\t`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::decode_pem_blocks",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-decode-pem-blocks",
+    "text": "pub fn decode_pem_blocks(pem: &[u8], label: &str) -> Vec<Vec<u8>> Extract and Base64-decode all PEM blocks with matching header label (e.g. `\"CERTIFICATE\"`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::X509_MAX_CHAIN_DEPTH",
+    "meta": "const in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-x509-max-chain-depth",
+    "text": "pub const X509_MAX_CHAIN_DEPTH: u32 = 8; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::TLS_MAX_KEY_EPOCH",
+    "meta": "const in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-tls-max-key-epoch",
+    "text": "pub const TLS_MAX_KEY_EPOCH: u32 = 65_535; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::chain_depth_ok",
+    "meta": "fn in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-chain-depth-ok",
+    "text": "pub fn chain_depth_ok(depth: u32, max_depth: u32) -> u8 requires valid_max Proved certificate chain depth bound (`1 <= depth <= max_depth <= 8`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::validity_window_ok",
+    "meta": "fn in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-validity-window-ok",
+    "text": "pub fn validity_window_ok(now_unix: u64, not_before: u64, not_after: u64) -> u8 ensures is_bool Proved X.509 certificate validity window (`not_before <= now_unix <= not_after`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::ca_constraint_ok",
+    "meta": "fn in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-ca-constraint-ok",
+    "text": "pub fn ca_constraint_ok( is_leaf: u8, is_ca: u8, remaining_intermediates: u32, has_pathlen: u8, pathlen: u32, ) -> u8 requires flags_bool Proved RFC 5280 BasicConstraints CA and pathLenConstraint enforcement: non-leaf certificates MUST have `is_ca == 1` and `remaining_intermediates <= pathlen` when bounded."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::wildcard_pattern_ok",
+    "meta": "fn in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-wildcard-pattern-ok",
+    "text": "pub fn wildcard_pattern_ok(star_count: u8, star_is_whole_first_label: u8, label_count: u8) -> u8 requires flag_bool Proved RFC 6125 wildcard hostname safety: at most one `*`, only as the entire leftmost label, and `label_count >= 3` (forbids `*.com`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::KeyUpdateStep",
+    "meta": "struct in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-keyupdatestep",
+    "text": "pub struct KeyUpdateStep "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::key_update_step",
+    "meta": "fn in crates/x509/src/laws.rt",
+    "href": "api.html#rattle-tls-x509-key-update-step",
+    "text": "pub fn key_update_step(epoch: u32, max_epoch: u32) -> KeyUpdateStep requires valid_epoch Proved RFC 8446 \u00a77.2 `KeyUpdate` transition: strictly increments key epoch and resets record seq to 0."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::X509Error",
+    "meta": "enum in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-x509error",
+    "text": "pub enum X509Error "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::hostname_matches_pattern",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-hostname-matches-pattern",
+    "text": "pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool RFC 6125 hostname matcher wired directly to AnTT-proved `wildcard_pattern_ok`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::cert_matches_hostname",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-cert-matches-hostname",
+    "text": "pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::verify_cert_signature",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-verify-cert-signature",
+    "text": "pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool Verify cryptographic signature on `child` produced by `issuer`'s public key."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::verify_tls_cert_verify",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-verify-tls-cert-verify",
+    "text": "pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool Verify a TLS 1.3 `CertificateVerify` signature using the verified leaf certificate's public key."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore",
+    "meta": "struct in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore",
+    "text": "pub struct RootCertStore Trusted X.509 Root CA store loaded from PEM bundles (zero C)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::new",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-new",
+    "text": "pub fn new() -> RootCertStore "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::len",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-len",
+    "text": "pub fn len(&self) -> usize "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::is_empty",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-is-empty",
+    "text": "pub fn is_empty(&self) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::add_der",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-add-der",
+    "text": "pub fn add_der(&mut self, der: &[u8]) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::add_pem",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-add-pem",
+    "text": "pub fn add_pem(&mut self, pem: &[u8]) -> usize "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::from_system_roots",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-from-system-roots",
+    "text": "pub fn from_system_roots() -> Option<RootCertStore> Load OS trust anchors automatically from standard macOS & Linux PEM bundle paths (zero C)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::verify_chain",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-verify-chain",
+    "text": "pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> Verify a peer X.509 certificate chain (`chain_ders[0]` = leaf) against `hostname`, `now_unix`, AnTT-proved chain/CA/validity/wildcard/KeyUsage/EKU laws, and this `RootCertStore`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::RootCertStore::verify_client_chain",
+    "meta": "fn in crates/x509/src/verify.rt",
+    "href": "api.html#rattle-tls-x509-rootcertstore-verify-client-chain",
+    "text": "pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> Verify a mutual-TLS (`mTLS`) client certificate chain (`clientAuth` EKU, no hostname check)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::keccak_f1600",
+    "meta": "fn in crates/mlkem/src/keccak.rt",
+    "href": "api.html#rattle-tls-mlkem-keccak-f1600",
+    "text": "pub fn keccak_f1600(st: &mut [u64; 25]) "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::sha3_256",
+    "meta": "fn in crates/mlkem/src/keccak.rt",
+    "href": "api.html#rattle-tls-mlkem-sha3-256",
+    "text": "pub fn sha3_256(input: &[u8]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::sha3_512",
+    "meta": "fn in crates/mlkem/src/keccak.rt",
+    "href": "api.html#rattle-tls-mlkem-sha3-512",
+    "text": "pub fn sha3_512(input: &[u8]) -> [u8; 64] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::shake128",
+    "meta": "fn in crates/mlkem/src/keccak.rt",
+    "href": "api.html#rattle-tls-mlkem-shake128",
+    "text": "pub fn shake128(input: &[u8], out_len: usize) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::shake256",
+    "meta": "fn in crates/mlkem/src/keccak.rt",
+    "href": "api.html#rattle-tls-mlkem-shake256",
+    "text": "pub fn shake256(input: &[u8], out_len: usize) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::GROUP_X25519MLKEM768",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-group-x25519mlkem768",
+    "text": "pub const GROUP_X25519MLKEM768: u16 = 0x11ec; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::MLKEM768_EK_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-ek-len",
+    "text": "pub const MLKEM768_EK_LEN: usize = 1184; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::MLKEM768_DK_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-dk-len",
+    "text": "pub const MLKEM768_DK_LEN: usize = 2400; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::MLKEM768_CT_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-ct-len",
+    "text": "pub const MLKEM768_CT_LEN: usize = 1088; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::X25519MLKEM768_CLIENT_SHARE_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-client-share-len",
+    "text": "pub const X25519MLKEM768_CLIENT_SHARE_LEN: usize = 1216; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::X25519MLKEM768_SERVER_SHARE_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-server-share-len",
+    "text": "pub const X25519MLKEM768_SERVER_SHARE_LEN: usize = 1120; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::X25519MLKEM768_SHARED_LEN",
+    "meta": "const in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-shared-len",
+    "text": "pub const X25519MLKEM768_SHARED_LEN: usize = 64; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::mlkem_ct_select_32",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem-ct-select-32",
+    "text": "pub fn mlkem_ct_select_32(use_a: u8, a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] Branchless constant-time 32-byte select (`use_a == 1 -> a`, `use_a == 0 -> b`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::mlkem768_keygen",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-keygen",
+    "text": "pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>) FIPS 203 ML-KEM-768 key generation from `(d, z)` -> `(ek: 1184B, dk: 2400B)`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::mlkem768_encaps",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-encaps",
+    "text": "pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> FIPS 203 ML-KEM-768 encapsulation -> `(shared_secret: [u8; 32], ciphertext: 1088B)`. Validates FIPS 203 \u00a77.2 modulus check (`all ek coefficients < 3329`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::mlkem768_decaps",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-mlkem768-decaps",
+    "text": "pub fn mlkem768_decaps(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]> FIPS 203 ML-KEM-768 decapsulation with constant-time implicit rejection."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::x25519mlkem768_client_keygen",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-client-keygen",
+    "text": "pub fn x25519mlkem768_client_keygen( d: &[u8; 32], z: &[u8; 32], x_priv: &[u8; 32], ) -> (Vec<u8>, Vec<u8>) TLS 1.3 `X25519MLKEM768` (`0x11ec`) client keypair: client key share = `ek_mlkem768 (1184B) || pk_x25519 (32B)` (1216B total)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::x25519mlkem768_server_encaps",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-server-encaps",
+    "text": "pub fn x25519mlkem768_server_encaps( client_share: &[u8], kem_coin: &[u8; 32], x_priv: &[u8; 32], ) -> Option<(Vec<u8>, [u8; 64])> TLS 1.3 `X25519MLKEM768` (`0x11ec`) server encapsulation: takes 1216B client share -> `(server_share: 1120B, shared_secret: 64B)`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_mlkem::x25519mlkem768_client_decaps",
+    "meta": "fn in crates/mlkem/src/kem.rt",
+    "href": "api.html#rattle-tls-mlkem-x25519mlkem768-client-decaps",
+    "text": "pub fn x25519mlkem768_client_decaps( dk: &[u8], x_priv: &[u8; 32], server_share: &[u8], ) -> Option<[u8; 64]> TLS 1.3 `X25519MLKEM768` (`0x11ec`) client decapsulation: takes 1120B server share -> `shared_secret: 64B` (`ss_mlkem768 || ss_x25519`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::AES_128_KEY_LEN",
+    "meta": "const in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes-128-key-len",
+    "text": "pub const AES_128_KEY_LEN: usize = 16; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::AES_256_KEY_LEN",
+    "meta": "const in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes-256-key-len",
+    "text": "pub const AES_256_KEY_LEN: usize = 32; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::AES_GCM_NONCE_LEN",
+    "meta": "const in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes-gcm-nonce-len",
+    "text": "pub const AES_GCM_NONCE_LEN: usize = 12; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::AES_GCM_TAG_LEN",
+    "meta": "const in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes-gcm-tag-len",
+    "text": "pub const AES_GCM_TAG_LEN: usize = 16; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::xtime",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-xtime",
+    "text": "pub fn xtime(a: u8) -> u8 Branchless GF(2^8) multiply-by-x (mod x^8 + x^4 + x^3 + x + 1)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::gf256_mul",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-gf256-mul",
+    "text": "pub fn gf256_mul(mut a: u8, mut b: u8) -> u8 Branchless GF(2^8) multiplication (fixed 8 iterations, zero secret branches)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes_sbox",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes-sbox",
+    "text": "pub fn aes_sbox(x: u8) -> u8 Branchless algebraic FIPS 197 AES S-Box (GF(2^8) inverse `x^254` + affine transform). Zero lookup tables, zero secret-dependent branches."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes128_expand_key",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes128-expand-key",
+    "text": "pub fn aes128_expand_key(key: &[u8; 16]) -> [u8; 176] FIPS 197 AES-128 key schedule (16-byte key -> 11 round keys = 176 bytes)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes256_expand_key",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes256-expand-key",
+    "text": "pub fn aes256_expand_key(key: &[u8; 32]) -> [u8; 240] FIPS 197 \u00a75.2 AES-256 key schedule (32-byte key -> 15 round keys = 240 bytes)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes128_encrypt_block",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes128-encrypt-block",
+    "text": "pub fn aes128_encrypt_block(rk: &[u8; 176], block: &[u8; 16]) -> [u8; 16] FIPS 197 AES-128 single 16-byte block encryption using expanded round keys."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes256_encrypt_block",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes256-encrypt-block",
+    "text": "pub fn aes256_encrypt_block(rk: &[u8; 240], block: &[u8; 16]) -> [u8; 16] FIPS 197 AES-256 single 16-byte block encryption using expanded round keys."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::gf128_mul",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-gf128-mul",
+    "text": "pub fn gf128_mul(x: u128, y: u128) -> u128 Branchless GF(2^128) multiplication per NIST SP 800-38D \u00a76.3 (polynomial x^128 + x^7 + x^2 + x + 1)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes128_gcm_seal",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes128-gcm-seal",
+    "text": "pub fn aes128_gcm_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> NIST SP 800-38D AES-128-GCM Seal -> returns `ciphertext || tag[16]`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes128_gcm_open",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes128-gcm-open",
+    "text": "pub fn aes128_gcm_open(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> NIST SP 800-38D AES-128-GCM Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes256_gcm_seal",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes256-gcm-seal",
+    "text": "pub fn aes256_gcm_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> NIST SP 800-38D AES-256-GCM Seal -> returns `ciphertext || tag[16]`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_aes::aes256_gcm_open",
+    "meta": "fn in crates/aes/src/lib.rt",
+    "href": "api.html#rattle-tls-aes-aes256-gcm-open",
+    "text": "pub fn aes256_gcm_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> NIST SP 800-38D AES-256-GCM Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::chacha20_block",
+    "meta": "fn in crates/crypto/src/aead.rt",
+    "href": "api.html#rattle-tls-crypto-chacha20-block",
+    "text": "pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] RFC 8439 \u00a72.3 ChaCha20 block function (64-byte keystream block)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::chacha20_xor",
+    "meta": "fn in crates/crypto/src/aead.rt",
+    "href": "api.html#rattle-tls-crypto-chacha20-xor",
+    "text": "pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &[u8]) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::poly1305_mac",
+    "meta": "fn in crates/crypto/src/aead.rt",
+    "href": "api.html#rattle-tls-crypto-poly1305-mac",
+    "text": "pub fn poly1305_mac(otk: &[u8; 32], msg: &[u8]) -> [u8; 16] RFC 8439 \u00a72.5 Poly1305 one-time authenticator (5\u00d726-bit limbs in `u64`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::chacha20_poly1305_seal",
+    "meta": "fn in crates/crypto/src/aead.rt",
+    "href": "api.html#rattle-tls-crypto-chacha20-poly1305-seal",
+    "text": "pub fn chacha20_poly1305_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> RFC 8439 \u00a72.8 AEAD Seal -> returns `ciphertext || tag[16]`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::chacha20_poly1305_open",
+    "meta": "fn in crates/crypto/src/aead.rt",
+    "href": "api.html#rattle-tls-crypto-chacha20-poly1305-open",
+    "text": "pub fn chacha20_poly1305_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> RFC 8439 \u00a72.8 AEAD Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::Fe",
+    "meta": "struct in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe",
+    "text": "pub struct Fe Field element mod `p = 2^255 - 19` in 5\u00d751-bit limbs."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::FE_ZERO",
+    "meta": "const in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-zero",
+    "text": "pub const FE_ZERO: Fe = Fe { l: [0, 0, 0, 0, 0] }; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::FE_ONE",
+    "meta": "const in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-one",
+    "text": "pub const FE_ONE: Fe = Fe { l: [1, 0, 0, 0, 0] }; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_from_u64",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-from-u64",
+    "text": "pub fn fe_from_u64(v: u64) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_carry",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-carry",
+    "text": "pub fn fe_carry(mut f: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_add",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-add",
+    "text": "pub fn fe_add(a: Fe, b: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_sub",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-sub",
+    "text": "pub fn fe_sub(a: Fe, b: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_neg",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-neg",
+    "text": "pub fn fe_neg(a: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_mul",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-mul",
+    "text": "pub fn fe_mul(a: Fe, b: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_sq",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-sq",
+    "text": "pub fn fe_sq(a: Fe) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_pow2k",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-pow2k",
+    "text": "pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_pow22523",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-pow22523",
+    "text": "pub fn fe_pow22523(z: Fe) -> Fe Compute `z^(2^252 - 3)`; shared core for both `fe_inv` and Ed25519 square root!"
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_inv",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-inv",
+    "text": "pub fn fe_inv(z: Fe) -> Fe Multiplicative inverse `z^(p - 2) mod p` (`p - 2 = 2^255 - 21 = 8 * (2^252 - 3) + 3`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_from_bytes",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-from-bytes",
+    "text": "pub fn fe_from_bytes(b: &[u8; 32]) -> Fe "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_to_bytes",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-to-bytes",
+    "text": "pub fn fe_to_bytes(f: Fe) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_cswap",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-cswap",
+    "text": "pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::fe_cselect",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-fe-cselect",
+    "text": "pub fn fe_cselect(a: Fe, b: Fe, sel: u64) -> Fe Constant-time field element conditional select: returns `b` if `sel == 1`, `a` if `sel == 0`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ct_is_zero_32",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-ct-is-zero-32",
+    "text": "pub fn ct_is_zero_32(x: &[u8; 32]) -> bool Constant-time check for all-zero 32-byte value (RFC 7748 \u00a76.1 / RFC 8446 \u00a77.4.2)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::x25519",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-x25519",
+    "text": "pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] RFC 7748 \u00a75 X25519 scalar multiplication `k * u`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::x25519_public_key",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-x25519-public-key",
+    "text": "pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::x25519_checked",
+    "meta": "fn in crates/crypto/src/curve25519.rt",
+    "href": "api.html#rattle-tls-crypto-x25519-checked",
+    "text": "pub fn x25519_checked(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> Option<[u8; 32]> RFC 7748 \u00a76.1 / RFC 8446 \u00a77.4.2 X25519 ECDH rejecting low-order all-zero shared secrets."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::sha512",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-sha512",
+    "text": "pub fn sha512(data: &[u8]) -> [u8; 64] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::sha384",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-sha384",
+    "text": "pub fn sha384(data: &[u8]) -> [u8; 48] FIPS 180-4 SHA-384 digest (used by ECDSA P-384 and RSA-SHA384 X.509 / TLS 1.3 certificates)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ct_sub_mod_l",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-ct-sub-mod-l",
+    "text": "pub fn ct_sub_mod_l(a: &mut [u64; 5]) "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ExtPoint",
+    "meta": "struct in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-extpoint",
+    "text": "pub struct ExtPoint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ed_cselect",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-ed-cselect",
+    "text": "pub fn ed_cselect(a: ExtPoint, b: ExtPoint, sel: u64) -> ExtPoint Branchless constant-time extended Edwards point conditional select."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ed25519_public_key",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-ed25519-public-key",
+    "text": "pub fn ed25519_public_key(seed: &[u8; 32]) -> [u8; 32] Derive 32-byte Ed25519 public key from a 32-byte seed (RFC 8032 \u00a75.1.5)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ed25519_sign",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-ed25519-sign",
+    "text": "pub fn ed25519_sign(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] Sign `msg` with a 32-byte Ed25519 seed (RFC 8032 \u00a75.1.6)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ed25519_verify",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-ed25519-verify",
+    "text": "pub fn ed25519_verify(pub_key: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool Verify an Ed25519 signature (RFC 8032 \u00a75.1.7) rejecting non-canonical `S >= L`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::build_self_signed_ed25519_cert",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-build-self-signed-ed25519-cert",
+    "text": "pub fn build_self_signed_ed25519_cert(seed: &[u8; 32], cn: &str) -> Vec<u8> Build a valid self-signed DER X.509 v3 Ed25519 certificate accepted by OpenSSL 3/4."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::extract_ed25519_spki_pubkey",
+    "meta": "fn in crates/crypto/src/ed25519.rt",
+    "href": "api.html#rattle-tls-crypto-extract-ed25519-spki-pubkey",
+    "text": "pub fn extract_ed25519_spki_pubkey(cert_der: &[u8]) -> Option<[u8; 32]> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::sha256",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-sha256",
+    "text": "pub fn sha256(data: &[u8]) -> [u8; 32] Compute FIPS 180-4 SHA-256 digest of `data`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::ct_eq",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-ct-eq",
+    "text": "pub fn ct_eq(a: &[u8], b: &[u8]) -> bool Constant-time slice equality."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::hmac_sha256",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-hmac-sha256",
+    "text": "pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] RFC 2104 HMAC-SHA256."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::hkdf_extract",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-hkdf-extract",
+    "text": "pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] RFC 5869 HKDF-Extract (SHA-256)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::hkdf_expand",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-hkdf-expand",
+    "text": "pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> RFC 5869 HKDF-Expand (SHA-256)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::TrafficKeys",
+    "meta": "struct in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-traffickeys",
+    "text": "pub struct TrafficKeys "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::HandshakeSecrets",
+    "meta": "struct in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-handshakesecrets",
+    "text": "pub struct HandshakeSecrets "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::AppSecrets",
+    "meta": "struct in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-appsecrets",
+    "text": "pub struct AppSecrets "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::HandshakeSecrets384",
+    "meta": "struct in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-handshakesecrets384",
+    "text": "pub struct HandshakeSecrets384 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::AppSecrets384",
+    "meta": "struct in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-appsecrets384",
+    "text": "pub struct AppSecrets384 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::make_record_nonce",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-make-record-nonce",
+    "text": "pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::hkdf_expand_label",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-hkdf-expand-label",
+    "text": "pub fn hkdf_expand_label(secret: &[u8; 32], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_secret",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-secret",
+    "text": "pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_traffic_keys",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-traffic-keys",
+    "text": "pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_traffic_keys_16",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-traffic-keys-16",
+    "text": "pub fn derive_traffic_keys_16(traffic_secret: &[u8; 32]) -> TrafficKeys "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_finished_key",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-finished-key",
+    "text": "pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::compute_verify_data",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-compute-verify-data",
+    "text": "pub fn compute_verify_data(base_secret: &[u8; 32], transcript_hash: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_handshake_secrets_with_psk",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-handshake-secrets-with-psk",
+    "text": "pub fn tls13_handshake_secrets_with_psk( psk: Option<&[u8; 32]>, shared_secret: &[u8], ch_sh_hash: &[u8; 32], ) -> HandshakeSecrets "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_handshake_secrets",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-handshake-secrets",
+    "text": "pub fn tls13_handshake_secrets(shared_secret: &[u8; 32], ch_sh_hash: &[u8; 32]) -> HandshakeSecrets "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_app_secrets",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-app-secrets",
+    "text": "pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]) -> AppSecrets "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_update_traffic_secret",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-update-traffic-secret",
+    "text": "pub fn tls13_update_traffic_secret(secret: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_resumption_master_secret",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-resumption-master-secret",
+    "text": "pub fn derive_resumption_master_secret(master_secret: &[u8; 32], client_fin_hash: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_psk_from_nonce",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-psk-from-nonce",
+    "text": "pub fn derive_psk_from_nonce(resumption_master: &[u8; 32], ticket_nonce: &[u8]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_resumption_binder_key",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-resumption-binder-key",
+    "text": "pub fn derive_resumption_binder_key(psk: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::compute_psk_binder",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-compute-psk-binder",
+    "text": "pub fn compute_psk_binder(psk: &[u8; 32], partial_ch_hash: &[u8; 32]) -> [u8; 32] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::hmac_sha384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-hmac-sha384",
+    "text": "pub fn hmac_sha384(key: &[u8], msg: &[u8]) -> [u8; 48] RFC 2104 HMAC-SHA384 (128-byte block size, 48-byte MAC)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::hkdf_extract_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-hkdf-extract-384",
+    "text": "pub fn hkdf_extract_384(salt: &[u8], ikm: &[u8]) -> [u8; 48] RFC 5869 HKDF-Extract (SHA-384)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::hkdf_expand_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-hkdf-expand-384",
+    "text": "pub fn hkdf_expand_384(prk: &[u8; 48], info: &[u8], out_len: usize) -> Vec<u8> RFC 5869 HKDF-Expand (SHA-384)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::hkdf_expand_label_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-hkdf-expand-label-384",
+    "text": "pub fn hkdf_expand_label_384(secret: &[u8; 48], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_secret_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-secret-384",
+    "text": "pub fn derive_secret_384(secret: &[u8; 48], label: &[u8], transcript_hash: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_traffic_keys_aes256",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-traffic-keys-aes256",
+    "text": "pub fn derive_traffic_keys_aes256(traffic_secret: &[u8; 48]) -> TrafficKeys "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_finished_key_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-finished-key-384",
+    "text": "pub fn derive_finished_key_384(base_secret: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::compute_verify_data_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-compute-verify-data-384",
+    "text": "pub fn compute_verify_data_384(base_secret: &[u8; 48], transcript_hash: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_handshake_secrets_with_psk_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-handshake-secrets-with-psk-384",
+    "text": "pub fn tls13_handshake_secrets_with_psk_384( psk: Option<&[u8; 48]>, shared_secret: &[u8], ch_sh_hash: &[u8; 48], ) -> HandshakeSecrets384 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_handshake_secrets_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-handshake-secrets-384",
+    "text": "pub fn tls13_handshake_secrets_384(shared_secret: &[u8], ch_sh_hash: &[u8; 48]) -> HandshakeSecrets384 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_app_secrets_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-app-secrets-384",
+    "text": "pub fn tls13_app_secrets_384(handshake_secret: &[u8; 48], server_fin_hash: &[u8; 48]) -> AppSecrets384 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::tls13_update_traffic_secret_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-tls13-update-traffic-secret-384",
+    "text": "pub fn tls13_update_traffic_secret_384(secret: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_resumption_master_secret_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-resumption-master-secret-384",
+    "text": "pub fn derive_resumption_master_secret_384(master_secret: &[u8; 48], client_fin_hash: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_psk_from_nonce_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-psk-from-nonce-384",
+    "text": "pub fn derive_psk_from_nonce_384(resumption_master: &[u8; 48], ticket_nonce: &[u8]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::derive_resumption_binder_key_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-derive-resumption-binder-key-384",
+    "text": "pub fn derive_resumption_binder_key_384(psk: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_kdf::compute_psk_binder_384",
+    "meta": "fn in crates/kdf/src/lib.rt",
+    "href": "api.html#rattle-tls-kdf-compute-psk-binder-384",
+    "text": "pub fn compute_psk_binder_384(psk: &[u8; 48], partial_ch_hash: &[u8; 48]) -> [u8; 48] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_ct_select",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-ct-select",
+    "text": "pub fn p256_ct_select(a: &[u32; 8], b: &[u32; 8], sel: u32) -> [u32; 8] Branchless constant-time 256-bit select: returns `b` if `sel == 1`, `a` if `sel == 0`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_ct_is_zero",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-ct-is-zero",
+    "text": "pub fn p256_ct_is_zero(a: &[u32; 8]) -> u32 Branchless constant-time check for zero (`1` if `a == 0`, `0` otherwise)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_ct_eq",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-ct-eq",
+    "text": "pub fn p256_ct_eq(a: &[u32; 8], b: &[u32; 8]) -> u32 Branchless constant-time equality (`1` if `a == b`, `0` otherwise)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::P256Point",
+    "meta": "struct in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256point",
+    "text": "pub struct P256Point Projective P-256 point `(X : Y : Z)` in Montgomery representation; infinity is `(0 : 1_m : 0)`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_infinity",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-infinity",
+    "text": "pub fn p256_infinity() -> P256Point "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_generator",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-generator",
+    "text": "pub fn p256_generator() -> P256Point "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_pt_cselect",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-pt-cselect",
+    "text": "pub fn p256_pt_cselect(a: P256Point, b: P256Point, sel: u32) -> P256Point Branchless constant-time P-256 projective point select."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_complete_add",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-complete-add",
+    "text": "pub fn p256_complete_add(p1: P256Point, p2: P256Point) -> P256Point Renes-Costello-Batina (2015, Algorithm 4) complete addition for prime-order curves with `a = -3`. 100% branchless, zero exceptional cases (handles `P + O`, `O + Q`, `P + P`, `P - P`, `O + O`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_scalar_mul_ct",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-scalar-mul-ct",
+    "text": "pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point Branchless constant-time scalar multiplication `scalar * pt` (fixed 256 iterations)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_is_valid_scalar",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-is-valid-scalar",
+    "text": "pub fn p256_is_valid_scalar(scalar_be: &[u8; 32]) -> bool Validate scalar `1 <= s < n` (constant-time)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_decode_uncompressed",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-decode-uncompressed",
+    "text": "pub fn p256_decode_uncompressed(bytes: &[u8]) -> Option<P256Point> Decode SEC1 uncompressed P-256 point `0x04 || X(32) || Y(32)` with strict range & on-curve check."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_encode_uncompressed",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-encode-uncompressed",
+    "text": "pub fn p256_encode_uncompressed(pt: P256Point) -> Option<[u8; 65]> Encode a projective P-256 point to SEC1 uncompressed `0x04 || X || Y` (rejects infinity)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_ecdhe_public_key",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-ecdhe-public-key",
+    "text": "pub fn p256_ecdhe_public_key(priv_be: &[u8; 32]) -> Option<[u8; 65]> Compute P-256 ECDHE public key (`0x04 || X || Y`) from 32-byte big-endian private scalar."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_ecdhe_shared_secret",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-ecdhe-shared-secret",
+    "text": "pub fn p256_ecdhe_shared_secret(priv_be: &[u8; 32], peer_pub: &[u8]) -> Option<[u8; 32]> Compute P-256 ECDHE 32-byte shared secret (`x`-coordinate of `priv * peer_pub`). Rejects invalid scalars, off-curve peer points, and point at infinity."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::p256_derive_keypair_from_seed",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-p256-derive-keypair-from-seed",
+    "text": "pub fn p256_derive_keypair_from_seed(seed32: &[u8; 32]) -> ([u8; 32], [u8; 65]) Derive a guaranteed-valid P-256 ephemeral keypair (`1 <= d < n`) from 32 bytes of entropy."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::encode_der_ecdsa_sig",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-encode-der-ecdsa-sig",
+    "text": "pub fn encode_der_ecdsa_sig(r_be: &[u8; 32], s_be: &[u8; 32]) -> Vec<u8> Canonical DER `SEQUENCE { INTEGER r, INTEGER s }` encoder for ECDSA P-256 signatures."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::ecdsa_p256_sign_hash_raw",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-ecdsa-p256-sign-hash-raw",
+    "text": "pub fn ecdsa_p256_sign_hash_raw(priv_be: &[u8; 32], hash: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> RFC 6979 \u00a73.2 deterministic ECDSA P-256 signature over a 32-byte hash -> raw `(r, s)` big-endian."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::ecdsa_p256_sign",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-ecdsa-p256-sign",
+    "text": "pub fn ecdsa_p256_sign(priv_be: &[u8; 32], msg: &[u8]) -> Option<Vec<u8>> RFC 6979 deterministic ECDSA P-256 signing (`ecdsa_secp256r1_sha256`, `0x0403`) -> DER signature."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_p256::parse_p256_private_key",
+    "meta": "fn in crates/p256/src/lib.rt",
+    "href": "api.html#rattle-tls-p256-parse-p256-private-key",
+    "text": "pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]> Parse a P-256 private key from either PKCS#8 (`PRIVATE KEY`) or SEC1 (`EC PRIVATE KEY`) DER."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint",
+    "meta": "struct in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint",
+    "text": "pub struct BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::zero",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-zero",
+    "text": "pub fn zero() -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::one",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-one",
+    "text": "pub fn one() -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::is_zero",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-is-zero",
+    "text": "pub fn is_zero(&self) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::trim",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-trim",
+    "text": "pub fn trim(&mut self) "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::from_be_bytes",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-from-be-bytes",
+    "text": "pub fn from_be_bytes(b: &[u8]) -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::to_be_bytes_padded",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-to-be-bytes-padded",
+    "text": "pub fn to_be_bytes_padded(&self, len: usize) -> Vec<u8> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::bit_len",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-bit-len",
+    "text": "pub fn bit_len(&self) -> usize "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::bit",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-bit",
+    "text": "pub fn bit(&self, idx: usize) -> u32 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::cmp_u",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-cmp-u",
+    "text": "pub fn cmp_u(&self, o: &BigUint) -> i32 "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::sub_u",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-sub-u",
+    "text": "pub fn sub_u(&self, o: &BigUint) -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::shl1_add_bit",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-shl1-add-bit",
+    "text": "pub fn shl1_add_bit(&mut self, bit: u32) "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::BigUint::rem_u",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-biguint-rem-u",
+    "text": "pub fn rem_u(&self, m: &BigUint) -> BigUint Exact remainder `self mod m` (assumes `!m.is_zero()`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx",
+    "meta": "struct in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx",
+    "text": "pub struct MontCtx CIOS Montgomery modular arithmetic context for any odd modulus `m`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::new",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-new",
+    "text": "pub fn new(modulus: &BigUint) -> Option<MontCtx> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::zero_mont",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-zero-mont",
+    "text": "pub fn zero_mont(&self) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::one_mont",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-one-mont",
+    "text": "pub fn one_mont(&self) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::is_zero_mont",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-is-zero-mont",
+    "text": "pub fn is_zero_mont(&self, a: &[u32]) -> bool "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::mont_mul",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-mont-mul",
+    "text": "pub fn mont_mul(&self, a: &[u32], b: &[u32]) -> Vec<u32> CIOS Montgomery multiplication: returns `a * b * R^{-1} mod m` in `k` limbs (`< m`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::mont_add",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-mont-add",
+    "text": "pub fn mont_add(&self, a: &[u32], b: &[u32]) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::mont_sub",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-mont-sub",
+    "text": "pub fn mont_sub(&self, a: &[u32], b: &[u32]) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::to_mont",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-to-mont",
+    "text": "pub fn to_mont(&self, x: &BigUint) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::from_mont",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-from-mont",
+    "text": "pub fn from_mont(&self, xm: &[u32]) -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::mont_pow_raw",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-mont-pow-raw",
+    "text": "pub fn mont_pow_raw(&self, base_m: &[u32], exp: &BigUint) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::MontCtx::mod_pow",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-montctx-mod-pow",
+    "text": "pub fn mod_pow(&self, base: &BigUint, exp: &BigUint) -> BigUint "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::pad_limbs",
+    "meta": "fn in crates/sig/src/bigint.rt",
+    "href": "api.html#rattle-tls-sig-pad-limbs",
+    "text": "pub fn pad_limbs(src: &[u32], k: usize) -> Vec<u32> "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P256_P",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p256-p",
+    "text": "pub const P256_P: [u8; 32] = [ 0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P256_N",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p256-n",
+    "text": "pub const P256_N: [u8; 32] = [ 0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, 0xbc,0xe6,0xfa,0xad,0xa7,0x17,0x9e,0x84,0xf3,0xb9,0xca,0xc2,0xfc,0x63,0x25,0x51, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P256_B",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p256-b",
+    "text": "pub const P256_B: [u8; 32] = [ 0x5a,0xc6,0x35,0xd8,0xaa,0x3a,0x93,0xe7,0xb3,0xeb,0xbd,0x55,0x76,0x98,0x86,0xbc, 0x65,0x1d,0x06,0xb0,0xcc,0x53,0xb0,0xf6,0x3b,0xce,0x3c,0x3e,0x27,0xd2,0x60,0x4b, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P256_GX",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p256-gx",
+    "text": "pub const P256_GX: [u8; 32] = [ 0x6b,0x17,0xd1,0xf2,0xe1,0x2c,0x42,0x47,0xf8,0xbc,0xe6,0xe5,0x63,0xa4,0x40,0xf2, 0x77,0x03,0x7d,0x81,0x2d,0xeb,0x33,0xa0,0xf4,0xa1,0x39,0x45,0xd8,0x98,0xc2,0x96, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P256_GY",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p256-gy",
+    "text": "pub const P256_GY: [u8; 32] = [ 0x4f,0xe3,0x42,0xe2,0xfe,0x1a,0x7f,0x9b,0x8e,0xe7,0xeb,0x4a,0x7c,0x0f,0x9e,0x16, 0x2b,0xce,0x33,0x57,0x6b,0x31,0x5e,0xce,0xcb,0xb6,0x40,0x68,0x37,0xbf,0x51,0xf5, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P384_P",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p384-p",
+    "text": "pub const P384_P: [u8; 48] = [ 0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, 0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xfe, 0xff,0xff,0xff,0xff,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P384_N",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p384-n",
+    "text": "pub const P384_N: [u8; 48] = [ 0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, 0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xc7,0x63,0x4d,0x81,0xf4,0x37,0x2d,0xdf, 0x58,0x1a,0x0d,0xb2,0x48,0xb0,0xa7,0x7a,0xec,0xec,0x19,0x6a,0xcc,0xc5,0x29,0x73, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P384_B",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p384-b",
+    "text": "pub const P384_B: [u8; 48] = [ 0xb3,0x31,0x2f,0xa7,0xe2,0x3e,0xe7,0xe4,0x98,0x8e,0x05,0x6b,0xe3,0xf8,0x2d,0x19, 0x18,0x1d,0x9c,0x6e,0xfe,0x81,0x41,0x12,0x03,0x14,0x08,0x8f,0x50,0x13,0x87,0x5a, 0xc6,0x56,0x39,0x8d,0x8a,0x2e,0xd1,0x9d,0x2a,0x85,0xc8,0xed,0xd3,0xec,0x2a,0xef, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P384_GX",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p384-gx",
+    "text": "pub const P384_GX: [u8; 48] = [ 0xaa,0x87,0xca,0x22,0xbe,0x8b,0x05,0x37,0x8e,0xb1,0xc7,0x1e,0xf3,0x20,0xad,0x74, 0x6e,0x1d,0x3b,0x62,0x8b,0xa7,0x9b,0x98,0x59,0xf7,0x41,0xe0,0x82,0x54,0x2a,0x38, 0x55,0x02,0xf2,0x5d,0xbf,0x55,0x29,0x6c,0x3a,0x54,0x5e,0x38,0x72,0x76,0x0a,0xb7, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::P384_GY",
+    "meta": "const in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-p384-gy",
+    "text": "pub const P384_GY: [u8; 48] = [ 0x36,0x17,0xde,0x4a,0x96,0x26,0x2c,0x6f,0x5d,0x9e,0x98,0xbf,0x92,0x92,0xdc,0x29, 0xf8,0xf4,0x1d,0xbd,0x28,0x9a,0x14,0x7c,0xe9,0xda,0x31,0x13,0xb5,0xf0,0xb8,0xc0, 0x0a,0x60,0xb1,0xce,0x1d,0x7e,0x81,0x9d,0x7a,0x43,0x1d,0x7c,0x90,0xea,0x0e,0x5f, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::decode_der_ecdsa_sig",
+    "meta": "fn in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-decode-der-ecdsa-sig",
+    "text": "pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> Parse strict canonical DER-encoded ECDSA signature `SEQUENCE { INTEGER r, INTEGER s }`. Rejects non-minimal lengths, negative integers, superfluous leading zeros, and trailing bytes."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::ecdsa_p256_verify_hash",
+    "meta": "fn in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-ecdsa-p256-verify-hash",
+    "text": "pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool Verify an ECDSA P-256 signature over a precomputed 32-byte SHA-256 digest."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::ecdsa_p256_verify",
+    "meta": "fn in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-ecdsa-p256-verify",
+    "text": "pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-256 (`ecdsa_secp256r1_sha256`, `0x0403`) DER signature over `msg`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::ecdsa_p384_verify_hash",
+    "meta": "fn in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-ecdsa-p384-verify-hash",
+    "text": "pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool Verify an ECDSA P-384 signature over a precomputed 48-byte SHA-384 digest."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::ecdsa_p384_verify",
+    "meta": "fn in crates/sig/src/ecdsa.rt",
+    "href": "api.html#rattle-tls-sig-ecdsa-p384-verify",
+    "text": "pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-384 (`ecdsa_secp384r1_sha384`, `0x0503`) DER signature over `msg`."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::RSA_MIN_MODULUS_BYTES",
+    "meta": "const in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-min-modulus-bytes",
+    "text": "pub const RSA_MIN_MODULUS_BYTES: usize = 128; // >= 1024-bit pub const RSA_MAX_MODULUS_BYTES: usize = 512; // <= 4096-bit const DIGEST_INFO_SHA256: [u8; 19] = [ 0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20, ]; "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::rsa_pkcs1_sha256_verify",
+    "meta": "fn in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-pkcs1-sha256-verify",
+    "text": "pub fn rsa_pkcs1_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PKCS1-v1_5 with SHA-256 (`sha256WithRSAEncryption`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::rsa_pkcs1_sha384_verify",
+    "meta": "fn in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-pkcs1-sha384-verify",
+    "text": "pub fn rsa_pkcs1_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PKCS1-v1_5 with SHA-384 (`sha384WithRSAEncryption`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::rsa_pss_sha256_verify",
+    "meta": "fn in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-pss-sha256-verify",
+    "text": "pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-256 (`rsa_pss_rsae_sha256 = 0x0804`, `salt_len = 32`)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::rsa_pss_sha384_verify",
+    "meta": "fn in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-pss-sha384-verify",
+    "text": "pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-384 (`rsa_pss_rsae_sha384 = 0x0805`, `salt_len = 48`)."
+  }
+]

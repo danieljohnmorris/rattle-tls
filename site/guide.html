@@ -1,118 +1,12 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Guide — rattle-tls</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <meta http-equiv="refresh" content="0; url=manual/index.html">
+  <link rel="canonical" href="manual/index.html">
+  <title>Redirecting to Getting Started | rattle-tls</title>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">0.4.0</span></a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="index.html">Overview</a>
-        <a href="guide.html" class="current">Guide</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="security.html">Security</a>
-        <span class="nav-sep" aria-hidden="true"></span>
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </nav>
-    </div>
-  </header>
-
-  <main class="container doc-page">
-    <h1>Guide and interoperability</h1>
-    <p><code>rattle-tls</code> wraps any transport implementing <code>rattle_async_core::traits::{AsyncRead, AsyncWrite}</code>, including real TCP sockets and <code>SimCluster</code> virtual streams.</p>
-
-    <h2>Client and server configuration</h2>
-    <div class="code-tabs">
-      <div class="tab-bar" role="tablist">
-        <button class="tab-btn" role="tab" aria-selected="true" data-tab="client">System roots client</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="server">ECDSA P-256 server</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="mtls">Mutual TLS</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="psk">1-RTT PSK resume</button>
-      </div>
-      <div class="tab-panel active" data-panel="client">
-<pre>// Loads OS roots (/etc/ssl/cert.pem or /etc/ssl/certs/ca-certificates.crt)
-// and draws fresh per-handshake entropy via getrandom.
-let cfg = ClientConfig::new("example.com")?
-    .with_alpn_http11();
-let pin mut tls = TlsConnector::new(cfg).connect(tcp).await?;</pre>
-      </div>
-      <div class="tab-panel" data-panel="server">
-<pre>// Load standard OpenSSL or Let's Encrypt ECDSA P-256 PEM chain + PKCS#8/SEC1 key.
-let cfg = ServerConfig::from_pem_ecdsa_p256(&amp;cert_pem, &amp;key_pem)?;
-let acceptor = TlsAcceptor::new(cfg);
-let pin mut tls = acceptor.accept(tcp).await?;</pre>
-      </div>
-      <div class="tab-panel" data-panel="mtls">
-<pre>// Server requires a client certificate chained to `client_ca_store`:
-let srv_cfg = ServerConfig::from_pem_ed25519(&amp;srv_cert, &amp;srv_key)?
-    .with_client_ca_roots(client_ca_store);
-
-// Client presents its certificate + CertificateVerify in response to CertificateRequest:
-let cli_cfg = ClientConfig::with_root_store("service.internal", srv_ca_store)?
-    .with_client_cert_ed25519(cli_cert_der, cli_seed_32);</pre>
-      </div>
-      <div class="tab-panel" data-panel="psk">
-<pre>// First connection captures a NewSessionTicket from the server:
-let mut ticket: Option&lt;SessionTicket&gt; = None;
-// ... read response so post-handshake NewSessionTicket arrives ...
-if let Some(t) = tls.take_session_ticket() { ticket = Some(t); }
-
-// Subsequent connection offers pre_shared_key + RFC 8446 binder:
-let cfg2 = ClientConfig::with_root_store("example.com", store)?
-    .with_session_ticket(ticket.unwrap());
-let tls2 = TlsConnector::new(cfg2).connect(tcp2).await?;
-assert!(tls2.was_psk_resumed());</pre>
-      </div>
-    </div>
-
-    <h2>OpenSSL 4.1.0 interop matrix (11 scenarios)</h2>
-    <p>Run <code>bash scripts/test_openssl_interop.sh</code> to verify live wire interoperability across both directions:</p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>#</th><th>Scenario</th><th>Suite / group / feature</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>1–2</td><td>Client &amp; server bidirectional</td><td><code>TLS_AES_128_GCM_SHA256</code> (<code>0x1301</code>) + ALPN <code>h2</code></td></tr>
-          <tr><td>3–4</td><td>Client &amp; server bidirectional</td><td><code>TLS_AES_256_GCM_SHA384</code> (<code>0x1302</code>)</td></tr>
-          <tr><td>5–6</td><td>Client &amp; server bidirectional</td><td><code>TLS_CHACHA20_POLY1305_SHA256</code> (<code>0x1303</code>)</td></tr>
-          <tr><td>7</td><td><code>rattle-tls</code> client to <code>openssl s_server -groups P-256</code></td><td><code>HelloRetryRequest</code> + P-256 ECDHE (<code>0x0017</code>)</td></tr>
-          <tr><td>8</td><td><code>openssl s_client -CAfile</code> to <code>rattle-tls</code> server</td><td>ECDSA P-256 PEM server signing (RFC 6979)</td></tr>
-          <tr><td>9–10</td><td>Mutual TLS (both directions)</td><td><code>CertificateRequest</code> + client <code>CertificateVerify</code></td></tr>
-          <tr><td>11</td><td>1-RTT PSK resumption against <code>openssl s_server</code></td><td><code>NewSessionTicket</code> capture + binder resumption + fail-closed <code>UnknownIssuer</code> check</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h2>Running the test suites</h2>
-<pre>python3 scripts/ci_check.py
-python3 scripts/prove.py --suite all --negative
-python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos
-./build/test_wycheproof_kats-arm64-macos
-./build/test_tls_fail_closed-arm64-macos
-./build/https_get-arm64-macos --test-suite
-bash scripts/test_openssl_interop.sh</pre>
-  </main>
-
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div>rattle-tls 0.4.0 · Apache-2.0</div>
-      <div class="footer-links">
-        <a href="index.html">Overview</a>
-        <a href="proofs.html">Proofs</a>
-        <a href="security.html">Security</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
-      </div>
-    </div>
-  </footer>
-  <script src="app.js"></script>
+  <p>Redirecting to <a href="manual/index.html">manual/index.html</a>...</p>
 </body>
 </html>
