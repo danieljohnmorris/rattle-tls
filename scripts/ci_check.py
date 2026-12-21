@@ -3,13 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """CI & guardrail verification script for `rattle-tls`."""
 
+import json
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CRATES = ["core", "wire", "aes", "crypto", "kdf", "p256", "sig", "x509", "record", "handshake", "tls"]
+CRATES = ["core", "wire", "aes", "crypto", "kdf", "mlkem", "p256", "sig", "x509", "record", "handshake", "tls"]
 MAX_LOC = 1000
-BANNED_RT = ["Pin::new_unchecked", "get_unchecked_mut", "Waker::from_raw", "RawWaker"]
+BANNED_RT = ["Pin::new_unchecked", "get_unchecked_mut", "Waker::from_raw", "RawWaker", "static AtomicU64"]
+BANNED_HYPE = ["tokio-surpassing", "world-class", "flagship", "production-grade", "cutting-edge", "next-gen", "battle-tested"]
 BANNED_ANTT = ["sorry", "admit", "postulate"]
 
 
@@ -20,10 +22,18 @@ def main() -> None:
     for rel in manifests:
         p = ROOT / rel
         assert p.exists(), f"missing {rel}"
-        d = tomllib.loads(p.read_text(encoding="utf-8"))
+        raw = p.read_text(encoding="utf-8")
+        for hw in BANNED_HYPE:
+            assert hw not in raw.lower(), f"banned hype {hw!r} in {rel}"
+        d = tomllib.loads(raw)
         v = d.get("seed", d.get("package", {})).get("version")
         assert v == ver, f"{rel} version {v} != {ver}"
-    assert (ROOT / "rattlebell.json").exists() and (ROOT / "MODULE.bazel").exists()
+    rb_raw = (ROOT / "rattlebell.json").read_text(encoding="utf-8")
+    rb = json.loads(rb_raw)
+    assert rb["version"] == ver, f"rattlebell.json version {rb['version']} != {ver}"
+    for hw in BANNED_HYPE:
+        assert hw not in rb_raw.lower(), f"banned hype {hw!r} in rattlebell.json"
+    assert (ROOT / "MODULE.bazel").exists()
     rs = list((ROOT / "crates").rglob("*.rs")) + list((ROOT / "examples").rglob("*.rs"))
     assert not rs, f"found .rs files: {rs}"
 
@@ -40,14 +50,14 @@ def main() -> None:
                     assert tok not in code, f"banned {tok} in {rt}:{i}"
         assert loc <= MAX_LOC, f"crates/{c} is {loc} LOC > {MAX_LOC}"
         total += loc
-        print(f"[ci] PASS: crates/{c:<8} {loc:>4} / {MAX_LOC} LOC")
+        print(f"[ci] PASS: crates/{c:<10} {loc:>4} / {MAX_LOC} LOC")
 
     for antt in sorted((ROOT / "crates").rglob("*.antt")):
         for line in antt.read_text(encoding="utf-8").splitlines():
             words = line.split("--", 1)[0].split()
             for tok in BANNED_ANTT:
                 assert tok not in words, f"banned {tok} in {antt}"
-    print(f"[ci] PASS: rattle-tls v{ver} ({total} total LOC, {len(CRATES)} crates <= {MAX_LOC}, all manifests valid, 0 banned tokens)")
+    print(f"[ci] PASS: rattle-tls v{ver} ({total} total LOC, {len(CRATES)} crates <= {MAX_LOC}, all manifests valid, 0 banned tokens, 0 hype)")
 
 
 if __name__ == "__main__":

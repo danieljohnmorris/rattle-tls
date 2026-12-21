@@ -2,6 +2,17 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## [0.5.0] - 2026-12-21
+
+### Added
+- Hybrid post-quantum key exchange `X25519MLKEM768` (`0x11ec`, RFC 10024 / FIPS 203 ML-KEM-768 + FIPS 202 SHA3/SHAKE) in `rattle_tls_mlkem` (`crates/mlkem`), enabled by default with 1-RTT classical `X25519` fallback and verified live bidirectionally against OpenSSL 4.1.0 (13/13 scenarios) and Cloudflare (`example.com`, `maraca.dev`).
+- Constant-time `mlkem_ct_select_32` added to `scripts/check_ct_asm.py` (14/14 ARM64 primitives verified with zero secret-dependent branches).
+- Synchronous TLS 1.3 transport (`rattle_tls::sync::TlsStream::connect(host, port)`) portable across `arm64-macos`, `aarch64-linux`, and `x86_64-linux` with zero async runtime required.
+- Ergonomic async helpers: `rattle_tls::connect_stream`, `ServerConfig::from_pem_files`, direct `TlsStream::{read, read_exact, write, write_all, flush, shutdown}`, and `negotiated_group_name()` / `negotiated_cipher_name()`.
+- Pluggable `CryptoProvider` (`default_provider`, `classical_provider`, `aes_gcm_only_provider`) and `ServerCertVerifier` (`WebPkiServerVerifier`, `PinnedCertVerifier`).
+- Runnable CLI tools `examples/tls_client` and `examples/tls_server`, plus `tests/test_pq_and_sync.rt`.
+- Maintainer docs (`ROADMAP.md`, `BENCHMARKING.md`, `CODE_OF_CONDUCT.md`, `docs/claims.md`), bespoke SVG wordmarks, and a 7-chapter TLS engineering manual site.
+
 ## [0.4.0] - 2026-12-20
 
 ### Security

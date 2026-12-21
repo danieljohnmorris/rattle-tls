@@ -1,9 +1,9 @@
 [seed]
 name = "rattle_tls_aes"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2026"
 kind = "lib"
-description = "Pure-Rattle branchless constant-time AES-128-GCM and AES-256-GCM AEAD (0x1301/0x1302)."
+description = "Branchless FIPS 197 AES-128/AES-256 and NIST SP 800-38D GCM AEAD in Rattle."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
 keywords = ["tls", "tls13", "antt", "verified", "constant-time"]

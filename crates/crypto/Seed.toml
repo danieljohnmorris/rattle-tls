@@ -1,9 +1,9 @@
 [seed]
 name = "rattle_tls_crypto"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2026"
 kind = "lib"
-description = "Pure-Rattle branchless SHA-256/384/512, ChaCha20-Poly1305, X25519, Ed25519, strict DER SPKI."
+description = "Branchless SHA-256/384/512, ChaCha20-Poly1305, X25519, Ed25519, and strict DER SPKI parsing in Rattle."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
 keywords = ["tls", "tls13", "antt", "verified", "constant-time"]

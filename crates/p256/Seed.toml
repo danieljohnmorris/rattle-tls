@@ -1,9 +1,9 @@
 [seed]
 name = "rattle_tls_p256"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2026"
 kind = "lib"
-description = "Pure-Rattle branchless constant-time fixed-width P-256 (RCB complete add, ECDHE, RFC 6979 ECDSA)."
+description = "Branchless fixed-width Montgomery P-256 ECDHE and RFC 6979 ECDSA signing in Rattle."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
 keywords = ["tls", "tls13", "antt", "verified", "constant-time"]
@@ -12,4 +12,4 @@ keywords = ["tls", "tls13", "antt", "verified", "constant-time"]
 rattle = "0.1.0"
 
 [dependencies]
-rattle_tls_crypto = "^0.4.0"
+rattle_tls_crypto = "^0.5.0"

@@ -40,7 +40,7 @@ Every negative mutation test injects a deliberate bug into a temporary copy of t
 
 ## Disassembly constant-time verification
 
-AnTT proves functional safety invariants, not hardware timing side-channel freedom. To check compiled machine code for secret-dependent branches, `scripts/check_ct_asm.py` disassembles `-O3` binaries for both `arm64-macos` (`otool -tV`) and `aarch64-linux` (`objdump -d`) and checks 13 cryptographic primitives (`xtime`, `gf256_mul`, `aes_sbox`, `gf128_mul`, `ct_eq_16`, `fe_cswap`, `fe_cselect`, `ct_is_zero_32`, `ed_cselect`, `ct_sub_mod_l`, `poly1305_mac`, `p256_ct_select`, `p256_ct_eq`) for zero secret-dependent conditional branches.
+AnTT proves functional safety invariants, not hardware timing side-channel freedom. To check compiled machine code for secret-dependent branches, `scripts/check_ct_asm.py` disassembles `-O3` binaries for both `arm64-macos` (`otool -tV`) and `aarch64-linux` (`objdump -d`) and checks 14 cryptographic primitives (`xtime`, `gf256_mul`, `gf128_mul`, `aes_sbox`, `fe_cswap`, `fe_cselect`, `ct_sub_mod_l`, `ed_cselect`, `p256_ct_select`, `p256_ct_is_zero`, `p256_ct_eq`, `p256_pt_cselect`, `p256_complete_add`, `mlkem_ct_select_32`) for zero secret-dependent conditional branches.
 
 ## Reproducing locally
 
@@ -51,7 +51,7 @@ python3 scripts/prove.py --suite all --target aarch64-linux --negative
 python3 scripts/prove.py --suite all --target x86_64-linux --negative
 
 # Build and inspect ARM64 disassembly for constant-time primitives
-python3 scripts/build.py tests/ct_asm_probe.rt --target arm64-macos --o3 -o build/ct_asm_probe-arm64-macos
+python3 scripts/build.py tests/ct_asm_probe.rt --target arm64-macos -o build/ct_asm_probe-arm64-macos
 python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos
 
 # Run offline Wycheproof, NIST SP 800-38D, and RFC crypto vectors

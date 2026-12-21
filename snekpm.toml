@@ -1,9 +1,9 @@
 [package]
 name = "rattle_tls"
-version = "0.4.0"
+version = "0.5.0"
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
-description = "Pure-Rattle, zero-C, branchless constant-time, AnTT-verified TLS 1.3 (RFC 8446) over rattle-async."
+description = "TLS 1.3 (RFC 8446) client and server library for Rattle with WebPKI X.509 verification, X25519MLKEM768 hybrid key exchange, and async/sync APIs."
 root = "crates/tls/src/lib.rt"
 
 [proof]
