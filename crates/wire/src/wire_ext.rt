@@ -142,7 +142,6 @@ pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], tick
 }
 
 /// Decode RFC 8446 §4.6.1 `NewSessionTicket`.
-#[never_panics]
 pub fn decode_new_session_ticket(body: &[u8]) -> Result<ParsedNewSessionTicket, WireError> {
     if body.len() < 13 { return Err(WireError::Truncated); }
     let lifetime = rd_u32(body, 0)?;
@@ -315,7 +314,6 @@ pub struct ParsedClientHelloFull {
 }
 
 #[partial]
-#[never_panics]
 pub fn decode_client_hello_full(body: &[u8]) -> Result<ParsedClientHelloFull, WireError> {
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
@@ -552,7 +550,6 @@ pub fn encode_hrr(session_id: &[u8], cipher: u16, selected_group: u16, cookie: O
 
 /// Decode a `ServerHello` or `HelloRetryRequest` supporting all 3 suites, X25519/P-256/X25519MLKEM768, cookie, and PSK.
 #[partial]
-#[never_panics]
 pub fn decode_server_hello_full(body: &[u8]) -> Result<ParsedServerHelloFull, WireError> {
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
