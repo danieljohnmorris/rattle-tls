@@ -269,25 +269,27 @@ impl MontCtx {
                 c = sum >> 32;
                 j = j.saturating_add(1);
             }
-            if k.saturating_add(1) < t.len() {
+            let k1 = k.saturating_add(1);
+            if k1 < t.len() && k < k1 {
                 let sk = (t[k] as u64).wrapping_add(c);
                 t[k] = (sk & 0xffff_ffff) as u32;
-                t[k + 1] = ((sk >> 32) & 0xffff_ffff) as u32;
+                t[k1] = ((sk >> 32) & 0xffff_ffff) as u32;
             }
+            if t.is_empty() { return Vec::new(); }
             let u = t[0].wrapping_mul(self.n0_inv) as u64;
             let mut c2: u64 = ((t[0] as u64).wrapping_add(u.wrapping_mul(self.m[0] as u64))) >> 32;
             let mut j2: usize = 1;
-            while j2 < k && j2 < t.len() && j2 < self.m.len() {
+            while j2 >= 1 && j2 < k && j2 < t.len() && j2 < self.m.len() {
                 let sum = (t[j2] as u64).wrapping_add(u.wrapping_mul(self.m[j2] as u64)).wrapping_add(c2);
                 t[j2 - 1] = (sum & 0xffff_ffff) as u32;
                 c2 = sum >> 32;
                 j2 = j2.saturating_add(1);
             }
-            if k.saturating_add(1) < t.len() {
+            if k1 < t.len() && k < k1 {
                 let sk2 = (t[k] as u64).wrapping_add(c2);
                 t[k - 1] = (sk2 & 0xffff_ffff) as u32;
-                t[k] = ((t[k + 1] as u64).wrapping_add(sk2 >> 32) & 0xffff_ffff) as u32;
-                t[k + 1] = 0;
+                t[k] = ((t[k1] as u64).wrapping_add(sk2 >> 32) & 0xffff_ffff) as u32;
+                t[k1] = 0;
             }
             i = i.saturating_add(1);
         }
