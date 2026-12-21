@@ -548,7 +548,7 @@ fn parse_sec1_ec_key(der: &[u8]) -> Option<[u8; 32]> {
     let (t0, s0, e0) = read_der_tlv(der, 0)?;
     if t0 != 0x30 || e0 != der.len() { return None; }
     let (tv, sv, ev) = read_der_tlv(der, s0)?;
-    if tv != 0x02 || ev - sv != 1 || der[sv] != 1 { return None; }
+    if tv != 0x02 || sv >= ev || ev > der.len() || ev - sv != 1 || der[sv] != 1 { return None; }
     let (tk, sk, ek) = read_der_tlv(der, ev)?;
     if tk != 0x04 || ek > e0 || ek < sk || ek - sk > 32 || ek == sk { return None; }
     let mut priv_be = [0u8; 32];
@@ -569,17 +569,19 @@ pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]> {
     if let Some((t0, s0, e0)) = read_der_tlv(der, 0) {
         if t0 == 0x30 && e0 == der.len() {
             if let Some((tv, sv, ev)) = read_der_tlv(der, s0) {
-                if tv == 0x02 && ev - sv == 1 && der[sv] == 0 {
+                if tv == 0x02 && sv < ev && ev <= der.len() && ev - sv == 1 && der[sv] == 0 {
                     if let Some((ta, sa, ea)) = read_der_tlv(der, ev) {
                         if ta == 0x30 {
                             if let Some((to1, so1, eo1)) = read_der_tlv(der, sa) {
                                 if let Some((to2, so2, eo2)) = read_der_tlv(der, eo1) {
                                     if to1 == 0x06 && to2 == 0x06 && eo2 == ea
+                                        && so1 <= eo1 && eo1 <= der.len()
+                                        && so2 <= eo2 && eo2 <= der.len()
                                         && &der[so1..eo1] == &OID_EC_PUBKEY
                                         && &der[so2..eo2] == &OID_P256
                                     {
                                         if let Some((toct, soct, eoct)) = read_der_tlv(der, ea) {
-                                            if toct == 0x04 && eoct <= e0 {
+                                            if toct == 0x04 && soct <= eoct && eoct <= e0 {
                                                 return parse_sec1_ec_key(&der[soct..eoct]);
                                             }
                                         }
