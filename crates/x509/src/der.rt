@@ -12,7 +12,8 @@ pub struct DerTlv {
     pub next: usize,
 }
 
-/// Parse one strict definite-length ASN.1 DER TLV starting at `off`.
+/// Parse one strict canonical definite-length ASN.1 DER TLV starting at `off`.
+/// Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets.
 #[partial]
 pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> {
     if off.saturating_add(2) > data.len() { return None; }
@@ -22,9 +23,11 @@ pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> {
         (b1 as usize, off.saturating_add(2))
     } else {
         let nbytes = (b1 & 0x7f) as usize;
-        if nbytes == 0 || nbytes > 4 { return None; } // reject indefinite & oversized
+        if nbytes == 0 || nbytes > 4 { return None; }
         let hdr_end = off.checked_add(2)?.checked_add(nbytes)?;
         if hdr_end > data.len() { return None; }
+        let first = data[off.saturating_add(2)];
+        if first == 0x00 { return None; } // reject non-minimal leading-zero length octet
         let mut v: usize = 0;
         let mut i: usize = 0;
         while i < nbytes {
@@ -32,6 +35,7 @@ pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> {
             if idx < data.len() { v = (v << 8) | (data[idx] as usize); }
             i = i.saturating_add(1);
         }
+        if v < 0x80 { return None; } // reject non-minimal long form for length < 128
         (v, hdr_end)
     };
     let val_end = val_start.checked_add(len)?;

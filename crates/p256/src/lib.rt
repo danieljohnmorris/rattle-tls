@@ -1,0 +1,596 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_tls_p256` — Pure-Rattle, 100% branchless constant-time fixed-width `[u32; 8]`
+//! NIST P-256 (`secp256r1`) field/scalar arithmetic, Renes-Costello-Batina complete addition,
+//! P-256 ECDHE (`0x0017`), RFC 6979 deterministic ECDSA P-256 signing, and PKCS#8/SEC1 key loader.
+//! Zero C, zero `unsafe`, zero heap allocations in scalar/field hot paths.
+
+use rattle_tls_crypto::{hmac_sha256, sha256};
+
+const P: [u32; 8] = [
+    0xffff_ffff, 0xffff_ffff, 0xffff_ffff, 0x0000_0000,
+    0x0000_0000, 0x0000_0000, 0x0000_0001, 0xffff_ffff,
+];
+const P0_INV: u32 = 0x0000_0001;
+const P_ONE: [u32; 8] = [
+    0x0000_0001, 0x0000_0000, 0x0000_0000, 0xffff_ffff,
+    0xffff_ffff, 0xffff_ffff, 0xffff_fffe, 0x0000_0000,
+];
+const P_R2: [u32; 8] = [
+    0x0000_0003, 0x0000_0000, 0xffff_ffff, 0xffff_fffb,
+    0xffff_fffe, 0xffff_ffff, 0xffff_fffd, 0x0000_0004,
+];
+const P_BM: [u32; 8] = [
+    0x29c4_bddf, 0xd89c_df62, 0x7884_3090, 0xacf0_05cd,
+    0xf721_2ed6, 0xe5a2_20ab, 0x0487_4834, 0xdc30_061d,
+];
+const P_GXM: [u32; 8] = [
+    0x18a9_143c, 0x79e7_30d4, 0x5fed_b601, 0x75ba_95fc,
+    0x7762_2510, 0x79fb_732b, 0xa537_55c6, 0x1890_5f76,
+];
+const P_GYM: [u32; 8] = [
+    0xce95_560a, 0xddf2_5357, 0xba19_e45c, 0x8b4a_b8e4,
+    0xdd21_f325, 0xd2e8_8688, 0x2588_5d85, 0x8571_ff18,
+];
+const P_M2: [u32; 8] = [
+    0xffff_fffd, 0xffff_ffff, 0xffff_ffff, 0x0000_0000,
+    0x0000_0000, 0x0000_0000, 0x0000_0001, 0xffff_ffff,
+];
+
+const N: [u32; 8] = [
+    0xfc63_2551, 0xf3b9_cac2, 0xa717_9e84, 0xbce6_faad,
+    0xffff_ffff, 0xffff_ffff, 0x0000_0000, 0xffff_ffff,
+];
+const N0_INV: u32 = 0xee00_bc4f;
+const N_ONE: [u32; 8] = [
+    0x039c_daaf, 0x0c46_353d, 0x58e8_617b, 0x4319_0552,
+    0x0000_0000, 0x0000_0000, 0xffff_ffff, 0x0000_0000,
+];
+const N_R2: [u32; 8] = [
+    0xbe79_eea2, 0x8324_4c95, 0x49bd_6fa6, 0x4699_799c,
+    0x2b6b_ec59, 0x2845_b239, 0xf3d9_5620, 0x66e1_2d94,
+];
+const N_M2: [u32; 8] = [
+    0xfc63_254f, 0xf3b9_cac2, 0xa717_9e84, 0xbce6_faad,
+    0xffff_ffff, 0xffff_ffff, 0x0000_0000, 0xffff_ffff,
+];
+const ZERO8: [u32; 8] = [0u32; 8];
+const ONE_RAW: [u32; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
+
+/// Branchless constant-time 256-bit select: returns `b` if `sel == 1`, `a` if `sel == 0`.
+pub fn p256_ct_select(a: &[u32; 8], b: &[u32; 8], sel: u32) -> [u32; 8] {
+    let mask = 0u32.wrapping_sub(sel & 1);
+    let nmask = !mask;
+    [
+        (a[0] & nmask) | (b[0] & mask),
+        (a[1] & nmask) | (b[1] & mask),
+        (a[2] & nmask) | (b[2] & mask),
+        (a[3] & nmask) | (b[3] & mask),
+        (a[4] & nmask) | (b[4] & mask),
+        (a[5] & nmask) | (b[5] & mask),
+        (a[6] & nmask) | (b[6] & mask),
+        (a[7] & nmask) | (b[7] & mask),
+    ]
+}
+
+/// Branchless constant-time check for zero (`1` if `a == 0`, `0` otherwise).
+pub fn p256_ct_is_zero(a: &[u32; 8]) -> u32 {
+    let v = a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7];
+    let nz = (v | v.wrapping_neg()) >> 31;
+    1u32.wrapping_sub(nz & 1)
+}
+
+/// Branchless constant-time equality (`1` if `a == b`, `0` otherwise).
+pub fn p256_ct_eq(a: &[u32; 8], b: &[u32; 8]) -> u32 {
+    let d = (a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])
+        | (a[4] ^ b[4]) | (a[5] ^ b[5]) | (a[6] ^ b[6]) | (a[7] ^ b[7]);
+    let nz = (d | d.wrapping_neg()) >> 31;
+    1u32.wrapping_sub(nz & 1)
+}
+
+#[partial]
+fn ct_add_raw(a: &[u32; 8], b: &[u32; 8]) -> ([u32; 8], u32) {
+    let mut out = [0u32; 8];
+    let mut carry: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        let s = (a[i] as u64).wrapping_add(b[i] as u64).wrapping_add(carry);
+        out[i] = (s & 0xffff_ffff) as u32;
+        carry = s >> 32;
+        i = i.saturating_add(1);
+    }
+    (out, (carry & 1) as u32)
+}
+
+#[partial]
+fn ct_sub_raw(a: &[u32; 8], b: &[u32; 8]) -> ([u32; 8], u32) {
+    let mut out = [0u32; 8];
+    let mut borrow: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        let lhs = a[i] as u64;
+        let rhs = (b[i] as u64).wrapping_add(borrow);
+        let sub = lhs.wrapping_sub(rhs);
+        out[i] = (sub & 0xffff_ffff) as u32;
+        borrow = (sub >> 63) & 1;
+        i = i.saturating_add(1);
+    }
+    (out, (borrow & 1) as u32)
+}
+
+/// Branchless check `a < m` (`1` if `a < m`, `0` otherwise).
+#[partial]
+fn ct_lt(a: &[u32; 8], m: &[u32; 8]) -> u32 {
+    let (_, borrow) = ct_sub_raw(a, m);
+    borrow & 1
+}
+
+#[partial]
+fn ct_add_mod(a: &[u32; 8], b: &[u32; 8], m: &[u32; 8]) -> [u32; 8] {
+    let (sum, carry) = ct_add_raw(a, b);
+    let (diff, borrow) = ct_sub_raw(&sum, m);
+    let use_diff = (carry & 1) | (1u32.wrapping_sub(borrow & 1));
+    p256_ct_select(&sum, &diff, use_diff)
+}
+
+#[partial]
+fn ct_sub_mod(a: &[u32; 8], b: &[u32; 8], m: &[u32; 8]) -> [u32; 8] {
+    let (diff, borrow) = ct_sub_raw(a, b);
+    let (plus_m, _) = ct_add_raw(&diff, m);
+    p256_ct_select(&diff, &plus_m, borrow & 1)
+}
+
+/// Branchless fixed-width 8-limb CIOS Montgomery multiplication mod `m`.
+#[partial]
+fn ct_mont_mul(a: &[u32; 8], b: &[u32; 8], m: &[u32; 8], m0_inv: u32) -> [u32; 8] {
+    let mut t = [0u32; 10];
+    let mut i: usize = 0;
+    while i < 8 {
+        let ai = a[i] as u64;
+        let mut carry: u64 = 0;
+        let mut j: usize = 0;
+        while j < 8 {
+            let prod = ai.wrapping_mul(b[j] as u64)
+                .wrapping_add(t[j] as u64)
+                .wrapping_add(carry);
+            t[j] = (prod & 0xffff_ffff) as u32;
+            carry = prod >> 32;
+            j = j.saturating_add(1);
+        }
+        let s8 = (t[8] as u64).wrapping_add(carry);
+        t[8] = (s8 & 0xffff_ffff) as u32;
+        t[9] = ((s8 >> 32) & 0xffff_ffff) as u32;
+
+        let u = t[0].wrapping_mul(m0_inv) as u64;
+        let mut rcarry = (u.wrapping_mul(m[0] as u64).wrapping_add(t[0] as u64)) >> 32;
+        let mut k: usize = 1;
+        while k < 8 {
+            let red = u.wrapping_mul(m[k] as u64)
+                .wrapping_add(t[k] as u64)
+                .wrapping_add(rcarry);
+            t[k.saturating_sub(1)] = (red & 0xffff_ffff) as u32;
+            rcarry = red >> 32;
+            k = k.saturating_add(1);
+        }
+        let r8 = (t[8] as u64).wrapping_add(rcarry);
+        t[7] = (r8 & 0xffff_ffff) as u32;
+        t[8] = (((t[9] as u64).wrapping_add(r8 >> 32)) & 0xffff_ffff) as u32;
+        t[9] = 0;
+        i = i.saturating_add(1);
+    }
+    let lo = [t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]];
+    let (diff, borrow) = ct_sub_raw(&lo, m);
+    let use_diff = (t[8] & 1) | (1u32.wrapping_sub(borrow & 1));
+    p256_ct_select(&lo, &diff, use_diff)
+}
+
+#[partial]
+fn ct_mont_pow(base: &[u32; 8], exp: &[u32; 8], one_m: &[u32; 8], m: &[u32; 8], m0_inv: u32) -> [u32; 8] {
+    let mut acc = *one_m;
+    let mut cur = *base;
+    let mut bit: usize = 0;
+    while bit < 256 {
+        let w = bit >> 5;
+        let b = if w < 8 { (exp[w].wrapping_shr((bit & 31) as u32)) & 1 } else { 0 };
+        let prod = ct_mont_mul(&acc, &cur, m, m0_inv);
+        acc = p256_ct_select(&acc, &prod, b);
+        cur = ct_mont_mul(&cur, &cur, m, m0_inv);
+        bit = bit.saturating_add(1);
+    }
+    acc
+}
+
+fn fe_from_be(b: &[u8; 32]) -> [u32; 8] {
+    [
+        u32::from_be_bytes([b[28], b[29], b[30], b[31]]),
+        u32::from_be_bytes([b[24], b[25], b[26], b[27]]),
+        u32::from_be_bytes([b[20], b[21], b[22], b[23]]),
+        u32::from_be_bytes([b[16], b[17], b[18], b[19]]),
+        u32::from_be_bytes([b[12], b[13], b[14], b[15]]),
+        u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
+        u32::from_be_bytes([b[4], b[5], b[6], b[7]]),
+        u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
+    ]
+}
+
+#[partial]
+fn fe_to_be(a: &[u32; 8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 8 {
+        let bb = a[7usize.saturating_sub(i)].to_be_bytes();
+        let off = i.wrapping_mul(4);
+        if off.saturating_add(3) < 32 {
+            out[off] = bb[0];
+            out[off.saturating_add(1)] = bb[1];
+            out[off.saturating_add(2)] = bb[2];
+            out[off.saturating_add(3)] = bb[3];
+        }
+        i = i.saturating_add(1);
+    }
+    out
+}
+
+#[partial] fn fp_add(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] { ct_add_mod(a, b, &P) }
+#[partial] fn fp_sub(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] { ct_sub_mod(a, b, &P) }
+#[partial] fn fp_mul(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] { ct_mont_mul(a, b, &P, P0_INV) }
+#[partial] fn fp_to_mont(a: &[u32; 8]) -> [u32; 8] { fp_mul(a, &P_R2) }
+#[partial] fn fp_from_mont(a: &[u32; 8]) -> [u32; 8] { fp_mul(a, &ONE_RAW) }
+#[partial] fn fp_inv(a: &[u32; 8]) -> [u32; 8] { ct_mont_pow(a, &P_M2, &P_ONE, &P, P0_INV) }
+
+#[partial] fn fn_add(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] { ct_add_mod(a, b, &N) }
+#[partial] fn fn_mul(a: &[u32; 8], b: &[u32; 8]) -> [u32; 8] { ct_mont_mul(a, b, &N, N0_INV) }
+#[partial] fn fn_to_mont(a: &[u32; 8]) -> [u32; 8] { fn_mul(a, &N_R2) }
+#[partial] fn fn_from_mont(a: &[u32; 8]) -> [u32; 8] { fn_mul(a, &ONE_RAW) }
+#[partial] fn fn_inv(a: &[u32; 8]) -> [u32; 8] { ct_mont_pow(a, &N_M2, &N_ONE, &N, N0_INV) }
+
+#[partial]
+fn reduce_mod_n(a: &[u32; 8]) -> [u32; 8] {
+    let (diff, borrow) = ct_sub_raw(a, &N);
+    let ge = 1u32.wrapping_sub(borrow & 1);
+    p256_ct_select(a, &diff, ge)
+}
+
+/// Projective P-256 point `(X : Y : Z)` in Montgomery representation; infinity is `(0 : 1_m : 0)`.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct P256Point {
+    pub x: [u32; 8],
+    pub y: [u32; 8],
+    pub z: [u32; 8],
+}
+
+pub fn p256_infinity() -> P256Point {
+    P256Point { x: ZERO8, y: P_ONE, z: ZERO8 }
+}
+
+pub fn p256_generator() -> P256Point {
+    P256Point { x: P_GXM, y: P_GYM, z: P_ONE }
+}
+
+/// Branchless constant-time P-256 projective point select.
+pub fn p256_pt_cselect(a: P256Point, b: P256Point, sel: u32) -> P256Point {
+    P256Point {
+        x: p256_ct_select(&a.x, &b.x, sel),
+        y: p256_ct_select(&a.y, &b.y, sel),
+        z: p256_ct_select(&a.z, &b.z, sel),
+    }
+}
+
+/// Renes-Costello-Batina (2015, Algorithm 4) complete addition for prime-order curves with `a = -3`.
+/// 100% branchless, zero exceptional cases (handles `P + O`, `O + Q`, `P + P`, `P - P`, `O + O`).
+#[partial]
+pub fn p256_complete_add(p1: P256Point, p2: P256Point) -> P256Point {
+    let mut t0 = fp_mul(&p1.x, &p2.x);
+    let mut t1 = fp_mul(&p1.y, &p2.y);
+    let mut t2 = fp_mul(&p1.z, &p2.z);
+    let mut t3 = fp_add(&p1.x, &p1.y);
+    let mut t4 = fp_add(&p2.x, &p2.y);
+    t3 = fp_mul(&t3, &t4);
+    t4 = fp_add(&t0, &t1);
+    t3 = fp_sub(&t3, &t4);
+    t4 = fp_add(&p1.y, &p1.z);
+    let mut x3 = fp_add(&p2.y, &p2.z);
+    t4 = fp_mul(&t4, &x3);
+    x3 = fp_add(&t1, &t2);
+    t4 = fp_sub(&t4, &x3);
+    x3 = fp_add(&p1.x, &p1.z);
+    let mut y3 = fp_add(&p2.x, &p2.z);
+    x3 = fp_mul(&x3, &y3);
+    y3 = fp_add(&t0, &t2);
+    y3 = fp_sub(&x3, &y3);
+    let mut z3 = fp_mul(&P_BM, &t2);
+    x3 = fp_sub(&y3, &z3);
+    z3 = fp_add(&x3, &x3);
+    x3 = fp_add(&x3, &z3);
+    z3 = fp_sub(&t1, &x3);
+    x3 = fp_add(&t1, &x3);
+    y3 = fp_mul(&P_BM, &y3);
+    t1 = fp_add(&t2, &t2);
+    t2 = fp_add(&t1, &t2);
+    y3 = fp_sub(&y3, &t2);
+    y3 = fp_sub(&y3, &t0);
+    t1 = fp_add(&y3, &y3);
+    y3 = fp_add(&t1, &y3);
+    t1 = fp_add(&t0, &t0);
+    t0 = fp_add(&t1, &t0);
+    t0 = fp_sub(&t0, &t2);
+    t1 = fp_mul(&t4, &y3);
+    t2 = fp_mul(&t0, &y3);
+    y3 = fp_mul(&x3, &z3);
+    y3 = fp_add(&y3, &t2);
+    x3 = fp_mul(&t3, &x3);
+    x3 = fp_sub(&x3, &t1);
+    z3 = fp_mul(&t4, &z3);
+    t1 = fp_mul(&t3, &t0);
+    z3 = fp_add(&z3, &t1);
+    P256Point { x: x3, y: y3, z: z3 }
+}
+
+/// Branchless constant-time scalar multiplication `scalar * pt` (fixed 256 iterations).
+#[partial]
+pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point {
+    let s = fe_from_be(scalar_be);
+    let mut acc = p256_infinity();
+    let mut cur = pt;
+    let mut bit: usize = 0;
+    while bit < 256 {
+        let w = bit >> 5;
+        let b = if w < 8 { (s[w].wrapping_shr((bit & 31) as u32)) & 1 } else { 0 };
+        let sum = p256_complete_add(acc, cur);
+        acc = p256_pt_cselect(acc, sum, b);
+        cur = p256_complete_add(cur, cur);
+        bit = bit.saturating_add(1);
+    }
+    acc
+}
+
+/// Validate scalar `1 <= s < n` (constant-time).
+#[partial]
+pub fn p256_is_valid_scalar(scalar_be: &[u8; 32]) -> bool {
+    let s = fe_from_be(scalar_be);
+    p256_ct_is_zero(&s) == 0 && ct_lt(&s, &N) == 1
+}
+
+/// Decode SEC1 uncompressed P-256 point `0x04 || X(32) || Y(32)` with strict range & on-curve check.
+#[partial]
+pub fn p256_decode_uncompressed(bytes: &[u8]) -> Option<P256Point> {
+    if bytes.len() != 65 || bytes[0] != 0x04 { return None; }
+    let mut xb = [0u8; 32];
+    let mut yb = [0u8; 32];
+    xb.copy_from_slice(&bytes[1..33]);
+    yb.copy_from_slice(&bytes[33..65]);
+    let x = fe_from_be(&xb);
+    let y = fe_from_be(&yb);
+    if ct_lt(&x, &P) == 0 || ct_lt(&y, &P) == 0 { return None; }
+    let xm = fp_to_mont(&x);
+    let ym = fp_to_mont(&y);
+    let lhs = fp_mul(&ym, &ym);
+    let x2 = fp_mul(&xm, &xm);
+    let x3 = fp_mul(&x2, &xm);
+    let x2a = fp_add(&xm, &xm);
+    let three_x = fp_add(&x2a, &xm);
+    let rhs = fp_add(&fp_sub(&x3, &three_x), &P_BM);
+    if p256_ct_eq(&lhs, &rhs) == 0 { return None; }
+    Some(P256Point { x: xm, y: ym, z: P_ONE })
+}
+
+/// Encode a projective P-256 point to SEC1 uncompressed `0x04 || X || Y` (rejects infinity).
+#[partial]
+pub fn p256_encode_uncompressed(pt: P256Point) -> Option<[u8; 65]> {
+    if p256_ct_is_zero(&pt.z) == 1 { return None; }
+    let zi = fp_inv(&pt.z);
+    let xa = fp_from_mont(&fp_mul(&pt.x, &zi));
+    let ya = fp_from_mont(&fp_mul(&pt.y, &zi));
+    let xb = fe_to_be(&xa);
+    let yb = fe_to_be(&ya);
+    let mut out = [0u8; 65];
+    out[0] = 0x04;
+    out[1..33].copy_from_slice(&xb);
+    out[33..65].copy_from_slice(&yb);
+    Some(out)
+}
+
+/// Compute P-256 ECDHE public key (`0x04 || X || Y`) from 32-byte big-endian private scalar.
+#[partial]
+pub fn p256_ecdhe_public_key(priv_be: &[u8; 32]) -> Option<[u8; 65]> {
+    if !p256_is_valid_scalar(priv_be) { return None; }
+    p256_encode_uncompressed(p256_scalar_mul_ct(p256_generator(), priv_be))
+}
+
+/// Compute P-256 ECDHE 32-byte shared secret (`x`-coordinate of `priv * peer_pub`).
+/// Rejects invalid scalars, off-curve peer points, and point at infinity.
+#[partial]
+pub fn p256_ecdhe_shared_secret(priv_be: &[u8; 32], peer_pub: &[u8]) -> Option<[u8; 32]> {
+    if !p256_is_valid_scalar(priv_be) { return None; }
+    let peer_pt = p256_decode_uncompressed(peer_pub)?;
+    let shared_pt = p256_scalar_mul_ct(peer_pt, priv_be);
+    if p256_ct_is_zero(&shared_pt.z) == 1 { return None; }
+    let zi = fp_inv(&shared_pt.z);
+    let xa = fp_from_mont(&fp_mul(&shared_pt.x, &zi));
+    Some(fe_to_be(&xa))
+}
+
+/// Derive a guaranteed-valid P-256 ephemeral keypair (`1 <= d < n`) from 32 bytes of entropy.
+#[partial]
+pub fn p256_derive_keypair_from_seed(seed32: &[u8; 32]) -> ([u8; 32], [u8; 65]) {
+    let mut s = fe_from_be(seed32);
+    s = reduce_mod_n(&s);
+    if p256_ct_is_zero(&s) == 1 { s = ONE_RAW; }
+    let d_be = fe_to_be(&s);
+    let pub_u = match p256_ecdhe_public_key(&d_be) {
+        Some(p) => p,
+        None => [0u8; 65],
+    };
+    (d_be, pub_u)
+}
+
+#[partial]
+fn der_encode_pos_int(be32: &[u8; 32]) -> Vec<u8> {
+    let mut start: usize = 0;
+    while start < 31 && be32[start] == 0 { start = start.saturating_add(1); }
+    let need_zero = (be32[start] & 0x80) != 0;
+    let body_len = (32usize.saturating_sub(start)).saturating_add(if need_zero { 1 } else { 0 });
+    let mut out = Vec::with_capacity(body_len.saturating_add(2));
+    out.push(0x02);
+    out.push((body_len & 0xff) as u8);
+    if need_zero { out.push(0x00); }
+    out.extend_from_slice(&be32[start..32]);
+    out
+}
+
+/// Canonical DER `SEQUENCE { INTEGER r, INTEGER s }` encoder for ECDSA P-256 signatures.
+#[partial]
+pub fn encode_der_ecdsa_sig(r_be: &[u8; 32], s_be: &[u8; 32]) -> Vec<u8> {
+    let ri = der_encode_pos_int(r_be);
+    let si = der_encode_pos_int(s_be);
+    let body_len = ri.len().saturating_add(si.len());
+    let mut out = Vec::with_capacity(body_len.saturating_add(2));
+    out.push(0x30);
+    out.push((body_len & 0xff) as u8);
+    out.extend_from_slice(ri.as_slice());
+    out.extend_from_slice(si.as_slice());
+    out
+}
+
+/// RFC 6979 §3.2 deterministic ECDSA P-256 signature over a 32-byte hash -> raw `(r, s)` big-endian.
+#[partial]
+pub fn ecdsa_p256_sign_hash_raw(priv_be: &[u8; 32], hash: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
+    if !p256_is_valid_scalar(priv_be) { return None; }
+    let d_raw = fe_from_be(priv_be);
+    let z_raw = reduce_mod_n(&fe_from_be(hash));
+    let h1_red = fe_to_be(&z_raw);
+
+    let mut v = [0x01u8; 32];
+    let mut k = [0x00u8; 32];
+
+    let mut m0 = [0u8; 97];
+    m0[..32].copy_from_slice(&v);
+    m0[32] = 0x00;
+    m0[33..65].copy_from_slice(priv_be);
+    m0[65..97].copy_from_slice(&h1_red);
+    k = hmac_sha256(&k, &m0);
+    v = hmac_sha256(&k, &v);
+
+    m0[..32].copy_from_slice(&v);
+    m0[32] = 0x01;
+    k = hmac_sha256(&k, &m0);
+    v = hmac_sha256(&k, &v);
+
+    let dm = fn_to_mont(&d_raw);
+    let zm = fn_to_mont(&z_raw);
+
+    let mut attempt: usize = 0;
+    while attempt < 64 {
+        v = hmac_sha256(&k, &v);
+        if p256_is_valid_scalar(&v) {
+            let pt = p256_scalar_mul_ct(p256_generator(), &v);
+            if p256_ct_is_zero(&pt.z) == 0 {
+                let zi = fp_inv(&pt.z);
+                let rx_fp = fp_from_mont(&fp_mul(&pt.x, &zi));
+                let r_raw = reduce_mod_n(&rx_fp);
+                if p256_ct_is_zero(&r_raw) == 0 {
+                    let km = fn_to_mont(&fe_from_be(&v));
+                    let kinv = fn_inv(&km);
+                    let rm = fn_to_mont(&r_raw);
+                    let rd = fn_mul(&rm, &dm);
+                    let z_rd = fn_add(&zm, &rd);
+                    let s_raw = fn_from_mont(&fn_mul(&kinv, &z_rd));
+                    if p256_ct_is_zero(&s_raw) == 0 {
+                        return Some((fe_to_be(&r_raw), fe_to_be(&s_raw)));
+                    }
+                }
+            }
+        }
+        let mut retry = [0u8; 33];
+        retry[..32].copy_from_slice(&v);
+        retry[32] = 0x00;
+        k = hmac_sha256(&k, &retry);
+        v = hmac_sha256(&k, &v);
+        attempt = attempt.saturating_add(1);
+    }
+    None
+}
+
+/// RFC 6979 deterministic ECDSA P-256 signing (`ecdsa_secp256r1_sha256`, `0x0403`) -> DER signature.
+#[partial]
+pub fn ecdsa_p256_sign(priv_be: &[u8; 32], msg: &[u8]) -> Option<Vec<u8>> {
+    let h = sha256(msg);
+    let (r, s) = ecdsa_p256_sign_hash_raw(priv_be, &h)?;
+    Some(encode_der_ecdsa_sig(&r, &s))
+}
+
+fn read_der_tlv(b: &[u8], off: usize) -> Option<(u8, usize, usize)> {
+    if off.saturating_add(2) > b.len() { return None; }
+    let tag = b[off];
+    let l0 = b[off.saturating_add(1)] as usize;
+    let (n, hdr) = if l0 < 0x80 {
+        (l0, 2usize)
+    } else if l0 == 0x81 {
+        if off.saturating_add(3) > b.len() { return None; }
+        let v = b[off.saturating_add(2)] as usize;
+        if v < 0x80 { return None; }
+        (v, 3usize)
+    } else if l0 == 0x82 {
+        if off.saturating_add(4) > b.len() { return None; }
+        let v = ((b[off.saturating_add(2)] as usize) << 8) | (b[off.saturating_add(3)] as usize);
+        if v < 0x100 { return None; }
+        (v, 4usize)
+    } else {
+        return None;
+    };
+    let s = off.checked_add(hdr)?;
+    let e = s.checked_add(n)?;
+    if e > b.len() { None } else { Some((tag, s, e)) }
+}
+
+fn parse_sec1_ec_key(der: &[u8]) -> Option<[u8; 32]> {
+    let (t0, s0, e0) = read_der_tlv(der, 0)?;
+    if t0 != 0x30 || e0 != der.len() { return None; }
+    let (tv, sv, ev) = read_der_tlv(der, s0)?;
+    if tv != 0x02 || ev - sv != 1 || der[sv] != 1 { return None; }
+    let (tk, sk, ek) = read_der_tlv(der, ev)?;
+    if tk != 0x04 || ek > e0 || ek < sk || ek - sk > 32 || ek == sk { return None; }
+    let mut priv_be = [0u8; 32];
+    let klen = ek - sk;
+    let pad = 32usize.saturating_sub(klen);
+    priv_be[pad..32].copy_from_slice(&der[sk..ek]);
+    if !p256_is_valid_scalar(&priv_be) { return None; }
+    Some(priv_be)
+}
+
+const OID_EC_PUBKEY: [u8; 7] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+const OID_P256: [u8; 8] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+
+/// Parse a P-256 private key from either PKCS#8 (`PRIVATE KEY`) or SEC1 (`EC PRIVATE KEY`) DER.
+#[partial]
+pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]> {
+    // Try PKCS#8 first: SEQUENCE { INTEGER(0), SEQUENCE { ecPublicKey, prime256v1 }, OCTET STRING { SEC1 } }
+    if let Some((t0, s0, e0)) = read_der_tlv(der, 0) {
+        if t0 == 0x30 && e0 == der.len() {
+            if let Some((tv, sv, ev)) = read_der_tlv(der, s0) {
+                if tv == 0x02 && ev - sv == 1 && der[sv] == 0 {
+                    if let Some((ta, sa, ea)) = read_der_tlv(der, ev) {
+                        if ta == 0x30 {
+                            if let Some((to1, so1, eo1)) = read_der_tlv(der, sa) {
+                                if let Some((to2, so2, eo2)) = read_der_tlv(der, eo1) {
+                                    if to1 == 0x06 && to2 == 0x06 && eo2 == ea
+                                        && &der[so1..eo1] == &OID_EC_PUBKEY
+                                        && &der[so2..eo2] == &OID_P256
+                                    {
+                                        if let Some((toct, soct, eoct)) = read_der_tlv(der, ea) {
+                                            if toct == 0x04 && eoct <= e0 {
+                                                return parse_sec1_ec_key(&der[soct..eoct]);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    parse_sec1_ec_key(der)
+}

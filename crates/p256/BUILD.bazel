@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "rattle_tls_p256",
+    srcs = glob(["src/**/*.rt"]),
+    crate_root = "src/lib.rt",
+    visibility = ["//visibility:public"],
+    deps = ["//crates/crypto:rattle_tls_crypto"],
+)

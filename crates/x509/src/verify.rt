@@ -11,7 +11,8 @@ use crate::laws::{
 };
 use rattle_tls_core::{
     SIG_ECDSA_P256_SHA256, SIG_ECDSA_P384_SHA384, SIG_ED25519, SIG_RSA_PKCS1_SHA256,
-    SIG_RSA_PKCS1_SHA384, SIG_RSA_PSS_RSAE_SHA256, SIG_RSA_PSS_RSAE_SHA384,
+    SIG_RSA_PKCS1_SHA384, SIG_RSA_PSS_RSAE_SHA256, SIG_RSA_PSS_RSAE_SHA384, x509_eku_ok,
+    x509_key_usage_ok,
 };
 use rattle_tls_crypto::ed25519_verify;
 use rattle_tls_sig::{
@@ -27,6 +28,8 @@ pub enum X509Error {
     HostnameMismatch,
     ExpiredOrNotYetValid,
     InvalidCaConstraints,
+    InvalidKeyUsage,
+    InvalidExtendedKeyUsage,
     BadSignature,
     UnknownIssuer,
 }
@@ -90,13 +93,13 @@ pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool {
 
 #[partial]
 pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool {
-    if !cert.san_dns.is_empty() {
+    if cert.has_san_ext {
         let mut i: usize = 0;
         while i < cert.san_dns.len() {
             if hostname_matches_pattern(hostname, cert.san_dns[i].as_str()) { return true; }
             i = i.saturating_add(1);
         }
-        return false;
+        return false; // RFC 6125: never fall back to CN when SAN extension is present (even if empty)!
     }
     !cert.common_name.is_empty() && hostname_matches_pattern(hostname, cert.common_name.as_str())
 }
@@ -199,9 +202,26 @@ impl RootCertStore {
     }
 
     /// Verify a peer X.509 certificate chain (`chain_ders[0]` = leaf) against `hostname`,
-    /// `now_unix`, AnTT-proved chain/CA/validity/wildcard laws, and this `RootCertStore`.
+    /// `now_unix`, AnTT-proved chain/CA/validity/wildcard/KeyUsage/EKU laws, and this `RootCertStore`.
     #[partial]
     pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> {
+        self.verify_chain_core(chain_ders, Some(hostname), now_unix, true)
+    }
+
+    /// Verify a mutual-TLS (`mTLS`) client certificate chain (`clientAuth` EKU, no hostname check).
+    #[partial]
+    pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> {
+        self.verify_chain_core(chain_ders, None, now_unix, false)
+    }
+
+    #[partial]
+    fn verify_chain_core(
+        &self,
+        chain_ders: &[Vec<u8>],
+        hostname: Option<&str>,
+        now_unix: u64,
+        is_server_cert: bool,
+    ) -> Result<ParsedCert, X509Error> {
         if chain_ders.is_empty() { return Err(X509Error::EmptyChain); }
         if chain_depth_ok(chain_ders.len() as u32, X509_MAX_CHAIN_DEPTH) == 0 {
             return Err(X509Error::ChainTooLong);
@@ -215,46 +235,47 @@ impl RootCertStore {
             chain.push(c);
             i = i.saturating_add(1);
         }
-        if !cert_matches_hostname(&chain[0], hostname) { return Err(X509Error::HostnameMismatch); }
+        if let Some(host) = hostname {
+            if !cert_matches_hostname(&chain[0], host) { return Err(X509Error::HostnameMismatch); }
+        }
         if validity_window_ok(now_unix, chain[0].not_before, chain[0].not_after) == 0 {
             return Err(X509Error::ExpiredOrNotYetValid);
         }
+        let leaf_ku_ok = x509_key_usage_ok(0, if chain[0].has_key_usage { 1 } else { 0 }, if chain[0].ku_key_cert_sign { 1 } else { 0 }, if chain[0].ku_digital_signature { 1 } else { 0 });
+        if leaf_ku_ok == 0 { return Err(X509Error::InvalidKeyUsage); }
+        let leaf_eku_ok = x509_eku_ok(if is_server_cert { 1 } else { 0 }, if chain[0].has_eku { 1 } else { 0 }, if chain[0].eku_server_auth { 1 } else { 0 }, if chain[0].eku_client_auth { 1 } else { 0 });
+        if leaf_eku_ok == 0 { return Err(X509Error::InvalidExtendedKeyUsage); }
 
         let mut idx: usize = 0;
         while idx < chain.len() {
-            // 1. Check if a trusted root in `self.roots` directly signs `chain[idx]`.
             let mut r: usize = 0;
             while r < self.roots.len() {
                 if self.roots[r].subject_der == chain[idx].issuer_der {
                     let root_valid = validity_window_ok(now_unix, self.roots[r].not_before, self.roots[r].not_after);
                     let root_ca: u8 = if self.roots[r].is_ca { 1 } else { 0 };
+                    let root_ku = x509_key_usage_ok(1, if self.roots[r].has_key_usage { 1 } else { 0 }, if self.roots[r].ku_key_cert_sign { 1 } else { 0 }, if self.roots[r].ku_digital_signature { 1 } else { 0 });
                     let (has_pl, pl) = match self.roots[r].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
-                    if root_valid == 1
-                        && ca_constraint_ok(0, root_ca, idx as u32, has_pl, pl) == 1
-                        && verify_cert_signature(&chain[idx], &self.roots[r])
-                    {
+                    if root_valid == 1 && root_ku == 1 && ca_constraint_ok(0, root_ca, idx as u32, has_pl, pl) == 1 && verify_cert_signature(&chain[idx], &self.roots[r]) {
                         return Ok(chain[0].clone());
                     }
                 }
                 r = r.saturating_add(1);
             }
-            // 2. Otherwise verify link `chain[idx]` -> `chain[idx + 1]`.
             let next_idx = idx.saturating_add(1);
             if next_idx >= chain.len() { return Err(X509Error::UnknownIssuer); }
-            if chain[next_idx].subject_der != chain[idx].issuer_der {
-                return Err(X509Error::UnknownIssuer);
+            let mut prev: usize = 0;
+            while prev <= idx {
+                if chain[next_idx].subject_der == chain[prev].subject_der { return Err(X509Error::InvalidCaConstraints); }
+                prev = prev.saturating_add(1);
             }
-            if validity_window_ok(now_unix, chain[next_idx].not_before, chain[next_idx].not_after) == 0 {
-                return Err(X509Error::ExpiredOrNotYetValid);
-            }
+            if chain[next_idx].subject_der != chain[idx].issuer_der { return Err(X509Error::UnknownIssuer); }
+            if validity_window_ok(now_unix, chain[next_idx].not_before, chain[next_idx].not_after) == 0 { return Err(X509Error::ExpiredOrNotYetValid); }
             let next_ca: u8 = if chain[next_idx].is_ca { 1 } else { 0 };
             let (has_pl, pl) = match chain[next_idx].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
-            if ca_constraint_ok(0, next_ca, idx as u32, has_pl, pl) == 0 {
-                return Err(X509Error::InvalidCaConstraints);
-            }
-            if !verify_cert_signature(&chain[idx], &chain[next_idx]) {
-                return Err(X509Error::BadSignature);
-            }
+            if ca_constraint_ok(0, next_ca, idx as u32, has_pl, pl) == 0 { return Err(X509Error::InvalidCaConstraints); }
+            let next_ku = x509_key_usage_ok(1, if chain[next_idx].has_key_usage { 1 } else { 0 }, if chain[next_idx].ku_key_cert_sign { 1 } else { 0 }, if chain[next_idx].ku_digital_signature { 1 } else { 0 });
+            if next_ku == 0 { return Err(X509Error::InvalidKeyUsage); }
+            if !verify_cert_signature(&chain[idx], &chain[next_idx]) { return Err(X509Error::BadSignature); }
             idx = next_idx;
         }
         Err(X509Error::UnknownIssuer)

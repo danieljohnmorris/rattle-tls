@@ -155,35 +155,40 @@ fn shamir_mul(mc: &MontCtx, g: &JacPoint, u1: &BigUint, q: &JacPoint, u2: &BigUi
     acc
 }
 
-/// Parse DER-encoded ECDSA signature `SEQUENCE { INTEGER r, INTEGER s }`.
+/// Parse strict canonical DER-encoded ECDSA signature `SEQUENCE { INTEGER r, INTEGER s }`.
+/// Rejects non-minimal lengths, negative integers, superfluous leading zeros, and trailing bytes.
 #[partial]
 pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> {
     if der.len() < 8 || der[0] != 0x30 { return None; }
     let (seq_len, mut off) = if (der[1] & 0x80) == 0 {
         (der[1] as usize, 2usize)
     } else if der[1] == 0x81 && der.len() >= 3 {
-        (der[2] as usize, 3usize)
+        let v = der[2] as usize;
+        if v < 0x80 { return None; }
+        (v, 3usize)
     } else {
         return None;
     };
     let end = off.checked_add(seq_len)?;
     if end != der.len() { return None; }
 
-    // INTEGER r
+    // INTEGER r (canonical positive ASN.1 DER)
     if off.saturating_add(2) > end || der[off] != 0x02 { return None; }
     let rlen = der[off.saturating_add(1)] as usize;
     off = off.saturating_add(2);
     let rend = off.checked_add(rlen)?;
     if rlen == 0 || rend > end || (der[off] & 0x80) != 0 { return None; }
+    if rlen > 1 && der[off] == 0x00 && (der[off.saturating_add(1)] & 0x80) == 0 { return None; }
     let r = BigUint::from_be_bytes(&der[off..rend]);
     off = rend;
 
-    // INTEGER s
+    // INTEGER s (canonical positive ASN.1 DER)
     if off.saturating_add(2) > end || der[off] != 0x02 { return None; }
     let slen = der[off.saturating_add(1)] as usize;
     off = off.saturating_add(2);
     let send = off.checked_add(slen)?;
     if slen == 0 || send != end || (der[off] & 0x80) != 0 { return None; }
+    if slen > 1 && der[off] == 0x00 && (der[off.saturating_add(1)] & 0x80) == 0 { return None; }
     let s = BigUint::from_be_bytes(&der[off..send]);
     Some((r, s))
 }

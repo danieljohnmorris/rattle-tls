@@ -138,7 +138,8 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
     out
 }
 
-#[partial] pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
+#[partial]
+pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
     let mask = 0u64.wrapping_sub(swap & 1);
     let mut i: usize = 0;
     while i < 5 {
@@ -146,6 +147,31 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
         a.l[i] ^= d; b.l[i] ^= d;
         i = i.saturating_add(1);
     }
+}
+
+/// Constant-time field element conditional select: returns `b` if `sel == 1`, `a` if `sel == 0`.
+pub fn fe_cselect(a: Fe, b: Fe, sel: u64) -> Fe {
+    let mask = 0u64.wrapping_sub(sel & 1);
+    let nmask = !mask;
+    Fe { l: [
+        (a.l[0] & nmask) | (b.l[0] & mask),
+        (a.l[1] & nmask) | (b.l[1] & mask),
+        (a.l[2] & nmask) | (b.l[2] & mask),
+        (a.l[3] & nmask) | (b.l[3] & mask),
+        (a.l[4] & nmask) | (b.l[4] & mask),
+    ] }
+}
+
+/// Constant-time check for all-zero 32-byte value (RFC 7748 §6.1 / RFC 8446 §7.4.2).
+#[partial]
+pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
+    let mut acc: u8 = 0;
+    let mut i: usize = 0;
+    while i < 32 {
+        acc |= x[i];
+        i = i.saturating_add(1);
+    }
+    acc == 0
 }
 
 /// RFC 7748 §5 X25519 scalar multiplication `k * u`.
@@ -187,8 +213,16 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
     fe_to_bytes(fe_mul(x_2, fe_inv(z_2)))
 }
 
-#[partial] pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
+#[partial]
+pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
     let mut base = [0u8; 32];
     base[0] = 9;
     x25519(secret, &base)
+}
+
+/// RFC 7748 §6.1 / RFC 8446 §7.4.2 X25519 ECDH rejecting low-order all-zero shared secrets.
+#[partial]
+pub fn x25519_checked(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> Option<[u8; 32]> {
+    let shared = x25519(scalar, u_bytes);
+    if ct_is_zero_32(&shared) { None } else { Some(shared) }
 }

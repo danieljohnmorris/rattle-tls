@@ -17,8 +17,12 @@ const OID_ECDSA_SHA384: [u8; 8] = [0x2a,0x86,0x48,0xce,0x3d,0x04,0x03,0x03];
 const OID_ED25519: [u8; 3]      = [0x2b,0x65,0x70];
 const OID_SHA256: [u8; 9]       = [0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01];
 const OID_SHA384: [u8; 9]       = [0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x02];
+const OID_EXT_KU: [u8; 3]       = [0x55,0x1d,0x0f];
 const OID_EXT_SAN: [u8; 3]      = [0x55,0x1d,0x11];
 const OID_EXT_BC: [u8; 3]       = [0x55,0x1d,0x13];
+const OID_EXT_EKU: [u8; 3]      = [0x55,0x1d,0x25];
+const OID_EKU_SERVER: [u8; 8]   = [0x2b,0x06,0x01,0x05,0x05,0x07,0x03,0x01];
+const OID_EKU_CLIENT: [u8; 8]   = [0x2b,0x06,0x01,0x05,0x05,0x07,0x03,0x02];
 const OID_CN: [u8; 3]           = [0x55,0x04,0x03];
 
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
@@ -53,9 +57,16 @@ pub struct ParsedCert {
     pub not_after: u64,
     pub pubkey: PubKey,
     pub san_dns: Vec<String>,
+    pub has_san_ext: bool,
     pub common_name: String,
     pub is_ca: bool,
     pub path_len: Option<u32>,
+    pub has_key_usage: bool,
+    pub ku_digital_signature: bool,
+    pub ku_key_cert_sign: bool,
+    pub has_eku: bool,
+    pub eku_server_auth: bool,
+    pub eku_client_auth: bool,
 }
 
 fn parse_2d(b: &[u8], off: usize) -> Option<u32> {
@@ -87,7 +98,7 @@ fn civil_to_unix(year: i64, month: u32, day: u32, hour: u32, min: u32, sec: u32)
 
 #[partial]
 fn parse_asn1_time(tag: u8, b: &[u8]) -> Option<u64> {
-    if tag == 0x17 && b.len() >= 13 && b[12] == b'Z' {
+    if tag == 0x17 && b.len() == 13 && b[12] == b'Z' {
         let yy = parse_2d(b, 0)?;
         let year = if yy >= 50 { 1900i64 + (yy as i64) } else { 2000i64 + (yy as i64) };
         let mo = parse_2d(b, 2)?;
@@ -96,7 +107,7 @@ fn parse_asn1_time(tag: u8, b: &[u8]) -> Option<u64> {
         let mi = parse_2d(b, 8)?;
         let ss = parse_2d(b, 10)?;
         civil_to_unix(year, mo, dd, hh, mi, ss)
-    } else if tag == 0x18 && b.len() >= 15 && b[14] == b'Z' {
+    } else if tag == 0x18 && b.len() == 15 && b[14] == b'Z' {
         let y_hi = parse_2d(b, 0)?;
         let y_lo = parse_2d(b, 2)?;
         let year = (y_hi as i64) * 100 + (y_lo as i64);
@@ -177,15 +188,18 @@ fn parse_spki(spki_val: &[u8]) -> PubKey {
     }
     if oid == &OID_RSA_ENC {
         if let Some(rseq) = read_tlv(key_bytes, 0) {
-            if rseq.tag == 0x30 {
+            if rseq.tag == 0x30 && rseq.next == key_bytes.len() {
                 let rb = &key_bytes[rseq.val_start..rseq.val_end];
                 if let Some(nt) = read_tlv(rb, 0) {
                     if let Some(et) = read_tlv(rb, nt.next) {
-                        if nt.tag == 0x02 && et.tag == 0x02 {
-                            return PubKey::Rsa {
-                                n: rb[nt.val_start..nt.val_end].to_vec(),
-                                e: rb[et.val_start..et.val_end].to_vec(),
-                            };
+                        if nt.tag == 0x02 && et.tag == 0x02 && et.next == rb.len() {
+                            let nb = &rb[nt.val_start..nt.val_end];
+                            let eb = &rb[et.val_start..et.val_end];
+                            let n_ok = !nb.is_empty() && (nb[0] & 0x80) == 0 && !(nb.len() > 1 && nb[0] == 0 && (nb[1] & 0x80) == 0);
+                            let e_ok = !eb.is_empty() && (eb[0] & 0x80) == 0 && !(eb.len() > 1 && eb[0] == 0 && (eb[1] & 0x80) == 0);
+                            if n_ok && e_ok {
+                                return PubKey::Rsa { n: nb.to_vec(), e: eb.to_vec() };
+                            }
                         }
                     }
                 }
@@ -219,8 +233,27 @@ fn extract_cn(name_val: &[u8]) -> String {
     String::new()
 }
 
+#[derive(Clone, Drop)]
+struct CertExts {
+    san_dns: Vec<String>,
+    has_san_ext: bool,
+    is_ca: bool,
+    path_len: Option<u32>,
+    has_key_usage: bool,
+    ku_digital_signature: bool,
+    ku_key_cert_sign: bool,
+    has_eku: bool,
+    eku_server_auth: bool,
+    eku_client_auth: bool,
+}
+
 #[partial]
-fn parse_extensions(ext_seq_bytes: &[u8], san_dns: &mut Vec<String>, is_ca: &mut bool, path_len: &mut Option<u32>) {
+fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
+    let mut out = CertExts {
+        san_dns: Vec::new(), has_san_ext: false, is_ca: false, path_len: None,
+        has_key_usage: false, ku_digital_signature: false, ku_key_cert_sign: false,
+        has_eku: false, eku_server_auth: false, eku_client_auth: false,
+    };
     let mut off: usize = 0;
     while off < ext_seq_bytes.len() {
         let Some(ext) = read_tlv(ext_seq_bytes, off) else { break; };
@@ -238,6 +271,7 @@ fn parse_extensions(ext_seq_bytes: &[u8], san_dns: &mut Vec<String>, is_ca: &mut
         if cur.tag != 0x04 { continue; }
         let val = &eb[cur.val_start..cur.val_end];
         if oid == &OID_EXT_SAN {
+            out.has_san_ext = true;
             if let Some(gseq) = read_tlv(val, 0) {
                 if gseq.tag == 0x30 {
                     let mut goff = gseq.val_start;
@@ -246,7 +280,7 @@ fn parse_extensions(ext_seq_bytes: &[u8], san_dns: &mut Vec<String>, is_ca: &mut
                         goff = gn.next;
                         if gn.tag == 0x82 {
                             if let Ok(s) = core::str::from_utf8(&val[gn.val_start..gn.val_end]) {
-                                san_dns.push(String::from(s));
+                                out.san_dns.push(String::from(s));
                             }
                         }
                     }
@@ -259,35 +293,61 @@ fn parse_extensions(ext_seq_bytes: &[u8], san_dns: &mut Vec<String>, is_ca: &mut
                     if boff < bseq.val_end {
                         if let Some(t1) = read_tlv(val, boff) {
                             if t1.tag == 0x01 && t1.val_start < t1.val_end {
-                                *is_ca = val[t1.val_start] != 0;
+                                out.is_ca = val[t1.val_start] != 0;
                                 boff = t1.next;
                             }
                         }
                     }
                     if boff < bseq.val_end {
                         if let Some(t2) = read_tlv(val, boff) {
-                            if t2.tag == 0x02 && t2.val_end > t2.val_start && t2.val_end - t2.val_start <= 4 {
+                            if t2.tag == 0x02 && t2.val_end > t2.val_start && t2.val_end - t2.val_start <= 4 && (val[t2.val_start] & 0x80) == 0 {
                                 let mut pl: u32 = 0;
                                 let mut k = t2.val_start;
                                 while k < t2.val_end && k < val.len() {
                                     pl = (pl << 8) | (val[k] as u32);
                                     k = k.saturating_add(1);
                                 }
-                                *path_len = Some(pl);
+                                out.path_len = Some(pl);
                             }
+                        }
+                    }
+                }
+            }
+        } else if oid == &OID_EXT_KU {
+            out.has_key_usage = true;
+            if let Some(bs) = read_tlv(val, 0) {
+                if bs.tag == 0x03 && bs.val_end >= bs.val_start.saturating_add(2) && val[bs.val_start] <= 7 {
+                    let b0 = val[bs.val_start.saturating_add(1)];
+                    out.ku_digital_signature = (b0 & 0x80) != 0;
+                    out.ku_key_cert_sign = (b0 & 0x04) != 0;
+                }
+            }
+        } else if oid == &OID_EXT_EKU {
+            out.has_eku = true;
+            if let Some(eseq) = read_tlv(val, 0) {
+                if eseq.tag == 0x30 {
+                    let mut eoff = eseq.val_start;
+                    while eoff < eseq.val_end {
+                        let Some(eo) = read_tlv(val, eoff) else { break; };
+                        eoff = eo.next;
+                        if eo.tag == 0x06 {
+                            let eob = &val[eo.val_start..eo.val_end];
+                            if eob == &OID_EKU_SERVER { out.eku_server_auth = true; }
+                            if eob == &OID_EKU_CLIENT { out.eku_client_auth = true; }
                         }
                     }
                 }
             }
         }
     }
+    out
 }
 
-/// Parse a DER-encoded X.509 v3 certificate into `ParsedCert`.
+/// Parse a strict canonical DER-encoded X.509 v3 certificate into `ParsedCert`.
 #[partial]
 pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     let top = read_tlv(der, 0)?;
-    if top.tag != 0x30 { return None; }
+    if top.tag != 0x30 || top.next != der.len() { return None; }
     let tbs = read_tlv(der, top.val_start)?;
     if tbs.tag != 0x30 { return None; }
     let tbs_der = der[tbs.start..tbs.val_end].to_vec();
@@ -297,28 +357,31 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     let sig_alg = parse_sig_alg(&der[sig_alg_t.val_start..sig_alg_t.val_end]);
 
     let sig_bits = read_tlv(der, sig_alg_t.next)?;
-    if sig_bits.tag != 0x03 || sig_bits.val_end <= sig_bits.val_start || der[sig_bits.val_start] != 0 {
+    if sig_bits.tag != 0x03 || sig_bits.next != top.val_end
+        || sig_bits.val_end <= sig_bits.val_start || der[sig_bits.val_start] != 0
+    {
         return None;
     }
     let signature = der[sig_bits.val_start.saturating_add(1)..sig_bits.val_end].to_vec();
 
-    // Walk TBSCertificate fields
     let tb = &der[tbs.val_start..tbs.val_end];
     let mut off: usize = 0;
     let mut cur = read_tlv(tb, off)?;
     if cur.tag == 0xa0 {
         off = cur.next;
-        cur = read_tlv(tb, off)?; // version [0] EXPLICIT -> advance to serialNumber
+        cur = read_tlv(tb, off)?;
     }
-    // cur = serialNumber (INTEGER)
-    let _alg_inner = read_tlv(tb, cur.next)?;
-    let issuer = read_tlv(tb, _alg_inner.next)?;
+    let alg_inner = read_tlv(tb, cur.next)?;
+    if alg_inner.tag != 0x30 { return None; }
+    if parse_sig_alg(&tb[alg_inner.val_start..alg_inner.val_end]) != sig_alg { return None; }
+    let issuer = read_tlv(tb, alg_inner.next)?;
     let issuer_der = tb[issuer.start..issuer.val_end].to_vec();
 
     let validity = read_tlv(tb, issuer.next)?;
     if validity.tag != 0x30 { return None; }
     let nb_t = read_tlv(tb, validity.val_start)?;
     let na_t = read_tlv(tb, nb_t.next)?;
+    if na_t.next != validity.val_end { return None; }
     let not_before = parse_asn1_time(nb_t.tag, &tb[nb_t.val_start..nb_t.val_end])?;
     let not_after = parse_asn1_time(na_t.tag, &tb[na_t.val_start..na_t.val_end])?;
 
@@ -330,24 +393,30 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     if spki.tag != 0x30 { return None; }
     let pubkey = parse_spki(&tb[spki.val_start..spki.val_end]);
 
-    let mut san_dns: Vec<String> = Vec::new();
-    let mut is_ca = false;
-    let mut path_len: Option<u32> = None;
+    let mut exts = CertExts {
+        san_dns: Vec::new(), has_san_ext: false, is_ca: false, path_len: None,
+        has_key_usage: false, ku_digital_signature: false, ku_key_cert_sign: false,
+        has_eku: false, eku_server_auth: false, eku_client_auth: false,
+    };
     let mut eoff = spki.next;
     while eoff < tb.len() {
-        let Some(f) = read_tlv(tb, eoff) else { break; };
+        let Some(f) = read_tlv(tb, eoff) else { return None; };
         eoff = f.next;
         if f.tag == 0xa3 {
             if let Some(eseq) = read_tlv(tb, f.val_start) {
                 if eseq.tag == 0x30 {
-                    parse_extensions(&tb[eseq.val_start..eseq.val_end], &mut san_dns, &mut is_ca, &mut path_len);
+                    exts = parse_extensions(&tb[eseq.val_start..eseq.val_end]);
                 }
             }
         }
     }
     Some(ParsedCert {
-        tbs_der, sig_alg, signature, issuer_der, subject_der, not_before, not_after,
-        pubkey, san_dns, common_name, is_ca, path_len,
+        tbs_der, sig_alg, signature, issuer_der, subject_der, not_before, not_after, pubkey,
+        san_dns: exts.san_dns, has_san_ext: exts.has_san_ext, common_name, is_ca: exts.is_ca,
+        path_len: exts.path_len, has_key_usage: exts.has_key_usage,
+        ku_digital_signature: exts.ku_digital_signature, ku_key_cert_sign: exts.ku_key_cert_sign,
+        has_eku: exts.has_eku, eku_server_auth: exts.eku_server_auth,
+        eku_client_auth: exts.eku_client_auth,
     })
 }
 
@@ -355,7 +424,7 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
 #[partial]
 pub fn parse_pkcs8_ed25519_key(der: &[u8]) -> Option<[u8; 32]> {
     let top = read_tlv(der, 0)?;
-    if top.tag != 0x30 { return None; }
+    if top.tag != 0x30 || top.next != der.len() { return None; }
     let ver = read_tlv(der, top.val_start)?;
     let alg = read_tlv(der, ver.next)?;
     let aoid = read_tlv(der, alg.val_start)?;
