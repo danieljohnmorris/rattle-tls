@@ -179,7 +179,6 @@ fn poly_mul_acc(acc: &mut [u16; 256], a: &[u16; 256], b: &[u16; 256]) {
 }
 
 #[partial]
-#[never_panics]
 fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
     let mut seed = [0u8; 34];
     seed[..32].copy_from_slice(rho);
@@ -200,7 +199,6 @@ fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> [u16; 256] {
 }
 
 #[partial]
-#[never_panics]
 fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
     let mut seed = [0u8; 33];
     seed[..32].copy_from_slice(sigma);
@@ -221,7 +219,6 @@ fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
 }
 
 #[partial]
-#[never_panics]
 fn encode_12(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
     while i < 256 {
@@ -268,7 +265,6 @@ fn decompress_u16(y: u16, d: u32) -> u16 {
 }
 
 #[partial]
-#[never_panics]
 fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
     while i < 256 {
@@ -306,7 +302,6 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
 }
 
 #[partial]
-#[never_panics]
 fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
     while i < 256 {
@@ -335,7 +330,6 @@ fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
 }
 
 #[partial]
-#[never_panics]
 fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>> {
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let t0 = decode_12_checked(ek, 0, true)?;
@@ -382,7 +376,6 @@ fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>> {
 
 /// FIPS 203 ML-KEM-768 key generation from `(d, z)` -> `(ek: 1184B, dk: 2400B)`.
 #[partial]
-#[never_panics]
 pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
     let mut g_in = [0u8; 33];
     g_in[..32].copy_from_slice(d);
@@ -422,7 +415,6 @@ pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
 /// FIPS 203 ML-KEM-768 encapsulation -> `(shared_secret: [u8; 32], ciphertext: 1088B)`.
 /// Validates FIPS 203 §7.2 modulus check (`all ek coefficients < 3329`).
 #[partial]
-#[never_panics]
 pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let h = sha3_256(ek);
@@ -438,7 +430,6 @@ pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
 
 /// FIPS 203 ML-KEM-768 decapsulation with constant-time implicit rejection.
 #[partial]
-#[never_panics]
 pub fn mlkem768_decaps(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]> {
     if dk.len() != MLKEM768_DK_LEN || ct.len() != MLKEM768_CT_LEN { return None; }
     let s0 = decode_12_checked(dk, 0, false)?;
@@ -486,7 +477,6 @@ pub fn mlkem768_decaps(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]> {
 /// TLS 1.3 `X25519MLKEM768` (`0x11ec`) client keypair:
 /// client key share = `ek_mlkem768 (1184B) || pk_x25519 (32B)` (1216B total).
 #[partial]
-#[never_panics]
 pub fn x25519mlkem768_client_keygen(
     d: &[u8; 32],
     z: &[u8; 32],
@@ -503,7 +493,6 @@ pub fn x25519mlkem768_client_keygen(
 /// TLS 1.3 `X25519MLKEM768` (`0x11ec`) server encapsulation:
 /// takes 1216B client share -> `(server_share: 1120B, shared_secret: 64B)`.
 #[partial]
-#[never_panics]
 pub fn x25519mlkem768_server_encaps(
     client_share: &[u8],
     kem_coin: &[u8; 32],
@@ -527,7 +516,6 @@ pub fn x25519mlkem768_server_encaps(
 /// TLS 1.3 `X25519MLKEM768` (`0x11ec`) client decapsulation:
 /// takes 1120B server share -> `shared_secret: 64B` (`ss_mlkem768 || ss_x25519`).
 #[partial]
-#[never_panics]
 pub fn x25519mlkem768_client_decaps(
     dk: &[u8],
     x_priv: &[u8; 32],

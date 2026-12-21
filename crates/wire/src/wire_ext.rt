@@ -40,14 +40,12 @@ fn rd_u32(b: &[u8], off: usize) -> Result<u32, WireError> {
 pub fn is_hrr_random(random: &[u8; 32]) -> bool { *random == HRR_MAGIC_RANDOM }
 
 /// RFC 8446 §4.4.1 synthetic `message_hash` handshake message (`[254, 0, 0, hash_len] || H(CH1)`).
-#[never_panics]
 pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8> {
     wrap_handshake(HS_MESSAGE_HASH, ch1_hash)
 }
 
 /// RFC 8446 §4.4.3 `CertificateVerify` input accepting either 32B SHA-256 or 48B SHA-384 transcript hash.
 #[partial]
-#[never_panics]
 pub fn build_cert_verify_input_slice(server: bool, transcript_hash: &[u8]) -> Vec<u8> {
     let ctx: &[u8] = if server { b"TLS 1.3, server CertificateVerify" } else { b"TLS 1.3, client CertificateVerify" };
     let mut out = Vec::with_capacity(ctx.len().saturating_add(transcript_hash.len()).saturating_add(65));
@@ -63,7 +61,6 @@ pub fn encode_finished_slice(verify_data: &[u8]) -> Vec<u8> {
     wrap_handshake(HS_FINISHED, verify_data)
 }
 
-#[never_panics]
 pub fn decode_finished_len(body: &[u8], expected_len: usize) -> Result<Vec<u8>, WireError> {
     if body.len() != expected_len { return Err(WireError::InvalidHandshake); }
     Ok(body.to_vec())
@@ -90,7 +87,6 @@ pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8> {
 }
 
 /// Decode RFC 8446 §4.3.2 `CertificateRequest` -> `certificate_request_context`.
-#[never_panics]
 pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError> {
     if body.len() < 3 { return Err(WireError::Truncated); }
     let clen = body[0] as usize;

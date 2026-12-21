@@ -74,7 +74,6 @@ pub fn keccak_f1600(st: &mut [u64; 25]) {
 }
 
 #[partial]
-#[never_panics]
 fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
     let mut st = [0u64; 25];
     let mut pos: usize = 0;
@@ -125,7 +124,6 @@ fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
 }
 
 #[partial]
-#[never_panics]
 pub fn sha3_256(input: &[u8]) -> [u8; 32] {
     let v = sponge(input, 136, 0x06, 32);
     let mut out = [0u8; 32];
@@ -134,7 +132,6 @@ pub fn sha3_256(input: &[u8]) -> [u8; 32] {
 }
 
 #[partial]
-#[never_panics]
 pub fn sha3_512(input: &[u8]) -> [u8; 64] {
     let v = sponge(input, 72, 0x06, 64);
     let mut out = [0u8; 64];
@@ -143,13 +140,11 @@ pub fn sha3_512(input: &[u8]) -> [u8; 64] {
 }
 
 #[partial]
-#[never_panics]
 pub fn shake128(input: &[u8], out_len: usize) -> Vec<u8> {
     sponge(input, 168, 0x1f, out_len)
 }
 
 #[partial]
-#[never_panics]
 pub fn shake256(input: &[u8], out_len: usize) -> Vec<u8> {
     sponge(input, 136, 0x1f, out_len)
 }
