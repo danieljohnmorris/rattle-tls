@@ -87,7 +87,7 @@ pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool {
         if h[k] == b'.' { dot_pos = k; break; }
         k = k.saturating_add(1);
     }
-    if dot_pos == 0 || dot_pos >= h.len() { return false; }
+    if dot_pos == 0 || dot_pos >= h.len() || p.is_empty() { return false; }
     eq_icase(&h[dot_pos..], &p[1..])
 }
 
@@ -223,6 +223,9 @@ impl RootCertStore {
         is_server_cert: bool,
     ) -> Result<ParsedCert, X509Error> {
         if chain_ders.is_empty() { return Err(X509Error::EmptyChain); }
+        if chain_ders.len() > (X509_MAX_CHAIN_DEPTH as usize) {
+            return Err(X509Error::ChainTooLong);
+        }
         if chain_depth_ok(chain_ders.len() as u32, X509_MAX_CHAIN_DEPTH) == 0 {
             return Err(X509Error::ChainTooLong);
         }
@@ -235,6 +238,7 @@ impl RootCertStore {
             chain.push(c);
             i = i.saturating_add(1);
         }
+        if chain.is_empty() { return Err(X509Error::EmptyChain); }
         if let Some(host) = hostname {
             if !cert_matches_hostname(&chain[0], host) { return Err(X509Error::HostnameMismatch); }
         }
@@ -248,6 +252,8 @@ impl RootCertStore {
 
         let mut idx: usize = 0;
         while idx < chain.len() {
+            if idx > 0xffff_ffff { return Err(X509Error::ChainTooLong); }
+            let idx_u32 = idx as u32;
             let mut r: usize = 0;
             while r < self.roots.len() {
                 if self.roots[r].subject_der == chain[idx].issuer_der {
@@ -255,7 +261,7 @@ impl RootCertStore {
                     let root_ca: u8 = if self.roots[r].is_ca { 1 } else { 0 };
                     let root_ku = x509_key_usage_ok(1, if self.roots[r].has_key_usage { 1 } else { 0 }, if self.roots[r].ku_key_cert_sign { 1 } else { 0 }, if self.roots[r].ku_digital_signature { 1 } else { 0 });
                     let (has_pl, pl) = match self.roots[r].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
-                    if root_valid == 1 && root_ku == 1 && ca_constraint_ok(0, root_ca, idx as u32, has_pl, pl) == 1 && verify_cert_signature(&chain[idx], &self.roots[r]) {
+                    if root_valid == 1 && root_ku == 1 && ca_constraint_ok(0, root_ca, idx_u32, has_pl, pl) == 1 && verify_cert_signature(&chain[idx], &self.roots[r]) {
                         return Ok(chain[0].clone());
                     }
                 }
@@ -264,7 +270,7 @@ impl RootCertStore {
             let next_idx = idx.saturating_add(1);
             if next_idx >= chain.len() { return Err(X509Error::UnknownIssuer); }
             let mut prev: usize = 0;
-            while prev <= idx {
+            while prev <= idx && prev < chain.len() {
                 if chain[next_idx].subject_der == chain[prev].subject_der { return Err(X509Error::InvalidCaConstraints); }
                 prev = prev.saturating_add(1);
             }
@@ -272,7 +278,7 @@ impl RootCertStore {
             if validity_window_ok(now_unix, chain[next_idx].not_before, chain[next_idx].not_after) == 0 { return Err(X509Error::ExpiredOrNotYetValid); }
             let next_ca: u8 = if chain[next_idx].is_ca { 1 } else { 0 };
             let (has_pl, pl) = match chain[next_idx].path_len { Some(v) => (1u8, v), None => (0u8, 0u32) };
-            if ca_constraint_ok(0, next_ca, idx as u32, has_pl, pl) == 0 { return Err(X509Error::InvalidCaConstraints); }
+            if ca_constraint_ok(0, next_ca, idx_u32, has_pl, pl) == 0 { return Err(X509Error::InvalidCaConstraints); }
             let next_ku = x509_key_usage_ok(1, if chain[next_idx].has_key_usage { 1 } else { 0 }, if chain[next_idx].ku_key_cert_sign { 1 } else { 0 }, if chain[next_idx].ku_digital_signature { 1 } else { 0 });
             if next_ku == 0 { return Err(X509Error::InvalidKeyUsage); }
             if !verify_cert_signature(&chain[idx], &chain[next_idx]) { return Err(X509Error::BadSignature); }
