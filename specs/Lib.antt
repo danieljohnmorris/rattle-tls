@@ -1,0 +1,136 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Standalone AnTT specification and theorems for rattle-tls core invariants.
+-- Checked directly in CI against the pinned official anthropics/rattle AnTT binary.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌+◌
+from native.Bits use bit_xor_cancel_left
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---------------------------------------------------------------------------
+-- 1. RFC 8446 §5.1-5.3 Record bounds & AEAD nonce uniqueness
+-- ---------------------------------------------------------------------------
+
+abbrev pub valid_plaintext_len : ℕ → Bool
+valid_plaintext_len n = leb n 16384
+
+abbrev pub valid_ciphertext_len : ℕ → Bool
+valid_ciphertext_len n = leb 17 n && leb n 16640
+
+abbrev pub seq_advanced : ℕ → ℕ → Type 0
+seq_advanced old_seq new_seq = new_seq ≡ old_seq + 1
+
+abbrev pub record_nonce_lo : ℕ → ℕ → ℕ
+record_nonce_lo iv_lo seq = bit_xor iv_lo seq
+
+-- Any valid TLSPlaintext fragment seals into a valid TLSCiphertext fragment.
+pub sealed_fragment_within_bounds :
+    (n : ℕ) → valid_plaintext_len n ≡ true → valid_ciphertext_len (n + 17) ≡ true
+sealed_fragment_within_bounds _ h = grind h
+
+-- RFC 8446 §5.3 per-record AEAD nonce (`iv_lo XOR seq`) is injective in `seq`.
+pub tls13_nonce_injective :
+    (iv_lo seq1 seq2 : ℕ)
+    → record_nonce_lo iv_lo seq1 ≡ record_nonce_lo iv_lo seq2
+    → seq1 ≡ seq2
+tls13_nonce_injective iv_lo seq1 seq2 h =
+    sym (bit_xor_cancel_left iv_lo seq1)
+    ∙ ap (bit_xor iv_lo) h
+    ∙ bit_xor_cancel_left iv_lo seq2
+
+-- Advancing the sequence counter strictly prevents AEAD nonce reuse.
+pub seq_advance_fresh_nonce :
+    (iv_lo old_seq new_seq : ℕ)
+    → seq_advanced old_seq new_seq
+    → record_nonce_lo iv_lo old_seq ≢ record_nonce_lo iv_lo new_seq
+seq_advance_fresh_nonce iv_lo old_seq new_seq hadv hcoll =
+    let eq_seq = tls13_nonce_injective iv_lo old_seq new_seq hcoll in
+    absurd (omega (hadv, eq_seq))
+
+-- ---------------------------------------------------------------------------
+-- 2. RFC 8446 Handshake FSM, Fatal Alert, HRR, mTLS, and PSK laws
+--    States: 0..5 = pre-Connected handshake states, 6 = Connected, 7 = Closed
+-- ---------------------------------------------------------------------------
+
+abbrev pub can_exchange_app_data : ℕ → Bool
+can_exchange_app_data state = eqb state 6
+
+abbrev pub on_fatal_alert : ℕ → ℕ
+on_fatal_alert _ = 7
+
+pub no_app_data_before_connected :
+    (s : ℕ) → leb s 5 ≡ true → can_exchange_app_data s ≡ false
+no_app_data_before_connected _ h = grind h
+
+pub fatal_alert_closes_app_data :
+    (s : ℕ) → can_exchange_app_data (on_fatal_alert s) ≡ false
+fatal_alert_closes_app_data _ = refl
+
+-- HelloRetryRequest at-most-once law (0 = none seen, 1 = HRR seen, 2 = rejected).
+abbrev pub hrr_next : ℕ → Bool → ℕ
+hrr_next seen is_hrr =
+  cond is_hrr (cond (eqb seen 0) 1 2) seen
+
+pub second_hrr_always_rejected : hrr_next 1 true ≡ 2
+second_hrr_always_rejected = refl
+
+-- Mutual TLS server gating: when client auth is required, cert + CV + Finished must all pass.
+abbrev pub mtls_can_connect : Bool → Bool → Bool → Bool → Bool
+mtls_can_connect req cert_ok cv_ok fin_ok =
+  cond req (cert_ok && cv_ok && fin_ok) fin_ok
+
+pub mtls_missing_cert_rejected :
+    (cv_ok fin_ok : Bool) → mtls_can_connect true false cv_ok fin_ok ≡ false
+mtls_missing_cert_rejected _ _ = refl
+
+pub mtls_missing_cv_rejected :
+    (cert_ok fin_ok : Bool) → mtls_can_connect true cert_ok false fin_ok ≡ false
+mtls_missing_cv_rejected _ _ = grind
+
+-- PSK ticket validity: expired tickets (age > lifetime) are always rejected.
+abbrev pub psk_valid : ℕ → ℕ → Bool → Bool → Bool
+psk_valid age lifetime binder_ok cipher_ok =
+  leb age lifetime && binder_ok && cipher_ok
+
+pub expired_psk_rejected :
+    (age lifetime : ℕ) → (binder_ok cipher_ok : Bool)
+    → leb (lifetime + 1) age ≡ true
+    → psk_valid age lifetime binder_ok cipher_ok ≡ false
+expired_psk_rejected _ _ _ _ h = grind h
+
+-- ---------------------------------------------------------------------------
+-- 3. WebPKI X.509 chain depth, validity window, and RFC 6125 wildcard laws
+-- ---------------------------------------------------------------------------
+
+abbrev pub x509_max_depth : ℕ
+x509_max_depth = 8
+
+abbrev pub chain_depth_ok : ℕ → Bool
+chain_depth_ok depth = leb 1 depth && leb depth x509_max_depth
+
+pub empty_chain_rejected : chain_depth_ok 0 ≡ false
+empty_chain_rejected = refl
+
+pub deep_chain_rejected :
+    (d : ℕ) → leb 9 d ≡ true → chain_depth_ok d ≡ false
+deep_chain_rejected _ h = grind h
+
+abbrev pub validity_window_ok : ℕ → ℕ → ℕ → Bool
+validity_window_ok now not_before not_after =
+  leb not_before now && leb now not_after
+
+pub expired_cert_rejected :
+    (now nb na : ℕ) → leb (na + 1) now ≡ true → validity_window_ok now nb na ≡ false
+expired_cert_rejected _ _ _ h = grind h
+
+abbrev pub wildcard_ok : ℕ → Bool → ℕ → Bool
+wildcard_ok stars whole_first labels =
+  eqb stars 0 || (eqb stars 1 && whole_first && leb 3 labels)
+
+pub multi_wildcard_rejected :
+    (stars labels : ℕ) → (wf : Bool) → leb 2 stars ≡ true → wildcard_ok stars wf labels ≡ false
+multi_wildcard_rejected _ _ _ h = grind h

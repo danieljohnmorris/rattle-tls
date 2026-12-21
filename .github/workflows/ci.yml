@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RATTLE_SHA: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+
 jobs:
   manifests-and-budgets:
     name: Manifests, LOC Budgets & Zero-Unsafe Guard
@@ -24,26 +27,52 @@ jobs:
       - name: Validate SVG assets and script syntax
         run: |
           python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('docs/assets/logo.svg', 'docs/assets/logo-dark.svg', 'docs/assets/banner.svg')]"
-          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
+          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/check_antt_specs.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
           bash -n scripts/test_openssl_interop.sh
 
-  official-rattle-pin:
-    name: Official anthropics/rattle Checkout & Proof-Target Check
+  antt-proofs:
+    name: Official AnTT Proof Check (anthropics/rattle)
     needs: manifests-and-budgets
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Checkout pinned official anthropics/rattle revision (no third-party prebuilt compiler)
+      - name: Checkout pinned official anthropics/rattle AnTT sources
+        uses: actions/checkout@v4
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.RATTLE_SHA }}
+          path: .rattle
+          sparse-checkout: |
+            antt
+            rattle/bazel
+
+      - name: Verify pin matches toolchain/pin.env
         run: |
           source toolchain/pin.env
-          mkdir -p "$RUNNER_TEMP/official-rattle"
-          git -C "$RUNNER_TEMP/official-rattle" init --quiet
-          git -C "$RUNNER_TEMP/official-rattle" fetch --quiet --depth 1 "$RATTLE_REPO" "$RATTLE_REV"
-          git -C "$RUNNER_TEMP/official-rattle" checkout --quiet --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/official-rattle" rev-parse HEAD)" = "$RATTLE_REV"
-          test -f "$RUNNER_TEMP/official-rattle/rattle/bazel/rules.bzl"
-          echo "Verified official anthropics/rattle pin: $RATTLE_REV"
-      - name: Verify AnTT kernel sources and proof files are present and matched
+          test "$RATTLE_REV" = "$RATTLE_SHA"
+          test -f .rattle/rattle/bazel/rules.bzl
+
+      - name: Cache official AnTT binary
+        id: cache-antt
+        uses: actions/cache@v4
+        with:
+          path: .rattle/antt/target/release/antt
+          key: antt-${{ runner.os }}-${{ env.RATTLE_SHA }}
+
+      - name: Build AnTT from pinned official source
+        if: steps.cache-antt.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install nightly-2026-08-15 --profile minimal
+          cargo +nightly-2026-08-15 build \
+            --manifest-path .rattle/antt/Cargo.toml \
+            --release --locked --package antt \
+            --config 'profile.release.lto=false' \
+            --config 'profile.release.codegen-units=16'
+
+      - name: Run AnTT specification proofs & negative mutation check
+        run: python3 scripts/check_antt_specs.py
+
+      - name: Verify Rattle kernel sources and negative mutation hooks
         run: |
           python3 - <<'PY'
           import sys
@@ -55,5 +84,5 @@ jobs:
               src = cfg["source"].read_text()
               for mut_id, old, new in cfg["mutations"]:
                   assert old in src, f"dead mutation {mut_id} in {name}"
-          print(f"Verified {len(prove.SUITES)} AnTT proof suites and all negative mutation hooks against pinned official layout.")
+          print(f"Verified {len(prove.SUITES)} Rattle kernel proof suites and all negative mutation hooks.")
           PY

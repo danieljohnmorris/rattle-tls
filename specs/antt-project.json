@@ -1,0 +1,10 @@
+{
+  "name": "rattle_tls_specs",
+  "src": ".",
+  "mounts": {
+    "Rattle.rattle_tls.specs": ".",
+    "std": "../.rattle/antt/lib",
+    "native": "../.rattle/antt/lib/native"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
