@@ -134,3 +134,44 @@ wildcard_ok stars whole_first labels =
 pub multi_wildcard_rejected :
     (stars labels : ℕ) → (wf : Bool) → leb 2 stars ≡ true → wildcard_ok stars wf labels ≡ false
 multi_wildcard_rejected _ _ _ h = grind h
+
+-- ---------------------------------------------------------------------------
+-- 4. Post-quantum hybrid key exchange (FIPS 203 ML-KEM-768 + X25519 = 0x11ec)
+-- ---------------------------------------------------------------------------
+
+abbrev pub mlkem768_ek_len : ℕ
+mlkem768_ek_len = 1184
+
+abbrev pub mlkem768_ct_len : ℕ
+mlkem768_ct_len = 1088
+
+abbrev pub x25519_key_len : ℕ
+x25519_key_len = 32
+
+abbrev pub pq_client_share_len : ℕ
+pq_client_share_len = mlkem768_ek_len + x25519_key_len
+
+abbrev pub pq_server_share_len : ℕ
+pq_server_share_len = mlkem768_ct_len + x25519_key_len
+
+abbrev pub pq_combined_secret_len : ℕ
+pq_combined_secret_len = 32 + 32
+
+-- Exact hybrid wire sizes for X25519MLKEM768 (group 0x11ec).
+pub pq_client_share_exact : pq_client_share_len ≡ 1216
+pq_client_share_exact = refl
+
+pub pq_server_share_exact : pq_server_share_len ≡ 1120
+pq_server_share_exact = refl
+
+pub pq_combined_secret_exact : pq_combined_secret_len ≡ 64
+pq_combined_secret_exact = refl
+
+-- Group negotiation prefers X25519MLKEM768 (0x11ec = 4588) whenever both peers offer it.
+abbrev pub select_kex_group : Bool → Bool → Bool → ℕ
+select_kex_group both_pq both_x25519 both_p256 =
+  cond both_pq 4588 (cond both_x25519 29 (cond both_p256 23 0))
+
+pub pq_preferred_when_offered :
+    (x p : Bool) → select_kex_group true x p ≡ 4588
+pq_preferred_when_offered _ _ = refl
