@@ -56,7 +56,7 @@ pub fn keccak_f1600(st: &mut [u64; 25]) {
             k += 1;
         }
         let mut row: usize = 0;
-        while row + 4 < 25 {
+        while row < 21 {
             let t0 = st[row];
             let t1 = st[row + 1];
             let t2 = st[row + 2];

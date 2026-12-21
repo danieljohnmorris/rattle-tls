@@ -217,7 +217,7 @@ fn sample_cbd2(sigma: &[u8; 32], nonce: u8) -> [u16; 256] {
 #[partial]
 fn encode_12(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i + 1 < 256 {
+    while i < 255 {
         let a = p[i];
         let b = p[i + 1];
         out.push((a & 0xff) as u8);
@@ -233,7 +233,7 @@ fn decode_12_checked(src: &[u8], off: usize, check_mod: bool) -> Option<[u16; 25
     let mut out = [0u16; 256];
     let mut i: usize = 0;
     let mut p = off;
-    while i + 1 < 256 && p.saturating_add(2) < src.len() {
+    while i < 255 && p.saturating_add(2) < src.len() {
         let a = (src[p] as u16) | (((src[p.saturating_add(1)] & 0x0f) as u16) << 8);
         let b = ((src[p.saturating_add(1)] >> 4) as u16) | ((src[p.saturating_add(2)] as u16) << 4);
         if check_mod && (a >= (Q as u16) || b >= (Q as u16)) { return None; }
@@ -263,7 +263,7 @@ fn decompress_u16(y: u16, d: u32) -> u16 {
 #[partial]
 fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i + 3 < 256 {
+    while i < 253 {
         let c0 = compress_u16(p[i], 10);
         let c1 = compress_u16(p[i + 1], 10);
         let c2 = compress_u16(p[i + 2], 10);
@@ -283,7 +283,7 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
     if off.saturating_add(320) > src.len() { return out; }
     let mut i: usize = 0;
     let mut p = off;
-    while i + 3 < 256 && p.saturating_add(4) < src.len() {
+    while i < 253 && p.saturating_add(4) < src.len() {
         let b0 = src[p] as u16; let b1 = src[p.saturating_add(1)] as u16; let b2 = src[p.saturating_add(2)] as u16;
         let b3 = src[p.saturating_add(3)] as u16; let b4 = src[p.saturating_add(4)] as u16;
         out[i]     = decompress_u16(b0 | ((b1 & 0x03) << 8), 10);
@@ -299,7 +299,7 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
 #[partial]
 fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>) {
     let mut i: usize = 0;
-    while i + 1 < 256 {
+    while i < 255 {
         let c0 = (compress_u16(p[i], 4) & 0xff) as u8;
         let c1 = (compress_u16(p[i + 1], 4) & 0xff) as u8;
         out.push((c0 & 0x0f) | ((c1 & 0x0f) << 4));
@@ -313,7 +313,7 @@ fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
     if off.saturating_add(128) > src.len() { return out; }
     let mut i: usize = 0;
     let mut p = off;
-    while i + 1 < 256 && p < src.len() {
+    while i < 255 && p < src.len() {
         let b = src[p];
         out[i] = decompress_u16((b & 0x0f) as u16, 4);
         out[i + 1] = decompress_u16((b >> 4) as u16, 4);
