@@ -512,7 +512,7 @@ pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
 }
 #[partial]
 pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> {
-    let chain = decode_certificate_chain(body)?;
+    let chain = decode_certificate_chain(body)?; if chain.is_empty() { return Err(WireError::InvalidHandshake); }
     Ok(chain[0].clone())
 }
 pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> {
