@@ -1,17 +1,17 @@
 [seed]
 name = "rattle_tls_x509"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2026"
 kind = "lib"
-description = "Pure-Rattle, zero-C, AnTT-verified X.509 v3 DER/PEM parser, RFC 6125 wildcard matcher, WebPKI chain verifier, and OS Root CA store."
+description = "Pure-Rattle canonical DER X.509 v3, KeyUsage/EKU, RFC 6125 wildcards, WebPKI chain verifier."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
-keywords = ["tls", "x509", "pki", "certificates", "antt", "verified"]
+keywords = ["tls", "tls13", "antt", "verified", "constant-time"]
 
 [toolchain]
 rattle = "0.1.0"
 
 [dependencies]
-rattle_tls_core = "^0.3.0"
-rattle_tls_crypto = "^0.3.0"
-rattle_tls_sig = "^0.3.0"
+rattle_tls_core = "^0.4.0"
+rattle_tls_crypto = "^0.4.0"
+rattle_tls_sig = "^0.4.0"

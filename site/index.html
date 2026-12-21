@@ -3,34 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rattle-tls v0.3.0 — Pure-Rattle, AnTT-Verified TLS 1.3 (RFC 8446)</title>
-  <meta property="og:title" content="rattle-tls v0.3.0">
-  <meta property="og:description" content="Pure-Rattle, zero-C, AnTT-verified TLS 1.3 (RFC 8446) built on rattle-async with live OpenSSL 4.1.0 interop.">
+  <title>rattle-tls — Pure-Rattle TLS 1.3</title>
+  <meta name="description" content="Pure-Rattle TLS 1.3 (RFC 8446) and WebPKI X.509 certificate verification built on rattle-async, with AnTT-proved state machines.">
+  <meta property="og:title" content="rattle-tls">
+  <meta property="og:description" content="Pure-Rattle TLS 1.3 (RFC 8446) and WebPKI X.509 built on rattle-async.">
   <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="stack-bar">
-    <div class="stack-bar-inner">
-      <span class="stack-brand">Rattle Verified Stack</span>
-      <nav class="stack-links">
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://danieljohnmorris.github.io/rattle-tls/" class="active">rattle-tls</a>
-        <a href="https://maraca.dev">maraca.dev</a>
-      </nav>
-    </div>
-  </div>
   <header class="site-header">
     <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">v0.3.0</span></a>
-      <nav class="nav-links">
+      <a class="logo" href="index.html">
+        <span>rattle-tls</span>
+        <span class="logo-ver">0.4.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
         <a href="index.html" class="current">Overview</a>
-        <a href="guide.html">Guide &amp; Interop</a>
-        <a href="proofs.html">AnTT Proofs</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls" class="nav-cta">GitHub</a>
+        <a href="guide.html">Guide</a>
+        <a href="proofs.html">Proofs</a>
+        <a href="security.html">Security</a>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
       </nav>
     </div>
   </header>
@@ -39,100 +36,118 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <h1>TLS 1.3 without C, proved in AnTT.</h1>
-          <p class="lead">
-            Pure-Rattle <code>RFC 8446</code> transport security built on <code>rattle-async v0.5.0</code>.
-            Every handshake state transition, 64-bit AEAD nonce increment, record bound, and downgrade
-            rejection is machine-proved with <code>0 axioms</code> and verified live against OpenSSL 4.1.0.
+          <h1>TLS 1.3 in Rattle, verified in AnTT.</h1>
+          <p class="hero-sub">
+            RFC 8446 handshakes, WebPKI X.509 verification, and branchless cryptography built on <code>rattle-async</code> with zero C code.
           </p>
           <div class="hero-actions">
             <div class="install-cmd">
               <span>$ maraca add rattle_tls</span>
               <button type="button" data-copy="maraca add rattle_tls">Copy</button>
             </div>
-            <a class="btn-secondary" href="guide.html">Read the guide</a>
-            <a class="btn-secondary" href="proofs.html">Inspect proofs</a>
+            <div class="hero-btns">
+              <a class="btn-primary" href="guide.html">Get started</a>
+              <a class="btn-secondary" href="security.html">Security status</a>
+            </div>
           </div>
         </div>
-        <ul class="ledger">
-          <li><span class="ledger-key">AnTT Kernel</span><span class="ledger-val"><strong>verify_tls_core.rt</strong> · 3/3 targets · 0 axioms · 18/18 negative mutations rejected</span></li>
-          <li><span class="ledger-key">OpenSSL 4.1</span><span class="ledger-val"><strong>Bidirectional live interop</strong> · <code>TLSv1.3</code> · <code>TLS_CHACHA20_POLY1305_SHA256</code></span></li>
-          <li><span class="ledger-key">Crypto</span><span class="ledger-val">Zero C · zero <code>unsafe</code> · X25519 · Ed25519 · HKDF-SHA256 · ChaCha20-Poly1305</span></li>
-          <li><span class="ledger-key">Stress &amp; MitM</span><span class="ledger-val">64/64 async HTTPS/1.1 · <code>SimCluster</code> bit-flip → <code>BadRecordMac</code> in 11 ms</span></li>
-        </ul>
+
+        <div class="code-box">
+          <div class="code-box-head">
+            <span>examples/https_get/src/main.rt</span>
+            <span>fail-closed client</span>
+          </div>
+<pre>use rattle_async::io::{read, write_all};
+use rattle_async::LocalRuntime;
+use rattle_tls::{ClientConfig, TlsConnector};
+
+#[partial]
+#[unconfined]
+fn main() -&gt; u8 {
+    let Ok(rt) = LocalRuntime::new() else { return 1; };
+    rt.block_on_with(|h| async move {
+        let Ok(tcp) = h.tcp_connect_host("api.github.com", 443)
+            .await else { return 1; };
+        let Ok(cfg) = ClientConfig::new("api.github.com")
+            else { return 1; };
+        let pin mut tls = match TlsConnector::new(cfg)
+            .connect(tcp).await
+        {
+            Ok(s) =&gt; s,
+            Err(_) =&gt; return 1,
+        };
+        let req = b"GET /zen HTTP/1.1\r\n\
+Host: api.github.com\r\nConnection: close\r\n\r\n";
+        if write_all(&amp;pin mut tls, req).await.is_err() {
+            return 1;
+        }
+        let mut buf = [0u8; 4096];
+        let _ = read(&amp;pin mut tls, &amp;mut buf).await;
+        0
+    })
+}</pre>
+        </div>
       </div>
     </section>
 
     <div class="container">
-      <h2>Quickstart</h2>
-      <div class="code-tabs">
-        <div class="tab-bar" role="tablist">
-          <button class="tab-btn" role="tab" aria-selected="true" data-tab="async">Async Client &amp; Server</button>
-          <button class="tab-btn" role="tab" aria-selected="false" data-tab="chaos">SimCluster MitM Chaos</button>
-          <button class="tab-btn" role="tab" aria-selected="false" data-tab="openssl">OpenSSL Live Interop</button>
+      <div class="feature-grid">
+        <div>
+          <h3>Fail closed by default</h3>
+          <p><code>ClientConfig::new</code> loads OS root certificates and draws fresh per-handshake entropy from <code>getrandom</code>. Insecure test mode requires an explicit opt-in.</p>
         </div>
-        <div class="tab-panel active" data-panel="async">
-<pre>use rattle_async::io::{read_exact, write_all};
-use rattle_async::net::SocketAddrV4;
-use rattle_async::Runtime;
-use rattle_tls::{ClientConfig, ServerConfig, TlsAcceptor, TlsConnector};
-
-let acceptor = TlsAcceptor::new(ServerConfig::self_signed([0x42u8; 32], "localhost", 1));
-let listener = h.tcp_bind(SocketAddrV4::new([127, 0, 0, 1], 0))?;
-let addr = listener.local_addr()?;
-
-let srv = h.spawn(async move {
-    let (tcp, _) = listener.accept().await?;
-    let mut tls = acceptor.accept(tcp).await?;
-    let mut req = [0u8; 4];
-    read_exact(&amp;pin mut tls, &amp;mut req).await?;
-    write_all(&amp;pin mut tls, b"PONG").await
-});
-
-let tcp = h.tcp_connect(addr).await?;
-let mut tls = TlsConnector::new(ClientConfig::new("localhost", 2)).connect(tcp).await?;
-write_all(&amp;pin mut tls, b"PING").await?;
-let mut resp = [0u8; 4];
-read_exact(&amp;pin mut tls, &amp;mut resp).await?;</pre>
+        <div>
+          <h3>Full TLS 1.3 wire parity</h3>
+          <p>Supports <code>AES-128-GCM</code>, <code>AES-256-GCM</code>, and <code>ChaCha20-Poly1305</code>, X25519 and P-256 ECDHE with <code>HelloRetryRequest</code>, ALPN, <code>KeyUpdate</code>, 1-RTT PSK, and mTLS.</p>
         </div>
-        <div class="tab-panel" data-panel="chaos">
-<pre>// Deterministic virtual network: jitter + 15% drops + partition/heal + MitM bit-flip
-let cluster = RuntimeBuilder::new_sim_cluster(0x1303_42).build_sim_cluster();
-cluster.block_on_with(|c| async move {
-    c.add_host("alice"); c.add_host("bob");
-    c.set_latency_ms(2, 9); c.set_drop_rate_pct(15);
-    // Flip 1 bit inside an encrypted ChaCha20-Poly1305 record:
-    assert!(read(&amp;pin mut tls, &amp;mut out).await.is_err());
-    assert_eq!(tls.last_tls_error(), Some(TlsError::BadRecordMac));
-    assert_eq!(tls.fsm_state(), rattle_tls::core::C_CLOSED);
-});</pre>
-        </div>
-        <div class="tab-panel" data-panel="openssl">
-<pre>$ bash scripts/test_openssl_interop.sh
-=== [1/2] rattle-tls client &lt;-&gt; openssl s_server (TLS 1.3 TLS_CHACHA20_POLY1305_SHA256) ===
-  [rattle-tls client &lt;-&gt; openssl s_server] recv 1024 bytes (HTTP 200=true)
-=== [2/2] openssl s_client &lt;-&gt; rattle-tls server (TLS 1.3 TLS_CHACHA20_POLY1305_SHA256) ===
-New, TLSv1.3, Cipher is TLS_CHACHA20_POLY1305_SHA256
-Protocol: TLSv1.3
-RATTLE-TLS13-OPENSSL-INTEROP-OK
-PASS: live bidirectional OpenSSL 4.1.0 TLS 1.3 wire interoperability verified!</pre>
+        <div>
+          <h3>Machine-checked invariants</h3>
+          <p>Three <code>#![total]</code> AnTT kernels prove handshake ordering, nonce-wrap refusal, X.509 policy, HRR limits, and mTLS gating with zero axioms across three targets.</p>
         </div>
       </div>
 
-      <h2>Architecture</h2>
-      <div class="diagram-frame">
-        <img src="assets/banner.svg" alt="rattle-tls v0.3.0 architecture banner">
-        <div class="diagram-caption">Three crates (<code>rattle_tls_core</code> 568 LOC, <code>rattle_tls_crypto</code> 998 LOC, <code>rattle_tls</code> 643 LOC), zero C, zero <code>unsafe</code> pinning, directly invoking AnTT-proved RFC 8446 state and nonce laws.</div>
+      <h2>Workspace crates</h2>
+      <p>The codebase is split into 11 stock-Rattle crates (each <code>&lt;= 1,000 LOC</code>), published independently on <a href="https://maraca.dev">maraca.dev</a>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Crate</th>
+              <th>Role</th>
+              <th class="num">LOC</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>rattle_tls_core</code></td><td><code>#![total]</code> AnTT-proved RFC 8446 FSM, nonce guards, ALPN/cipher selection, HRR, mTLS, PSK laws</td><td class="num">999</td></tr>
+            <tr><td><code>rattle_tls_wire</code></td><td>TLS 1.3 handshake, extension, HRR, certificate, and record wire codec</td><td class="num">610</td></tr>
+            <tr><td><code>rattle_tls_aes</code></td><td>Branchless FIPS 197 AES-128/256 and NIST SP 800-38D GCM (<code>0x1301</code>, <code>0x1302</code>)</td><td class="num">355</td></tr>
+            <tr><td><code>rattle_tls_crypto</code></td><td>SHA-256/384/512, ChaCha20-Poly1305 (<code>0x1303</code>), X25519 (all-zero check), branchless Ed25519</td><td class="num">990</td></tr>
+            <tr><td><code>rattle_tls_kdf</code></td><td>HMAC-SHA256/384, HKDF-Expand-Label, and TLS 1.3 SHA-256/SHA-384 key schedules</td><td class="num">357</td></tr>
+            <tr><td><code>rattle_tls_p256</code></td><td>Fixed-width <code>[u32; 8]</code> branchless Montgomery P-256 ECDHE and RFC 6979 ECDSA signing</td><td class="num">596</td></tr>
+            <tr><td><code>rattle_tls_sig</code></td><td>CIOS Montgomery verification for ECDSA P-256/P-384 and RSA-PKCS#1/PSS (2048/4096-bit)</td><td class="num">879</td></tr>
+            <tr><td><code>rattle_tls_x509</code></td><td>AnTT-proved X.509 v3 DER/PEM parser, RFC 6125 wildcards, <code>KeyUsage</code>/<code>EKU</code>, OS root store</td><td class="num">970</td></tr>
+            <tr><td><code>rattle_tls_record</code></td><td>AEAD record framing, <code>KeyUpdate</code> rekeying, and fail-closed session config</td><td class="num">496</td></tr>
+            <tr><td><code>rattle_tls_handshake</code></td><td>Async RFC 8446 client and server handshake state machines (HRR, mTLS, 1-RTT PSK)</td><td class="num">964</td></tr>
+            <tr><td><code>rattle_tls</code></td><td>Umbrella crate exposing <code>TlsStream&lt;S&gt;</code>, <code>TlsConnector</code>, and <code>TlsAcceptor</code></td><td class="num">351</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>Audit boundary:</strong> <code>rattle-tls</code> has not undergone an independent third-party human cryptographic audit. Read the <a href="security.html">Security page</a> for what is proved in AnTT, what is verified by ARM64 disassembly and OpenSSL 4.1.0 interop, and what remains in the TCB.
       </div>
     </div>
   </main>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <div><strong>rattle-tls v0.3.0</strong> · Apache-2.0 · Rattle Verified Stack</div>
-      <div class="footer-stack">
+      <div>rattle-tls 0.4.0 · Apache-2.0</div>
+      <div class="footer-links">
+        <a href="guide.html">Guide</a>
+        <a href="proofs.html">Proofs</a>
+        <a href="security.html">Security</a>
         <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://danieljohnmorris.github.io/rattle-tls/">rattle-tls</a>
+        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
       </div>
     </div>
   </footer>

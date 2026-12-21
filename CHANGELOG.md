@@ -2,6 +2,29 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## [0.4.0] - 2026-12-20
+
+### Security
+- **Fail-closed client defaults (credit: `@babang1da`, Issue #1 / PR #2):** `ClientConfig::new(server_name)` now returns `Result<ClientConfig, TlsError>`, loads the OS root certificate store, and uses fresh per-handshake OS CSPRNG entropy (`getrandom`). Skipping CA verification now requires explicitly opting into `ClientConfig::dangerous_skip_cert_verification(...)`.
+- **RFC 8446 alert precision (credit: `@babang1da`, Issue #1 / PR #2):** Invalid `CertificateVerify` signatures send `ALERT_DECRYPT_ERROR (51)`; untrusted CA sends `ALERT_UNKNOWN_CA (48)`; expired cert sends `ALERT_CERTIFICATE_EXPIRED (45)`; malformed cert or hostname mismatch sends `ALERT_BAD_CERTIFICATE (42)`.
+- **Strict DER Ed25519 SPKI extraction (credit: `@babang1da`, Issue #1 / PR #2):** Replaced the byte-pattern scan in `extract_ed25519_spki_pubkey` with strict ASN.1 DER traversal rejecting embedded subject CN spoofing, non-zero BIT STRING unused bits, and trailing parameters.
+- **Fixed dead negative mutation (credit: `@babang1da`, Issue #1 / PR #2):** Fixed the `alert-ignored` mutation in `scripts/prove.py` and audited all 19 negative mutations so every mutation parses cleanly and fails AnTT strictly on its theorem obligation.
+- **Branchless constant-time crypto (`scripts/check_ct_asm.py`):** Removed secret-dependent branches across AES-128/AES-256, GF(2^8)/GF(2^128) GHASH, Ed25519 scalar multiply and mod-L reduction, X25519 all-zero shared-secret rejection (RFC 7748 §6.1), Poly1305 reduction, and fixed-width `[u32; 8]` P-256 Montgomery arithmetic. Verified 13/13 primitives with zero secret-dependent branches in compiled `-O3` ARM64 disassembly on both `arm64-macos` and `aarch64-linux`.
+- **Adversarial DeepSeek red-team audit fixes (`docs/security-audit-deepseek.md`):**
+  - Fresh per-handshake OS CSPRNG seed (never reusing ECDHE keys or AES-256-GCM session ticket nonces across connections; fails closed with `TlsError::RngFailed` if OS RNG fails).
+  - Reject post-handshake plaintext `CT_ALERT` truncation injection once record encryption is active.
+  - Cap `post_hs_buf` to 65,536 bytes to prevent memory exhaustion.
+  - Enforce offered-cipher, HRR-cipher continuity, `session_id` echo, HRR `CH2` requested group/cookie validation, and reject coalesced handshake messages across the key-change boundary after `Finished`.
+  - Tightened canonical DER checks for UTCTime/GeneralizedTime lengths, `pathLenConstraint` non-negativity, and PKCS#8 trailing bytes.
+
+### Added
+- **All 3 TLS 1.3 cipher suites:** Added FIPS 197 AES-256-GCM (`TLS_AES_256_GCM_SHA384 = 0x1302`) and full SHA-384 HMAC/HKDF/TLS 1.3 key schedule (`rattle_tls_kdf`).
+- **Fixed-width P-256 ECDHE & ECDSA signing (`rattle_tls_p256`):** Branchless `[u32; 8]` Montgomery arithmetic, Renes-Costello-Batina complete addition, `GROUP_SECP256R1 (0x0017)` ECDHE, and RFC 6979 deterministic ECDSA P-256 server signing (`ServerConfig::from_pem_ecdsa_p256`).
+- **Full RFC 8446 protocol parity:** `HelloRetryRequest` (`message_hash` transcript synthesis + cookie echo + double-HRR loop rejection), bidirectional mutual TLS (`mTLS`), 1-RTT PSK session resumption (`NewSessionTicket` + `pre_shared_key` binders), and RFC 5280 `KeyUsage` / `ExtendedKeyUsage` enforcement.
+- **3rd AnTT `#![total]` kernel (`verify_tls_advanced.rt`, `0 axioms`, `0 holes`):** Proves at-most-once HRR, cipher-to-hash binding, mTLS `require_client_auth` gating, PSK lifetime/binder rules, and `KeyUsage`/`EKU` enforcement (`9/9` target verdicts, `19/19` negative mutations rejected).
+- **Offline Wycheproof / NIST / RFC KAT suite (`tests/test_wycheproof_kats.rt`)** and **11-scenario live OpenSSL 4.1.0 interop suite** (`scripts/test_openssl_interop.sh`).
+- **Modular 11-crate layout:** Split into `core`, `wire`, `aes`, `crypto`, `kdf`, `p256`, `sig`, `x509`, `record`, `handshake`, and `tls` (every crate `<= 1,000 LOC`).
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

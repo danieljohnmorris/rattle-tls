@@ -1,11 +1,19 @@
 [package]
 name = "rattle_tls"
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
-description = "Pure-Rattle, zero-C, AnTT-verified TLS 1.3 (RFC 8446) over rattle-async."
+description = "Pure-Rattle, zero-C, branchless constant-time, AnTT-verified TLS 1.3 (RFC 8446) over rattle-async."
 
 [seeds]
 rattle_tls_core = "crates/core"
+rattle_tls_wire = "crates/wire"
+rattle_tls_aes = "crates/aes"
 rattle_tls_crypto = "crates/crypto"
+rattle_tls_kdf = "crates/kdf"
+rattle_tls_p256 = "crates/p256"
+rattle_tls_sig = "crates/sig"
+rattle_tls_x509 = "crates/x509"
+rattle_tls_record = "crates/record"
+rattle_tls_handshake = "crates/handshake"
 rattle_tls = "crates/tls"

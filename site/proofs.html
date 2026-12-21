@@ -3,59 +3,79 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AnTT Proofs — rattle-tls v0.3.0</title>
+  <title>Formal Proofs — rattle-tls</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="stack-bar">
-    <div class="stack-bar-inner">
-      <span class="stack-brand">Rattle Verified Stack</span>
-      <nav class="stack-links">
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://danieljohnmorris.github.io/rattle-tls/" class="active">rattle-tls</a>
-        <a href="https://maraca.dev">maraca.dev</a>
-      </nav>
-    </div>
-  </div>
   <header class="site-header">
     <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">v0.3.0</span></a>
-      <nav class="nav-links">
+      <a class="logo" href="index.html"><span>rattle-tls</span><span class="logo-ver">0.4.0</span></a>
+      <nav class="nav-links" aria-label="Primary">
         <a href="index.html">Overview</a>
-        <a href="guide.html">Guide &amp; Interop</a>
-        <a href="proofs.html" class="current">AnTT Proofs</a>
-        <a href="https://github.com/danieljohnmorris/rattle-tls" class="nav-cta">GitHub</a>
+        <a href="guide.html">Guide</a>
+        <a href="proofs.html" class="current">Proofs</a>
+        <a href="security.html">Security</a>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
+        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
       </nav>
     </div>
   </header>
-  <main class="container" style="padding-top:40px;padding-bottom:64px;">
-    <h1>AnTT Formal Proofs &amp; Negative Mutation Suite</h1>
-    <p class="lead">Standalone <code>#![total]</code> kernel <code>crates/core/tests/verify_tls_core.rt</code> + <code>proofs.antt</code> achieves <strong>0 axioms, 0 holes</strong> across <code>arm64-macos</code>, <code>aarch64-linux</code> (<code>FROM scratch</code>, 0 LSE), and <code>x86_64-linux</code>.</p>
 
-    <table>
-      <thead><tr><th>Mutation ID</th><th>Bug Injected</th><th>AnTT Result (3 Targets)</th></tr></thead>
-      <tbody>
-        <tr><td><code>plaintext-before-finished</code></td><td>Allow app plaintext in <code>C_WAIT_FINISHED</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-        <tr><td><code>nonce-reuse-wrap</code></td><td>Wrap 64-bit AEAD sequence at <code>u64::MAX</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-        <tr><td><code>record-len-overflow</code></td><td>Accept plaintext record &gt; 16,384 bytes</td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-        <tr><td><code>skip-server-finished</code></td><td>Jump directly from <code>C_WAIT_SH</code> to <code>C_ESTABLISHED</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-        <tr><td><code>downgrade-tls12-accepted</code></td><td>Accept <code>ServerHello</code> version <code>0x0303</code></td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-        <tr><td><code>alert-ignored</code></td><td>Keep connection open instead of closing on fatal alert</td><td><strong>REJECTED (3/3)</strong> · 0 binary</td></tr>
-      </tbody>
-    </table>
+  <main class="container doc-page">
+    <h1>AnTT formal proofs</h1>
+    <p>Three standalone <code>#![total]</code> kernels pass <code>rattle theorem</code> and <code>rattle verdict</code> with <strong>0 axioms and 0 holes</strong> across <code>arm64-macos</code>, <code>aarch64-linux</code> (<code>FROM scratch</code>, zero LSE opcodes), and <code>x86_64-linux</code>.</p>
 
-    <h2>Verify Locally</h2>
-<pre>python3 scripts/prove.py --negative</pre>
+    <h2>Verification kernels</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Kernel</th><th>Invariants proved</th><th class="num">Verdicts</th><th class="num">Neg mutations</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>verify_tls_core.rt</code></td>
+            <td>Handshake transition order, zero plaintext before <code>Finished</code>, 64-bit nonce wrap refusal, <code>&lt;= 16,384</code>/<code>16,640</code> record bounds, TLS 1.2 downgrade rejection, fatal alert close, ALPN and cipher intersection</td>
+            <td class="num">3/3</td>
+            <td class="num">8/8 rejected</td>
+          </tr>
+          <tr>
+            <td><code>verify_x509.rt</code></td>
+            <td>Non-empty chain depth bounds, certificate validity window, <code>BasicConstraints CA=true</code> and <code>pathLenConstraint</code>, RFC 6125 wildcard matching, <code>KeyUpdate</code> sequence reset</td>
+            <td class="num">3/3</td>
+            <td class="num">5/5 rejected</td>
+          </tr>
+          <tr>
+            <td><code>verify_tls_advanced.rt</code></td>
+            <td>At-most-once <code>HelloRetryRequest</code>, cipher-to-hash binding (<code>0x1302</code> to SHA-384), mTLS <code>require_client_auth</code> gate, PSK lifetime and binder checks, <code>KeyUsage</code> and <code>ExtendedKeyUsage</code> policy</td>
+            <td class="num">3/3</td>
+            <td class="num">6/6 rejected</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Constant-time disassembly check</h2>
+    <p><code>scripts/check_ct_asm.py</code> disassembles compiled <code>-O3</code> binaries for both <code>arm64-macos</code> and <code>aarch64-linux</code> and verifies zero secret-dependent conditional branches across 13 cryptographic primitives: <code>xtime</code>, <code>gf256_mul</code>, <code>aes_sbox</code>, <code>gf128_mul</code>, <code>ct_eq_16</code>, <code>fe_cswap</code>, <code>fe_cselect</code>, <code>ct_is_zero_32</code>, <code>ed_cselect</code>, <code>ct_sub_mod_l</code>, <code>poly1305_mac</code>, <code>p256_ct_select</code>, and <code>p256_ct_eq</code>.</p>
+
+    <h2>Reproducing locally</h2>
+<pre>python3 scripts/prove.py --suite all --target arm64-macos --negative
+python3 scripts/prove.py --suite all --target aarch64-linux --negative
+python3 scripts/prove.py --suite all --target x86_64-linux --negative
+python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos</pre>
   </main>
+
   <footer class="site-footer">
     <div class="footer-inner">
-      <div><strong>rattle-tls v0.3.0</strong> · Apache-2.0 · Rattle Verified Stack</div>
-      <div class="footer-stack">
-        <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-        <a href="https://danieljohnmorris.github.io/rattle-tls/">rattle-tls</a>
+      <div>rattle-tls 0.4.0 · Apache-2.0</div>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="guide.html">Guide</a>
+        <a href="security.html">Security</a>
+        <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub</a>
       </div>
     </div>
   </footer>

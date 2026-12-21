@@ -1,12 +1,12 @@
 [seed]
 name = "rattle_tls_core"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2026"
 kind = "lib"
-description = "Zero-dependency, AnTT-proved TLS 1.3 (RFC 8446) handshake FSM, nonce-reuse guard, and wire codec."
+description = "Zero-dep AnTT-proved TLS 1.3 FSM, HRR/mTLS/PSK/X.509 laws, and wire codec."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
-keywords = ["tls", "tls13", "rfc8446", "antt", "verified", "security"]
+keywords = ["tls", "tls13", "antt", "verified", "constant-time"]
 
 [toolchain]
 rattle = "0.1.0"
