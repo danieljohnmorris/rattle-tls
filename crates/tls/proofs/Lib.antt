@@ -1,4 +1,7 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleSpecs.SystemCalls use no_entries, next_entry
+
+pub ruleset default_tactic = (auto, next_entry, no_entries)
