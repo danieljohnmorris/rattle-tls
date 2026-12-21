@@ -27,6 +27,8 @@ The first command below checks the production libraries `core`, `crypto`, `sig` 
 python3 scripts/verify_linux.py
 python3 scripts/build.py --upstream --target x86_64-linux --layers crypto tests/test_wycheproof_kats.rt -o build/kats
 build/kats
+# For the standalone candidate seeds, install jq, xxd and libdigest-sha-perl.
+bash scripts/test_mlkem.sh
 ```
 
 To check the standalone mathematical specifications in `specs/`, install rustup and run:

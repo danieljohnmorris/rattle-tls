@@ -21,7 +21,7 @@ For a TLS server, negotiate `GROUP_X25519MLKEM768` (`0x11ec`), pass the client's
 
 ## Reproduce the consumer check
 
-Use Bash, curl, `shasum`, `jq` and `xxd` on Apple Silicon macOS or x86-64 Linux. Save just [main.rt](../examples/mlkem/src/main.rt) in an empty directory and start a new shell there. The following uses a temporary home and the public [Maraca v0.1.0 release](https://github.com/apenugon/maraca/releases/tag/v0.1.0). Different CLI builds have reported the same version. Check the digest before executing; don't ignore a mismatch.
+Use Bash, curl, `shasum`, `jq` and `xxd` on Apple Silicon macOS or x86-64 Linux. Save [main.rt](../examples/mlkem/src/main.rt) and [fixtures.sh](../examples/mlkem/fixtures.sh) in an empty directory and start a new shell there. The following uses a temporary home and the public [Maraca v0.1.0 release](https://github.com/apenugon/maraca/releases/tag/v0.1.0). Different CLI builds have reported the same version. Check the digest before executing. Don't ignore a mismatch.
 
 ```bash
 set -euo pipefail
@@ -50,22 +50,10 @@ maraca inspect rattle_tls_mlkem
 
 The [NIST ACVP sample vectors](https://github.com/usnistgov/ACVP-Server/tree/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files) below are **two separate cases**: group 2, case 26 of each FIPS 203 data set. The example compares the complete generated keys, ciphertext and shared secrets, not just lengths. It also tests hybrid key agreement locally. That round trip is not a TLS handshake, a NIST hybrid vector, a formal proof or FIPS validation.
 
+In the same shell, run:
+
 ```bash
-base=https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files
-for suite in keyGen encapDecap; do
-  curl -fsSL "$base/ML-KEM-$suite-FIPS203/internalProjection.json" -o "$suite.json"
-  case "$suite" in
-    keyGen) fields='d z ek dk'
-      sha=1708c2d54d17a53577cd56694c002ef7a6687baaf05d567a077fee770a56d713 ;;
-    encapDecap) fields='ek dk m c k'
-      sha=42d4cf0816c9998fd43259ffd28773944be096a94dff2140346fa3f6de75f055 ;;
-  esac
-  echo "$sha  $suite.json" | shasum -a 256 -c -
-  for field in $fields; do
-    jq -er --arg field "$field" '.testGroups[] | select(.tgId == 2 and .parameterSet == "ML-KEM-768") | .tests[] | select(.tcId == 26) | .[$field]' \
-      "$suite.json" | xxd -r -p > "$suite.$field"
-  done
-done
+bash "$(dirname "$example")/fixtures.sh"
 ```
 
 Run from the same directory so `std::fs::read` can find the fixtures. Success prints `PASS: ML-KEM-768 ACVP and X25519MLKEM768 round trip` and exits 0.

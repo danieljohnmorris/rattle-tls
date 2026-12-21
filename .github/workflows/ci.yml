@@ -108,3 +108,5 @@ jobs:
           done
       - name: Check production contracts, kernel verdicts and negative controls
         run: python3 scripts/verify_linux.py
+      - name: Run the candidate ML-KEM seeds as isolated modules (not a proof)
+        run: bash scripts/test_mlkem.sh
