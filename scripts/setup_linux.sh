@@ -31,7 +31,7 @@ if [[ ! -e $compiler ]]; then
     fetch "https://github.com/suryarajendhran/rattle-builds/releases/download/rattle-${RATTLE_REV:0:9}/rattle-x86_64-unknown-linux-musl.tar.gz" build/downloads/compiler.tgz "$RATTLE_ARCHIVE_SHA"
     tar -xOf build/downloads/compiler.tgz rattle-x86_64-unknown-linux-musl/rattle > "$compiler.tmp"
     echo "$RATTLE_BINARY_SHA  $compiler.tmp" | sha256sum -c -
-    install -m755 "$compiler.tmp" "$compiler"
-    rm "$compiler.tmp"
+    chmod 755 "$compiler.tmp"
+    mv -n "$compiler.tmp" "$compiler"
 fi
 echo "$RATTLE_BINARY_SHA  $compiler" | sha256sum -c -

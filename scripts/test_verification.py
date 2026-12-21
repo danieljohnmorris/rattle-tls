@@ -6,10 +6,15 @@ from pathlib import Path
 
 from check_antt_specs import rejected_alert
 from prove import mutations, rejected_goal
-from verify_linux import require_proof
+from verify_linux import libraries, require_proof
 
 
 class VerificationTests(unittest.TestCase):
+    def test_focused_build_excludes_unrelated_crates(self):
+        self.assertEqual(libraries('crypto'), ['crypto'])
+        self.assertCountEqual(libraries('sig'), ['crypto', 'sig'])
+        self.assertCountEqual(libraries('x509'), ['core', 'crypto', 'sig', 'x509'])
+
     def test_inconclusive_spec_check(self):
         report = 'fatal_alert_closes_app_data\nLib.antt: 36 declaration(s) admitted, 1 rejected, 0 with holes'
         self.assertFalse(rejected_alert(3, report))

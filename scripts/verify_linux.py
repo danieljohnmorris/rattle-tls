@@ -3,15 +3,18 @@
 
 import argparse
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
 
+from build import TLS_CRATES
 from prove import ROOT, SUITES, mutations, rejected_goal
 
 BAZEL = ROOT / 'build/downloads/bazel'
 RATTLE = ROOT / '.rattle/rattle'
 LIBRARIES = ('core', 'crypto', 'sig', 'x509')
+POLICY = '--aspects=//:proof_policy.bzl%require_full_proof'
 
 
 def kernel(work: Path, name: str, source: str, proof: Path) -> str:
@@ -35,6 +38,21 @@ def require_proof(package: Path, crate: str) -> None:
     print(f'{crate}: theorem and typing passed', flush=True)
 
 
+def libraries(library: str | None) -> list[str]:
+    if library is None:
+        return list(LIBRARIES)
+    # build.py already lists the crates in dependency order.
+    needed = {f'rattle_tls_{library}'}
+    for crate, _, deps in reversed(TLS_CRATES):
+        if crate in needed:
+            needed.update(deps)
+    return [name for name in LIBRARIES if f'rattle_tls_{name}' in needed]
+
+
+def terminate(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
 def verify(work: Path, bazel: list[str], library: str | None) -> None:
     # Use the official tests/outside layout. No async runtime or fork is needed.
     (work / 'MODULE.bazel').write_text(
@@ -43,21 +61,31 @@ def verify(work: Path, bazel: list[str], library: str | None) -> None:
     )
     cmd = bazel + ['build', '--define=checked=off',
            '--jobs=4', '--color=no', '--noshow_progress']
+    (work / 'BUILD.bazel').touch()
+    shutil.copyfile(ROOT / 'scripts/proof_policy.bzl', work / 'proof_policy.bzl')
     targets = []
-    for name in LIBRARIES:
+    for name in libraries(library):
         crate = ROOT / 'crates' / name
         if not (crate / 'proofs/Lib.antt').is_file():
             raise SystemExit(f'Missing proofs for {name}')
         shutil.copytree(crate, work / 'crates' / name)
-        if not library or name == library:
-            targets.append(f'//crates/{name}:rattle_tls_{name}')
+        targets.append(f'//crates/{name}:rattle_tls_{name}')
     print('Production library proofs:', *targets, flush=True)
-    subprocess.run(cmd + targets, cwd=work, check=True)
+    subprocess.run(cmd + [POLICY, *targets], cwd=work, check=True)
     for target in targets:
         package, crate = target.removeprefix('//').split(':')
         require_proof(work / 'bazel-bin' / package, crate)
     if library:
         return
+
+    # Analysis must reject even a library that would still emit a partial theorem.
+    with (work / 'crates/x509/BUILD.bazel').open('a') as build:
+        build.write('\nrattle_library(name = "excluded_laws", unproved = ["laws"])\n')
+    exclusion = subprocess.run(cmd + [POLICY, '--nobuild', '//crates/x509:excluded_laws'],
+                               cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if exclusion.returncode != 1 or 'excluded_laws must not exclude modules' not in exclusion.stdout:
+        raise SystemExit(f'{exclusion.stdout}\nExpected rejection of excluded X.509 laws')
+    print('Rejected excluded X.509 module at analysis time', flush=True)
 
     for suite, cfg in SUITES.items():
         name = cfg['crate_name']
@@ -80,10 +108,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--library', choices=LIBRARIES, help='Check just this library and dependencies')
     args = parser.parse_args()
+    signal.signal(signal.SIGTERM, terminate)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as temp:
         work = Path(temp) / 'workspace'
         work.mkdir()
-        bazel = [str(BAZEL), '--ignore_all_rc_files', f'--output_base={temp}/output']
+        bazel = [str(BAZEL), '--ignore_all_rc_files', '--max_idle_secs=60', f'--output_base={temp}/output']
         try:
             verify(work, bazel, args.library)
         finally:
