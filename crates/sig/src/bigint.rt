@@ -292,6 +292,9 @@ impl MontCtx {
             i = i.saturating_add(1);
         }
         let overflow = k < t.len() && t[k] != 0;
+        if k > t.len() {
+            return Vec::new();
+        }
         let mut res = t[..k].to_vec();
         if overflow || cmp_limbs(res.as_slice(), self.m.as_slice()) >= 0 {
             sub_limbs_inplace(res.as_mut_slice(), self.m.as_slice());
