@@ -3,7 +3,7 @@
 
 //! Pure-Rattle X.509 v3 DER certificate parser and PKCS#8 Ed25519 private key decoder.
 
-use crate::der::read_tlv;
+use crate::der::{read_tlv, tlv_bytes, tlv_raw};
 
 const OID_RSA_ENC: [u8; 9]      = [0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01];
 const OID_RSASSA_PSS: [u8; 9]   = [0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x0a];
@@ -126,7 +126,7 @@ fn parse_asn1_time(tag: u8, b: &[u8]) -> Option<u64> {
 fn parse_sig_alg(seq_val: &[u8]) -> SigAlg {
     let Some(oid_tlv) = read_tlv(seq_val, 0) else { return SigAlg::Unsupported; };
     if oid_tlv.tag != 0x06 { return SigAlg::Unsupported; }
-    let oid = &seq_val[oid_tlv.val_start..oid_tlv.val_end];
+    let oid = tlv_bytes(seq_val, oid_tlv);
     if oid == &OID_ECDSA_SHA256 { return SigAlg::EcdsaSha256; }
     if oid == &OID_ECDSA_SHA384 { return SigAlg::EcdsaSha384; }
     if oid == &OID_SHA256_RSA { return SigAlg::RsaPkcs1Sha256; }
@@ -136,12 +136,12 @@ fn parse_sig_alg(seq_val: &[u8]) -> SigAlg {
         // Parse PSS parameters [0] hashAlgorithm OID (defaults to SHA-1, check SHA-256 / SHA-384).
         if let Some(params) = read_tlv(seq_val, oid_tlv.next) {
             if params.tag == 0x30 {
-                let pb = &seq_val[params.val_start..params.val_end];
+                let pb = tlv_bytes(seq_val, params);
                 if let Some(hctx) = read_tlv(pb, 0) {
                     if hctx.tag == 0xa0 {
                         if let Some(hseq) = read_tlv(pb, hctx.val_start) {
                             if let Some(hoid) = read_tlv(pb, hseq.val_start) {
-                                let hb = &pb[hoid.val_start..hoid.val_end];
+                                let hb = tlv_bytes(pb, hoid);
                                 if hb == &OID_SHA256 { return SigAlg::RsaPssSha256; }
                                 if hb == &OID_SHA384 { return SigAlg::RsaPssSha384; }
                             }
@@ -159,14 +159,14 @@ fn parse_spki(spki_val: &[u8]) -> PubKey {
     let Some(alg_seq) = read_tlv(spki_val, 0) else { return PubKey::Unsupported; };
     if alg_seq.tag != 0x30 { return PubKey::Unsupported; }
     let Some(bit_str) = read_tlv(spki_val, alg_seq.next) else { return PubKey::Unsupported; };
-    if bit_str.tag != 0x03 || bit_str.val_end <= bit_str.val_start { return PubKey::Unsupported; }
-    if spki_val[bit_str.val_start] != 0 { return PubKey::Unsupported; }
-    let key_bytes = &spki_val[bit_str.val_start.saturating_add(1)..bit_str.val_end];
+    let bit_bytes = tlv_bytes(spki_val, bit_str);
+    if bit_str.tag != 0x03 || bit_bytes.is_empty() || bit_bytes[0] != 0 { return PubKey::Unsupported; }
+    let key_bytes = &bit_bytes[1..];
 
-    let alg_b = &spki_val[alg_seq.val_start..alg_seq.val_end];
+    let alg_b = tlv_bytes(spki_val, alg_seq);
     let Some(oid_tlv) = read_tlv(alg_b, 0) else { return PubKey::Unsupported; };
     if oid_tlv.tag != 0x06 { return PubKey::Unsupported; }
-    let oid = &alg_b[oid_tlv.val_start..oid_tlv.val_end];
+    let oid = tlv_bytes(alg_b, oid_tlv);
 
     if oid == &OID_ED25519 && key_bytes.len() == 32 {
         let mut pk = [0u8; 32];
@@ -176,7 +176,7 @@ fn parse_spki(spki_val: &[u8]) -> PubKey {
     if oid == &OID_EC_PUBKEY {
         if let Some(curve_tlv) = read_tlv(alg_b, oid_tlv.next) {
             if curve_tlv.tag == 0x06 {
-                let coid = &alg_b[curve_tlv.val_start..curve_tlv.val_end];
+                let coid = tlv_bytes(alg_b, curve_tlv);
                 if coid == &OID_P256 && key_bytes.len() == 65 {
                     return PubKey::EcdsaP256(key_bytes.to_vec());
                 }
@@ -189,12 +189,12 @@ fn parse_spki(spki_val: &[u8]) -> PubKey {
     if oid == &OID_RSA_ENC {
         if let Some(rseq) = read_tlv(key_bytes, 0) {
             if rseq.tag == 0x30 && rseq.next == key_bytes.len() {
-                let rb = &key_bytes[rseq.val_start..rseq.val_end];
+                let rb = tlv_bytes(key_bytes, rseq);
                 if let Some(nt) = read_tlv(rb, 0) {
                     if let Some(et) = read_tlv(rb, nt.next) {
                         if nt.tag == 0x02 && et.tag == 0x02 && et.next == rb.len() {
-                            let nb = &rb[nt.val_start..nt.val_end];
-                            let eb = &rb[et.val_start..et.val_end];
+                            let nb = tlv_bytes(rb, nt);
+                            let eb = tlv_bytes(rb, et);
                             let n_ok = !nb.is_empty() && (nb[0] & 0x80) == 0 && !(nb.len() > 1 && nb[0] == 0 && (nb[1] & 0x80) == 0);
                             let e_ok = !eb.is_empty() && (eb[0] & 0x80) == 0 && !(eb.len() > 1 && eb[0] == 0 && (eb[1] & 0x80) == 0);
                             if n_ok && e_ok {
@@ -223,8 +223,8 @@ fn extract_cn(name_val: &[u8]) -> String {
             if atv.tag != 0x30 { continue; }
             let Some(oid) = read_tlv(name_val, atv.val_start) else { continue; };
             let Some(val) = read_tlv(name_val, oid.next) else { continue; };
-            if oid.tag == 0x06 && &name_val[oid.val_start..oid.val_end] == &OID_CN {
-                if let Ok(s) = core::str::from_utf8(&name_val[val.val_start..val.val_end]) {
+            if oid.tag == 0x06 && tlv_bytes(name_val, oid) == &OID_CN {
+                if let Ok(s) = core::str::from_utf8(tlv_bytes(name_val, val)) {
                     return String::from(s);
                 }
             }
@@ -259,17 +259,17 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
         let Some(ext) = read_tlv(ext_seq_bytes, off) else { break; };
         off = ext.next;
         if ext.tag != 0x30 { continue; }
-        let eb = &ext_seq_bytes[ext.val_start..ext.val_end];
+        let eb = tlv_bytes(ext_seq_bytes, ext);
         let Some(oid_t) = read_tlv(eb, 0) else { continue; };
         if oid_t.tag != 0x06 { continue; }
-        let oid = &eb[oid_t.val_start..oid_t.val_end];
+        let oid = tlv_bytes(eb, oid_t);
         let Some(mut cur) = read_tlv(eb, oid_t.next) else { continue; };
         if cur.tag == 0x01 {
             let Some(n) = read_tlv(eb, cur.next) else { continue; };
             cur = n;
         }
         if cur.tag != 0x04 { continue; }
-        let val = &eb[cur.val_start..cur.val_end];
+        let val = tlv_bytes(eb, cur);
         if oid == &OID_EXT_SAN {
             out.has_san_ext = true;
             if let Some(gseq) = read_tlv(val, 0) {
@@ -279,7 +279,7 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
                         let Some(gn) = read_tlv(val, goff) else { break; };
                         goff = gn.next;
                         if gn.tag == 0x82 {
-                            if let Ok(s) = core::str::from_utf8(&val[gn.val_start..gn.val_end]) {
+                            if let Ok(s) = core::str::from_utf8(tlv_bytes(val, gn)) {
                                 out.san_dns.push(String::from(s));
                             }
                         }
@@ -292,19 +292,21 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
                     let mut boff = bseq.val_start;
                     if boff < bseq.val_end {
                         if let Some(t1) = read_tlv(val, boff) {
-                            if t1.tag == 0x01 && t1.val_start < t1.val_end {
-                                out.is_ca = val[t1.val_start] != 0;
+                            let b1 = tlv_bytes(val, t1);
+                            if t1.tag == 0x01 && !b1.is_empty() {
+                                out.is_ca = b1[0] != 0;
                                 boff = t1.next;
                             }
                         }
                     }
                     if boff < bseq.val_end {
                         if let Some(t2) = read_tlv(val, boff) {
-                            if t2.tag == 0x02 && t2.val_end > t2.val_start && t2.val_end - t2.val_start <= 4 && (val[t2.val_start] & 0x80) == 0 {
+                            let b2 = tlv_bytes(val, t2);
+                            if t2.tag == 0x02 && !b2.is_empty() && b2.len() <= 4 && (b2[0] & 0x80) == 0 {
                                 let mut pl: u32 = 0;
-                                let mut k = t2.val_start;
-                                while k < t2.val_end && k < val.len() {
-                                    pl = (pl << 8) | (val[k] as u32);
+                                let mut k: usize = 0;
+                                while k < b2.len() {
+                                    pl = (pl << 8) | (b2[k] as u32);
                                     k = k.saturating_add(1);
                                 }
                                 out.path_len = Some(pl);
@@ -316,8 +318,9 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
         } else if oid == &OID_EXT_KU {
             out.has_key_usage = true;
             if let Some(bs) = read_tlv(val, 0) {
-                if bs.tag == 0x03 && bs.val_end >= bs.val_start.saturating_add(2) && val[bs.val_start] <= 7 {
-                    let b0 = val[bs.val_start.saturating_add(1)];
+                let bsb = tlv_bytes(val, bs);
+                if bs.tag == 0x03 && bsb.len() >= 2 && bsb[0] <= 7 {
+                    let b0 = bsb[1];
                     out.ku_digital_signature = (b0 & 0x80) != 0;
                     out.ku_key_cert_sign = (b0 & 0x04) != 0;
                 }
@@ -331,7 +334,7 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
                         let Some(eo) = read_tlv(val, eoff) else { break; };
                         eoff = eo.next;
                         if eo.tag == 0x06 {
-                            let eob = &val[eo.val_start..eo.val_end];
+                            let eob = tlv_bytes(val, eo);
                             if eob == &OID_EKU_SERVER { out.eku_server_auth = true; }
                             if eob == &OID_EKU_CLIENT { out.eku_client_auth = true; }
                         }
@@ -350,21 +353,20 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     if top.tag != 0x30 || top.next != der.len() { return None; }
     let tbs = read_tlv(der, top.val_start)?;
     if tbs.tag != 0x30 { return None; }
-    let tbs_der = der[tbs.start..tbs.val_end].to_vec();
+    let tbs_der = tlv_raw(der, tbs).to_vec();
 
     let sig_alg_t = read_tlv(der, tbs.next)?;
     if sig_alg_t.tag != 0x30 { return None; }
-    let sig_alg = parse_sig_alg(&der[sig_alg_t.val_start..sig_alg_t.val_end]);
+    let sig_alg = parse_sig_alg(tlv_bytes(der, sig_alg_t));
 
     let sig_bits = read_tlv(der, sig_alg_t.next)?;
-    if sig_bits.tag != 0x03 || sig_bits.next != top.val_end
-        || sig_bits.val_end <= sig_bits.val_start || der[sig_bits.val_start] != 0
-    {
+    let sb = tlv_bytes(der, sig_bits);
+    if sig_bits.tag != 0x03 || sig_bits.next != top.val_end || sb.is_empty() || sb[0] != 0 {
         return None;
     }
-    let signature = der[sig_bits.val_start.saturating_add(1)..sig_bits.val_end].to_vec();
+    let signature = sb[1..].to_vec();
 
-    let tb = &der[tbs.val_start..tbs.val_end];
+    let tb = tlv_bytes(der, tbs);
     let mut off: usize = 0;
     let mut cur = read_tlv(tb, off)?;
     if cur.tag == 0xa0 {
@@ -373,25 +375,25 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     }
     let alg_inner = read_tlv(tb, cur.next)?;
     if alg_inner.tag != 0x30 { return None; }
-    if parse_sig_alg(&tb[alg_inner.val_start..alg_inner.val_end]) != sig_alg { return None; }
+    if parse_sig_alg(tlv_bytes(tb, alg_inner)) != sig_alg { return None; }
     let issuer = read_tlv(tb, alg_inner.next)?;
-    let issuer_der = tb[issuer.start..issuer.val_end].to_vec();
+    let issuer_der = tlv_raw(tb, issuer).to_vec();
 
     let validity = read_tlv(tb, issuer.next)?;
     if validity.tag != 0x30 { return None; }
     let nb_t = read_tlv(tb, validity.val_start)?;
     let na_t = read_tlv(tb, nb_t.next)?;
     if na_t.next != validity.val_end { return None; }
-    let not_before = parse_asn1_time(nb_t.tag, &tb[nb_t.val_start..nb_t.val_end])?;
-    let not_after = parse_asn1_time(na_t.tag, &tb[na_t.val_start..na_t.val_end])?;
+    let not_before = parse_asn1_time(nb_t.tag, tlv_bytes(tb, nb_t))?;
+    let not_after = parse_asn1_time(na_t.tag, tlv_bytes(tb, na_t))?;
 
     let subject = read_tlv(tb, validity.next)?;
-    let subject_der = tb[subject.start..subject.val_end].to_vec();
-    let common_name = extract_cn(&tb[subject.val_start..subject.val_end]);
+    let subject_der = tlv_raw(tb, subject).to_vec();
+    let common_name = extract_cn(tlv_bytes(tb, subject));
 
     let spki = read_tlv(tb, subject.next)?;
     if spki.tag != 0x30 { return None; }
-    let pubkey = parse_spki(&tb[spki.val_start..spki.val_end]);
+    let pubkey = parse_spki(tlv_bytes(tb, spki));
 
     let mut exts = CertExts {
         san_dns: Vec::new(), has_san_ext: false, is_ca: false, path_len: None,
@@ -405,7 +407,7 @@ pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
         if f.tag == 0xa3 {
             if let Some(eseq) = read_tlv(tb, f.val_start) {
                 if eseq.tag == 0x30 {
-                    exts = parse_extensions(&tb[eseq.val_start..eseq.val_end]);
+                    exts = parse_extensions(tlv_bytes(tb, eseq));
                 }
             }
         }
@@ -428,12 +430,13 @@ pub fn parse_pkcs8_ed25519_key(der: &[u8]) -> Option<[u8; 32]> {
     let ver = read_tlv(der, top.val_start)?;
     let alg = read_tlv(der, ver.next)?;
     let aoid = read_tlv(der, alg.val_start)?;
-    if aoid.tag != 0x06 || &der[aoid.val_start..aoid.val_end] != &OID_ED25519 { return None; }
+    if aoid.tag != 0x06 || tlv_bytes(der, aoid) != &OID_ED25519 { return None; }
     let oct = read_tlv(der, alg.next)?;
     if oct.tag != 0x04 { return None; }
     let inner = read_tlv(der, oct.val_start)?;
-    if inner.tag != 0x04 || inner.val_end - inner.val_start != 32 { return None; }
+    let sb = tlv_bytes(der, inner);
+    if inner.tag != 0x04 || sb.len() != 32 { return None; }
     let mut seed = [0u8; 32];
-    seed.copy_from_slice(&der[inner.val_start..inner.val_end]);
+    seed.copy_from_slice(sb);
     Some(seed)
 }

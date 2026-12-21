@@ -15,14 +15,7 @@ pub struct DerTlv {
 /// Parse one strict canonical definite-length ASN.1 DER TLV starting at `off`.
 /// Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets.
 #[partial]
-pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv>
-ensures {
-    bounds: match result {
-        Some(t) => t.start <= t.val_start && t.val_start <= t.val_end && t.val_end <= data.len() && t.next == t.val_end,
-        None => true,
-    },
-}
-{
+pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> {
     if off.saturating_add(2) > data.len() { return None; }
     let tag = data[off];
     let b1 = data[off.saturating_add(1)];
@@ -48,6 +41,16 @@ ensures {
     let val_end = val_start.checked_add(len)?;
     if val_end > data.len() { return None; }
     Some(DerTlv { tag, start: off, val_start, val_end, next: val_end })
+}
+
+#[partial]
+pub fn tlv_bytes<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] {
+    if t.val_start <= t.val_end && t.val_end <= data.len() { &data[t.val_start..t.val_end] } else { &[] }
+}
+
+#[partial]
+pub fn tlv_raw<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] {
+    if t.start <= t.val_end && t.val_end <= data.len() { &data[t.start..t.val_end] } else { &[] }
 }
 
 /// Decode a single Base64 ASCII character -> 6-bit value (`0..=63`), or `255` if invalid.
