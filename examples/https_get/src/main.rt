@@ -16,7 +16,7 @@ async fn fetch_https(h: &rattle_async::LocalRuntimeHandle, host: &str, path: &st
         Ok(s) => s,
         Err(_) => return Err(TlsError::Io),
     };
-    let cfg = ClientConfig::with_system_roots(host)?.with_alpn_http11();
+    let cfg = ClientConfig::new(host)?.with_alpn_http11();
     let conn = TlsConnector::new(cfg);
     let pin mut tls = conn.connect(tcp).await?;
     let cipher = tls.negotiated_cipher();
@@ -26,7 +26,7 @@ async fn fetch_https(h: &rattle_async::LocalRuntimeHandle, host: &str, path: &st
     req.extend_from_slice(path.as_bytes());
     req.extend_from_slice(b" HTTP/1.1\r\nHost: ");
     req.extend_from_slice(host.as_bytes());
-    req.extend_from_slice(b"\r\nUser-Agent: rattle-tls/0.3.0\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+    req.extend_from_slice(b"\r\nUser-Agent: rattle-tls/0.4.0\r\nAccept: */*\r\nConnection: close\r\n\r\n");
     if write_all(&pin mut tls, req.as_slice()).await.is_err() { return Err(TlsError::Io); }
 
     let mut resp: Vec<u8> = Vec::new();
@@ -118,6 +118,6 @@ fn main() {
             _ => panic!("expected UnknownIssuer"),
         }
 
-        println!("PASS: rattle-tls v0.3.0 LIVE PUBLIC INTERNET HTTPS + WEBPKI NEGATIVE SECURITY SUITE");
+        println!("PASS: rattle-tls v0.4.0 LIVE PUBLIC INTERNET HTTPS + WEBPKI NEGATIVE SECURITY SUITE");
     });
 }

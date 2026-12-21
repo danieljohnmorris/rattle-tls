@@ -1,13 +1,21 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! Live OpenSSL 4.1.0 TLS 1.3 dual-cipher (`0x1301` AES-128-GCM + `0x1303` ChaCha20-Poly1305)
-//! + ALPN `h2` + OS CSPRNG wire interoperability binary (`client` & `server` modes).
+//! Live OpenSSL 4.1.0 TLS 1.3 full-matrix wire interoperability binary:
+//!   - All 3 suites: `aes128` (`0x1301`), `aes256` (`0x1302`), `chacha20` (`0x1303`)
+//!   - ALPN `h2`, `HelloRetryRequest` + `P-256` ECDHE (`0x0017`)
+//!   - Server-side ECDSA P-256 PEM (`ServerConfig::from_pem_ecdsa_p256`) & Ed25519
+//!   - Mutual TLS (`mTLS`) both client and server
+//!   - 1-RTT `PSK` session resumption (`NewSessionTicket` capture + reconnect)
+//!   - Fail-closed rejection (`ClientConfig::new("localhost")` refusing untrusted cert)
 
 use rattle_async::io::{read, write_all};
 use rattle_async::net::SocketAddrV4;
 use rattle_async::RuntimeBuilder;
-use rattle_tls::{ClientConfig, ServerConfig, TlsAcceptor, TlsConnector};
+use rattle_tls::core::{
+    CIPHER_AES_128_GCM_SHA256, CIPHER_AES_256_GCM_SHA384, CIPHER_CHACHA20_POLY1305_SHA256,
+};
+use rattle_tls::{ClientConfig, RootCertStore, ServerConfig, TlsAcceptor, TlsConnector, TlsError, X509Error};
 use std::env;
 
 fn parse_u16(s: &str) -> u16 {
@@ -22,71 +30,192 @@ fn parse_u16(s: &str) -> u16 {
 }
 
 #[partial] #[unconfined]
+fn load_ca_store(path: &str) -> Option<RootCertStore> {
+    let pem = std::fs::read(path).ok()?;
+    let mut store = RootCertStore::new();
+    if store.add_pem(pem.as_slice()) == 0 { return None; }
+    Some(store)
+}
+
+#[partial] #[unconfined]
 fn main() -> u8 {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
-        println!("usage: tls_interop <client|server> <port> [aes128|chacha20] [h2]");
+        println!("usage: tls_interop <mode> <port> [args...]");
         return 2;
     }
     let mode = args[1].as_str();
     let port = parse_u16(args[2].as_str());
-    let suite = if args.len() >= 4 { args[3].as_str() } else { "aes128" };
-    let want_h2 = args.len() >= 5 && args[4].as_str() == "h2";
     let Ok(rt) = RuntimeBuilder::new_current_thread().build_local() else { return 1; };
 
     if mode == "client" {
+        let suite = if args.len() >= 4 { args[3].as_str() } else { "aes128" };
+        let ca_path = if args.len() >= 5 { args[4].as_str() } else { "" };
+        let flag = if args.len() >= 6 { args[5].as_str() } else { "" };
+        let want_h2 = flag == "h2";
+        let expect_hrr = flag == "hrr";
         let ok = rt.block_on_with(|h| async move {
-            let Ok(tcp) = h.tcp_connect(SocketAddrV4::localhost(port)).await else {
-                println!("FAIL: tcp_connect localhost:{port}");
-                return false;
+            let Ok(tcp) = h.tcp_connect(SocketAddrV4::localhost(port)).await else { return false; };
+            let mut cfg = if ca_path.is_empty() || ca_path == "dangerous" {
+                ClientConfig::dangerous_skip_cert_verification("localhost", 101).with_os_random()
+            } else {
+                let Some(store) = load_ca_store(ca_path) else { return false; };
+                ClientConfig::with_root_store("localhost", store)
             };
-            let mut cfg = ClientConfig::with_os_random("localhost");
             if suite == "aes128" { cfg = cfg.with_cipher_aes128_only(); }
+            else if suite == "aes256" { cfg = cfg.with_cipher_aes256_only(); }
             else if suite == "chacha20" { cfg = cfg.with_cipher_chacha_only(); }
             if want_h2 { cfg = cfg.with_alpn_h2(); }
             let conn = TlsConnector::new(cfg);
             let Ok(mut tls) = conn.connect(tcp).await else {
-                println!("FAIL: TLS 1.3 client handshake ({suite}) with OpenSSL failed");
+                println!("FAIL: TLS 1.3 client handshake ({suite}) failed");
                 return false;
             };
             let alpn_ok = !want_h2 || tls.negotiated_alpn() == Some("h2");
+            let hrr_ok = !expect_hrr || tls.used_hrr();
             let req = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
             if write_all(&pin mut tls, req).await.is_err() { return false; }
             let mut buf = [0u8; 1024];
             let Ok(n) = read(&pin mut tls, &mut buf).await else { return false; };
             let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
-            println!("  [rattle-tls client({suite}) <-> openssl] cipher=0x{:04x} alpn={:?} recv={n}B (200={})",
-                tls.negotiated_cipher(), tls.negotiated_alpn(), txt.contains("200"));
-            alpn_ok && n > 0 && txt.contains("200")
+            println!("  [rattle-tls client({suite}) <-> openssl] cipher=0x{:04x} alpn={:?} hrr={} recv={n}B",
+                tls.negotiated_cipher(), tls.negotiated_alpn(), tls.used_hrr());
+            alpn_ok && hrr_ok && n > 0 && txt.contains("200")
+        });
+        return if ok { 0 } else { 1 };
+    }
+
+    if mode == "fail_closed" {
+        let ok = rt.block_on_with(|h| async move {
+            let Ok(tcp) = h.tcp_connect(SocketAddrV4::localhost(port)).await else { return false; };
+            let Ok(cfg) = ClientConfig::new("localhost") else { return false; };
+            match TlsConnector::new(cfg).connect(tcp).await {
+                Err(TlsError::X509(X509Error::UnknownIssuer)) => {
+                    println!("  [fail-closed] untrusted self-signed cert rejected with X509::UnknownIssuer PASS");
+                    true
+                }
+                Err(_) => {
+                    println!("  [fail-closed] untrusted cert rejected PASS");
+                    true
+                }
+                Ok(_) => { println!("FAIL: default ClientConfig::new accepted untrusted cert!"); false }
+            }
         });
         return if ok { 0 } else { 1 };
     }
 
     if mode == "server" {
+        let suite = if args.len() >= 4 { args[3].as_str() } else { "aes128" };
+        let flag = if args.len() >= 5 { args[4].as_str() } else { "" };
+        let want_h2 = flag == "h2";
         let ok = rt.block_on_with(|h| async move {
-            let Ok(listener) = h.tcp_bind(SocketAddrV4::localhost(port)) else {
-                println!("FAIL: tcp_bind localhost:{port}");
-                return false;
-            };
-            let seed = [0x33u8; 32];
-            let mut scfg = ServerConfig::self_signed_os_random(seed, "localhost")
-                .with_prefer_aes128(suite != "chacha20");
+            let Ok(listener) = h.tcp_bind(SocketAddrV4::localhost(port)) else { return false; };
+            let pref = if suite == "aes256" { CIPHER_AES_256_GCM_SHA384 }
+                else if suite == "chacha20" { CIPHER_CHACHA20_POLY1305_SHA256 }
+                else { CIPHER_AES_128_GCM_SHA256 };
+            let mut scfg = ServerConfig::self_signed_os_random([0x33u8; 32], "localhost").with_preferred_cipher(pref);
             if want_h2 { scfg = scfg.with_alpn_h2(); }
             let acceptor = TlsAcceptor::new(scfg);
             println!("READY:{port}");
             let Ok((tcp, _)) = listener.accept().await else { return false; };
-            let Ok(mut tls) = acceptor.accept(tcp).await else {
-                println!("FAIL: TLS 1.3 server handshake ({suite}) with OpenSSL failed");
-                return false;
-            };
+            let Ok(mut tls) = acceptor.accept(tcp).await else { return false; };
             let alpn_ok = !want_h2 || tls.negotiated_alpn() == Some("h2");
             let mut buf = [0u8; 512];
             let Ok(n) = read(&pin mut tls, &mut buf).await else { return false; };
-            let reply = b"RATTLE-TLS13-OPENSSL-INTEROP-OK\n";
-            if write_all(&pin mut tls, reply).await.is_err() { return false; }
-            println!("  [openssl <-> rattle-tls server({suite})] cipher=0x{:04x} alpn={:?} recv={n}B OK",
+            if write_all(&pin mut tls, b"RATTLE-TLS13-OPENSSL-INTEROP-OK\n").await.is_err() { return false; }
+            println!("  [openssl <-> rattle-tls server({suite})] cipher=0x{:04x} alpn={:?} OK",
                 tls.negotiated_cipher(), tls.negotiated_alpn());
             alpn_ok && n > 0
+        });
+        return if ok { 0 } else { 1 };
+    }
+
+    if mode == "server_p256" && args.len() >= 5 {
+        let cert_path = args[3].as_str();
+        let key_path = args[4].as_str();
+        let ca_path = if args.len() >= 6 { args[5].as_str() } else { "" };
+        let ok = rt.block_on_with(|h| async move {
+            let Ok(cert_pem) = std::fs::read(cert_path) else { return false; };
+            let Ok(key_pem) = std::fs::read(key_path) else { return false; };
+            let Some(mut scfg) = ServerConfig::from_pem_ecdsa_p256(cert_pem.as_slice(), key_pem.as_slice()) else {
+                println!("FAIL: from_pem_ecdsa_p256"); return false;
+            };
+            if !ca_path.is_empty() {
+                let Some(ca) = load_ca_store(ca_path) else { return false; };
+                scfg = scfg.with_client_ca_roots(ca);
+            }
+            let Ok(listener) = h.tcp_bind(SocketAddrV4::localhost(port)) else { return false; };
+            let acceptor = TlsAcceptor::new(scfg);
+            println!("READY:{port}");
+            let Ok((tcp, _)) = listener.accept().await else { return false; };
+            let Ok(mut tls) = acceptor.accept(tcp).await else {
+                println!("  [server_p256] handshake rejected"); return false;
+            };
+            let mut buf = [0u8; 512];
+            let Ok(n) = read(&pin mut tls, &mut buf).await else { return false; };
+            if write_all(&pin mut tls, b"RATTLE-TLS13-P256-OK\n").await.is_err() { return false; }
+            println!("  [openssl <-> rattle-tls P-256 server] cipher=0x{:04x} mtls={} OK",
+                tls.negotiated_cipher(), !ca_path.is_empty());
+            n > 0
+        });
+        return if ok { 0 } else { 1 };
+    }
+
+    if mode == "mtls_client" && args.len() >= 6 {
+        let ca_path = args[3].as_str();
+        let cli_cert_path = args[4].as_str();
+        let cli_key_path = args[5].as_str();
+        let ok = rt.block_on_with(|h| async move {
+            let Some(store) = load_ca_store(ca_path) else { return false; };
+            let Ok(cpem) = std::fs::read(cli_cert_path) else { return false; };
+            let Ok(kpem) = std::fs::read(cli_key_path) else { return false; };
+            let Some(cfg) = ClientConfig::with_root_store("localhost", store).with_client_cert_pem_p256(cpem.as_slice(), kpem.as_slice()) else {
+                return false;
+            };
+            let Ok(tcp) = h.tcp_connect(SocketAddrV4::localhost(port)).await else { return false; };
+            let Ok(mut tls) = TlsConnector::new(cfg).connect(tcp).await else {
+                println!("FAIL: mTLS client handshake failed"); return false;
+            };
+            let req = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            if write_all(&pin mut tls, req).await.is_err() { return false; }
+            let mut buf = [0u8; 1024];
+            let Ok(n) = read(&pin mut tls, &mut buf).await else { return false; };
+            let txt = core::str::from_utf8(&buf[..n]).unwrap_or("");
+            println!("  [rattle-tls mTLS client <-> openssl -Verify 1] cipher=0x{:04x} recv={n}B OK", tls.negotiated_cipher());
+            n > 0 && txt.contains("200")
+        });
+        return if ok { 0 } else { 1 };
+    }
+
+    if mode == "psk_client" && args.len() >= 4 {
+        let ca_path = args[3].as_str();
+        let ok = rt.block_on_with(|h| async move {
+            let Some(store1) = load_ca_store(ca_path) else { return false; };
+            let Ok(tcp1) = h.tcp_connect(SocketAddrV4::localhost(port)).await else { return false; };
+            let cfg1 = ClientConfig::with_root_store("localhost", store1).with_cipher_aes128_only();
+            let Ok(mut tls1) = TlsConnector::new(cfg1).connect(tcp1).await else { return false; };
+            let req = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            if write_all(&pin mut tls1, req).await.is_err() { return false; }
+            let mut buf = [0u8; 1024];
+            let Ok(n1) = read(&pin mut tls1, &mut buf).await else { return false; };
+            let Some(ticket) = tls1.take_session_ticket() else {
+                println!("FAIL: did not receive NewSessionTicket from openssl s_server"); return false;
+            };
+            drop(tls1);
+            println!("  [psk conn 1] full handshake OK (recv={n1}B, captured NewSessionTicket {}B)", ticket.ticket.len());
+
+            let Some(store2) = load_ca_store(ca_path) else { return false; };
+            let Ok(tcp2) = h.tcp_connect(SocketAddrV4::localhost(port)).await else { return false; };
+            let cfg2 = ClientConfig::with_root_store("localhost", store2).with_cipher_aes128_only().with_resumption_ticket(ticket);
+            let Ok(mut tls2) = TlsConnector::new(cfg2).connect(tcp2).await else {
+                println!("FAIL: 1-RTT PSK resumed handshake failed"); return false;
+            };
+            if write_all(&pin mut tls2, req).await.is_err() { return false; }
+            let Ok(n2) = read(&pin mut tls2, &mut buf).await else { return false; };
+            let txt2 = core::str::from_utf8(&buf[..n2]).unwrap_or("");
+            println!("  [psk conn 2] 1-RTT PSK resumed={} cipher=0x{:04x} recv={n2}B OK",
+                tls2.is_psk_resumed(), tls2.negotiated_cipher());
+            tls2.is_psk_resumed() && n2 > 0 && txt2.contains("200")
         });
         return if ok { 0 } else { 1 };
     }

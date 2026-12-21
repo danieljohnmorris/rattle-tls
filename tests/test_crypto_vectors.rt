@@ -11,9 +11,10 @@
 use rattle_tls_aes::{aes128_gcm_open, aes128_gcm_seal};
 use rattle_tls_crypto::{
     build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal, ct_eq,
-    derive_secret, ed25519_public_key, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey,
+    ed25519_public_key, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey,
     hkdf_expand, hkdf_extract, sha256, x25519, x25519_public_key,
 };
+use rattle_tls_kdf::derive_secret;
 
 fn hex_nibble(c: u8) -> u8 {
     if c >= b'0' && c <= b'9' { c - b'0' }

@@ -50,7 +50,7 @@ fn main() -> u8 {
             let cli_seed = 2000u64 + (i as u64);
             joins.push(h.spawn(async move {
                 let Ok(tcp) = hc.tcp_connect(addr).await else { return false; };
-                let conn = TlsConnector::new(ClientConfig::new("localhost", cli_seed));
+                let conn = TlsConnector::new(ClientConfig::dangerous_skip_cert_verification("localhost", cli_seed));
                 let Ok(mut tls) = conn.connect(tcp).await else { return false; };
                 if write_all(&pin mut tls, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.is_err() { return false; }
                 let mut resp = [0u8; 45];

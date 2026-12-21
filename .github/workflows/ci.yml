@@ -3,12 +3,17 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   manifests-and-budgets:
-    runs-on: ubuntu-latest
+    name: Manifests, LOC Budgets & Zero-Unsafe Guard
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,7 +21,9 @@ jobs:
           python-version: "3.12"
       - name: Validate manifests, LOC budgets, and zero-C/unsafe guardrails
         run: python3 scripts/ci_check.py
-      - name: Validate proof & interop scripts syntax
+      - name: Validate SVG banner XML
+        run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('docs/assets/banner.svg')"
+      - name: Validate proof, disassembly, audit, and interop scripts syntax
         run: |
-          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py
+          python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/adversarial_audit.py
           bash -n scripts/test_openssl_interop.sh

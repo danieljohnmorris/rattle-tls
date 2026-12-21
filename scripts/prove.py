@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Daniel Morris
 # SPDX-License-Identifier: Apache-2.0
-"""AnTT theorem + verdict driver and automated 13-mutation negative proof suite for `rattle-tls`."""
+"""AnTT theorem + verdict driver and automated 19-mutation non-dead negative proof suite for `rattle-tls`."""
 
 import argparse
 import os
@@ -24,7 +24,7 @@ SUITES = {
             ("record-len-overflow", "if plain_len <= MAX_RECORD_PLAINTEXT && cipher_len <= MAX_RECORD_CIPHERTEXT { 1 } else { 0 }", "if plain_len <= MAX_RECORD_CIPHERTEXT && cipher_len <= MAX_RECORD_CIPHERTEXT { 1 } else { 0 }"),
             ("skip-server-finished", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_WAIT_FIN }", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_CONNECTED }"),
             ("downgrade-tls12-accepted", "if version == TLS_VERSION_1_3 { 1 } else { 0 }", "if version >= 0x0303 { 1 } else { 0 }"),
-            ("alert-ignored", "if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }", "if state == C_CLOSED { C_CLOSED }"),
+            ("alert-ignored", "if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }", "if state == C_CLOSED || event == EV_FATAL_ALERT { state }"),
             ("unoffered-cipher-selected", "if offered_aes128 == 1 { CIPHER_AES_128_GCM_SHA256 }", "if offered_aes128 <= 1 { CIPHER_AES_128_GCM_SHA256 }"),
             ("unoffered-alpn-selected", "if client_mask >= 2 && server_mask >= 2 { ALPN_H2 }", "if server_mask >= 2 { ALPN_H2 }"),
         ],
@@ -39,6 +39,19 @@ SUITES = {
             ("x509-non-ca-intermediate", "else if is_ca == 1 && (has_pathlen == 0 || remaining_intermediates <= pathlen) {", "else if has_pathlen == 0 || remaining_intermediates <= pathlen {"),
             ("x509-tld-wildcard-allowed", "else if star_count == 1 && star_is_whole_first_label == 1 && label_count >= 3 {", "else if star_count == 1 && star_is_whole_first_label == 1 && label_count >= 2 {"),
             ("tls-keyupdate-seq-not-reset", "KeyUpdateStep { next_epoch: epoch + 1, next_seq: 0, ok: 1 }", "KeyUpdateStep { next_epoch: epoch + 1, next_seq: 1, ok: 1 }"),
+        ],
+    },
+    "advanced": {
+        "source": ROOT / "crates/core/tests/verify_tls_advanced.rt",
+        "proof": ROOT / "crates/core/tests/proofs_adv.antt",
+        "crate_name": "rattle_tls_verify_advanced",
+        "mutations": [
+            ("hrr-loop-allowed", "HrrStep { next_seen: 1, ok: 0 }", "HrrStep { next_seen: 1, ok: 1 }"),
+            ("cipher-sha384-wrong-hash", "else if cipher == 0x1302 {\n        HASH_SHA384", "else if cipher == 0x1302 {\n        HASH_SHA256"),
+            ("mtls-bypass-without-cv", "if client_cert_ok == 1 && client_cv_ok == 1 { 1 } else { 0 }", "if client_cert_ok == 1 { 1 } else { 0 }"),
+            ("psk-expired-ticket-accepted", "&& age_secs <= lifetime_secs", "&& age_secs <= PSK_MAX_LIFETIME_SECS"),
+            ("x509-ca-missing-keycertsign", "if key_cert_sign == 1 { 1 } else { 0 }", "if key_cert_sign <= 1 { 1 } else { 0 }"),
+            ("x509-wrong-eku-accepted", "else if has_client_auth == 1 {", "else if has_server_auth == 1 || has_client_auth == 1 {"),
         ],
     },
 }
@@ -62,12 +75,17 @@ def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: 
     ]
     res = subprocess.run(cmd, capture_output=expect_fail, text=True)
     if expect_fail:
-        rejected = res.returncode != 0 and not output.exists()
-        if rejected:
-            print(f"[negative-proof] PASS: AnTT rejected mutated `{crate_name}` (exit={res.returncode}, no binary emitted)")
+        combined = (res.stdout or "") + "\n" + (res.stderr or "")
+        proof_rejected = (
+            res.returncode != 0
+            and not output.exists()
+            and ("rattle theorem failed" in combined or "rattle verdict failed" in combined)
+        )
+        if proof_rejected:
+            print(f"[negative-proof] PASS: AnTT theorem rejected mutated `{crate_name}` (exit={res.returncode}, no binary emitted)")
             return True
-        print(f"[negative-proof] FAIL: AnTT unexpectedly accepted `{crate_name}`!", file=sys.stderr)
-        print(res.stdout + res.stderr, file=sys.stderr)
+        print(f"[negative-proof] FAIL: `{crate_name}` did NOT fail cleanly at AnTT theorem (rc={res.returncode}, bin={output.exists()})!", file=sys.stderr)
+        print(combined, file=sys.stderr)
         return False
     if res.returncode != 0:
         raise SystemExit(res.returncode)
@@ -76,13 +94,13 @@ def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--suite", default="all", choices=["core", "x509", "all"])
+    ap.add_argument("--suite", default="all", choices=["core", "x509", "advanced", "all"])
     ap.add_argument("--target", default="arm64-macos", choices=["arm64-macos", "aarch64-linux", "x86_64-linux"])
     ap.add_argument("--negative", action="store_true")
     ap.add_argument("-j", "--threads", type=int, default=8)
     args = ap.parse_args()
 
-    suites = ["core", "x509"] if args.suite == "all" else [args.suite]
+    suites = ["core", "x509", "advanced"] if args.suite == "all" else [args.suite]
     for s in suites:
         cfg = SUITES[s]
         src = cfg["source"]
@@ -100,10 +118,11 @@ def main() -> None:
                     mut = Path(tmp) / f"{label}.rt"
                     mut_out = Path(tmp) / f"{label}.bin"
                     mut.write_text(text.replace(old, new, 1), encoding="utf-8")
+                    safe_crate = f"neg_{label.replace('-', '_')}"
                     print(f"[negative-proof] testing mutation `{label}` ...", flush=True)
-                    if not run_prove(mut, proof, mut_out, f"neg_{label}", args.target, DEFAULT_RATTLE, args.threads, expect_fail=True):
+                    if not run_prove(mut, proof, mut_out, safe_crate, args.target, DEFAULT_RATTLE, args.threads, expect_fail=True):
                         raise SystemExit(1)
-            print(f"[negative-proof] ALL {len(muts)}/{len(muts)} NEGATIVE MUTATIONS FOR `{s}` REJECTED ({args.target})!")
+            print(f"[negative-proof] ALL {len(muts)}/{len(muts)} NON-DEAD NEGATIVE MUTATIONS FOR `{s}` REJECTED ({args.target})!")
 
 
 if __name__ == "__main__":

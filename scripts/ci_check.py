@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CRATES = ["core", "aes", "crypto", "sig", "x509", "tls"]
+CRATES = ["core", "wire", "aes", "crypto", "kdf", "p256", "sig", "x509", "record", "handshake", "tls"]
 MAX_LOC = 1000
 BANNED_RT = ["Pin::new_unchecked", "get_unchecked_mut", "Waker::from_raw", "RawWaker"]
 BANNED_ANTT = ["sorry", "admit", "postulate"]

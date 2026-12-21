@@ -4,7 +4,8 @@
 //! Offline KAT + unit tests for `rattle_tls_sig` (SHA-384, CIOS Montgomery BigUint, ECDSA P-256/P-384,
 //! RSA-PKCS#1/RSA-PSS) and `rattle_tls_x509` (RFC 6125 wildcards, system RootCertStore, KeyUpdate).
 
-use rattle_tls_crypto::{sha384, tls13_update_traffic_secret};
+use rattle_tls_crypto::sha384;
+use rattle_tls_kdf::tls13_update_traffic_secret;
 use rattle_tls_sig::{BigUint, MontCtx};
 use rattle_tls_x509::{
     RootCertStore, TLS_MAX_KEY_EPOCH, hostname_matches_pattern, key_update_step,

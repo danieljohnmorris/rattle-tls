@@ -71,7 +71,7 @@ fn main() -> u8 {
         });
 
         let Ok(cli_raw) = c.connect("alice", "bob", 443).await else { return false; };
-        let conn = TlsConnector::new(ClientConfig::new("bob.local", 600));
+        let conn = TlsConnector::new(ClientConfig::dangerous_skip_cert_verification("bob.local", 600));
         let Ok(mut tls) = conn.connect(cli_raw).await else { return false; };
         if write_all(&pin mut tls, b"sim-tls13-hello!").await.is_err() { return false; }
         let mut r1 = [0u8; 16];
@@ -101,7 +101,7 @@ fn main() -> u8 {
         });
         let Ok(raw2) = c.connect("alice", "bob", 8443).await else { return false; };
         let mitm = MitmTamperStream { inner: raw2, armed: armed.clone(), flipped: false };
-        let conn2 = TlsConnector::new(ClientConfig::new("bob.local", 700));
+        let conn2 = TlsConnector::new(ClientConfig::dangerous_skip_cert_verification("bob.local", 700));
         let Ok(mut tls2) = conn2.connect(mitm).await else { return false; };
         armed.store(true, Ordering::Release);
         let mut out = [0u8; 64];

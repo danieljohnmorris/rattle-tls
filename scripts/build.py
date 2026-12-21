@@ -26,7 +26,7 @@ ASYNC_CRATES = [
     ("rattle_async_io", "io/src/lib.rt", ["core", "os", "std", "rattle_async_core"]),
     ("rattle_async_reactor", "reactor/src/lib.rt", ["core", "os", "std", "rattle_async_core"]),
     ("rattle_async_net", "net/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_async_reactor"]),
-    ("rattle_async_dns", "dns/src/lib.rt", ["core", "os", "std", "rattle_async_reactor", "rattle_async_net"]),
+    ("rattle_async_dns", "dns/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_async_reactor", "rattle_async_net"]),
     ("rattle_async_fs", "fs/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_async_sync", "rattle_async_executor", "rattle_async_reactor", "rattle_async_net"]),
     ("rattle_async", "rattle_async/src/lib.rt", [
         "core", "os", "std", "rattle_async_core", "rattle_async_sync", "rattle_async_channels",
@@ -37,11 +37,16 @@ ASYNC_CRATES = [
 
 TLS_CRATES = [
     ("rattle_tls_core", "core/src/lib.rt", ["core", "std"]),
+    ("rattle_tls_wire", "wire/src/lib.rt", ["core", "std", "rattle_tls_core"]),
     ("rattle_tls_aes", "aes/src/lib.rt", ["core", "std"]),
     ("rattle_tls_crypto", "crypto/src/lib.rt", ["core", "std"]),
+    ("rattle_tls_kdf", "kdf/src/lib.rt", ["core", "std", "rattle_tls_crypto"]),
+    ("rattle_tls_p256", "p256/src/lib.rt", ["core", "std", "rattle_tls_crypto"]),
     ("rattle_tls_sig", "sig/src/lib.rt", ["core", "std", "rattle_tls_crypto"]),
     ("rattle_tls_x509", "x509/src/lib.rt", ["core", "os", "std", "rattle_tls_core", "rattle_tls_crypto", "rattle_tls_sig"]),
-    ("rattle_tls", "tls/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_aes", "rattle_tls_crypto", "rattle_tls_sig", "rattle_tls_x509"]),
+    ("rattle_tls_record", "record/src/lib.rt", ["core", "os", "std", "rattle_tls_core", "rattle_tls_aes", "rattle_tls_crypto", "rattle_tls_kdf", "rattle_tls_p256", "rattle_tls_x509"]),
+    ("rattle_tls_handshake", "handshake/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_wire", "rattle_tls_aes", "rattle_tls_crypto", "rattle_tls_kdf", "rattle_tls_p256", "rattle_tls_x509", "rattle_tls_record"]),
+    ("rattle_tls", "tls/src/lib.rt", ["core", "os", "std", "rattle_async_core", "rattle_tls_core", "rattle_tls_wire", "rattle_tls_aes", "rattle_tls_crypto", "rattle_tls_kdf", "rattle_tls_p256", "rattle_tls_sig", "rattle_tls_x509", "rattle_tls_record", "rattle_tls_handshake"]),
 ]
 
 
@@ -61,7 +66,7 @@ def compile_crate(rattle_bin: Path, cwd: Path, name: str, root_rt: Path, deps: l
                     "--crate-name", name, "--output", str(cmir), *dep_flags, str(root_rt.resolve())], cwd=cwd, check=True)
 
 
-def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int) -> None:
+def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int, o3: bool = False) -> None:
     std_cache = ASYNC_ROOT / "build" / "stdlib-cache"
     async_mir = ASYNC_ROOT / "build" / "fast-mir"
     work = ROOT / "build" / "fast-mir"
@@ -79,7 +84,7 @@ def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle
             mirs.append(str(async_mir / f"{name}.mir"))
         tls_list = TLS_CRATES
     else:
-        tls_list = TLS_CRATES[:5]  # core + aes + crypto + sig + x509 KATs (no async dep needed)
+        tls_list = TLS_CRATES[:9]  # core..record KATs (no async dep needed)
 
     for name, rel, deps in tls_list:
         compile_crate(rattle_bin, cwd, name, ROOT / "crates" / rel, deps, dirs, work, threads)
@@ -103,7 +108,7 @@ def build_fast_arm64(entry: Path, output: Path, target: str, layers: str, rattle
     print(f"[build:fast] {app_name} -> {output} ({output.stat().st_size:,} bytes in {time.monotonic() - t0:.2f}s, target={target})")
 
 
-def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int) -> None:
+def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root: Path, rattle_bin: Path, threads: int, o3: bool = False) -> None:
     cwd = rattle_root / "rattle"
     lib = cwd / "library"
     t0 = time.monotonic()
@@ -118,7 +123,7 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
         f"std={lib / 'std/src/lib.rt'},core,os,access,heap,global,alloc",
     ]
     crates = ([(n, ASYNC_ROOT / "crates" / r, d) for n, r, d in ASYNC_CRATES] if layers == "full" else [])
-    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:5])]
+    crates += [(n, ROOT / "crates" / r, d) for n, r, d in (TLS_CRATES if layers == "full" else TLS_CRATES[:9])]
     for name, root_rt, deps in crates:
         specs.append(f"{name}={root_rt.resolve()},{','.join(deps)}")
     app_deps = ["core", "os", "std"] + [c[0] for c in crates]
@@ -127,10 +132,12 @@ def build_whole(entry: Path, output: Path, target: str, layers: str, rattle_root
         str(rattle_bin), "build", "--unproved", "--target", target,
         "--crate-name", entry.stem, "--output", str(output.resolve()),
         "--threads", str(threads), "--library-crates", LIBRARY_CRATES,
-        *specs,
     ]
+    if o3:
+        cmd.append("-O3")
+    cmd.extend(specs)
     subprocess.run(cmd, cwd=cwd, check=True)
-    print(f"[build:whole] {entry.stem} -> {output} ({output.stat().st_size:,} bytes in {time.monotonic() - t0:.2f}s, target={target})")
+    print(f"[build:whole{'-O3' if o3 else ''}] {entry.stem} -> {output} ({output.stat().st_size:,} bytes in {time.monotonic() - t0:.2f}s, target={target})")
 
 
 def main() -> None:
@@ -140,12 +147,13 @@ def main() -> None:
     ap.add_argument("--layers", default="full", choices=["crypto", "full"])
     ap.add_argument("-o", "--output", type=Path, required=True)
     ap.add_argument("-j", "--threads", type=int, default=8)
+    ap.add_argument("--o3", action="store_true")
     args = ap.parse_args()
     rattle_bin = DEFAULT_RATTLE / "build" / "rattle"
-    if args.target in ("arm64-macos", "aarch64-linux"):
+    if not args.o3 and args.target in ("arm64-macos", "aarch64-linux"):
         build_fast_arm64(args.entry, args.output, args.target, args.layers, DEFAULT_RATTLE, rattle_bin, args.threads)
     else:
-        build_whole(args.entry, args.output, args.target, args.layers, DEFAULT_RATTLE, rattle_bin, args.threads)
+        build_whole(args.entry, args.output, args.target, args.layers, DEFAULT_RATTLE, rattle_bin, args.threads, args.o3)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,278 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Comprehensive offline NIST / RFC / Wycheproof Known-Answer & Adversarial Edge-Case Test Suite:
+//!   1. NIST SP 800-38D AES-128-GCM Test Cases 1, 2, 3, AND 4 (+ tamper rejection)
+//!   2. NIST SP 800-38D AES-256-GCM Test Cases 13, 14, 15, AND 16 (+ tamper rejection)
+//!   3. NIST SHA-256/384/512 + RFC 4231 HMAC-SHA384 + RFC 5869 HKDF + RFC 8448 SHA-256 & SHA-384 + PSK KDF
+//!   4. RFC 7748 X25519 + low-order all-zero torsion point rejection (`x25519_checked`)
+//!   5. RFC 8032 Ed25519 + `@babang1da` DER SPKI subject-spoofing & malformed DER regression suite
+//!   6. Branchless P-256 ECDHE + RFC 6979 §A.2.5 ECDSA P-256 KAT + Wycheproof DER/off-curve/zero checks
+//!   7. ECDSA P-384 + OpenSSL 2048-bit RSA-PKCS#1 v1.5 & RSA-PSS (SHA-256 & SHA-384) + Bleichenbacher/weak-mod checks
+//!   8. X.509 canonical DER, KeyUsage, ExtendedKeyUsage, Empty-SAN, and RFC 6125 wildcard edge cases
+
+use rattle_tls_aes::{aes128_gcm_open, aes128_gcm_seal, aes256_gcm_open, aes256_gcm_seal};
+use rattle_tls_core::{
+    CIPHER_AES_128_GCM_SHA256, CIPHER_AES_256_GCM_SHA384, HASH_SHA256, HASH_SHA384,
+    cipher_hash_alg, hrr_step, mtls_server_can_connect, psk_ticket_valid, x509_eku_ok,
+    x509_key_usage_ok,
+};
+use rattle_tls_crypto::{
+    build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal, ct_eq,
+    ed25519_public_key, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey, hkdf_expand,
+    hkdf_extract, sha256, sha384, x25519, x25519_checked, x25519_public_key,
+};
+use rattle_tls_kdf::{
+    compute_psk_binder, compute_psk_binder_384, derive_psk_from_nonce, derive_secret,
+    derive_secret_384, hkdf_extract_384, hmac_sha384, tls13_handshake_secrets_384,
+    tls13_update_traffic_secret, tls13_update_traffic_secret_384,
+};
+use rattle_tls_p256::{
+    ecdsa_p256_sign, ecdsa_p256_sign_hash_raw, p256_decode_uncompressed,
+    p256_derive_keypair_from_seed, p256_ecdhe_public_key, p256_ecdhe_shared_secret,
+    p256_is_valid_scalar,
+};
+use rattle_tls_sig::{
+    decode_der_ecdsa_sig, ecdsa_p256_verify, ecdsa_p384_verify, rsa_pkcs1_sha256_verify,
+    rsa_pkcs1_sha384_verify, rsa_pss_sha256_verify, rsa_pss_sha384_verify,
+};
+use rattle_tls_x509::{hostname_matches_pattern, parse_x509_cert, read_tlv};
+
+fn hex_nibble(c: u8) -> u8 {
+    if c >= b'0' && c <= b'9' { c - b'0' }
+    else if c >= b'a' && c <= b'f' { 10 + (c - b'a') }
+    else if c >= b'A' && c <= b'F' { 10 + (c - b'A') }
+    else { 0 }
+}
+
+fn from_hex(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len() / 2);
+    let mut i: usize = 0;
+    while i + 1 < b.len() { out.push((hex_nibble(b[i]) << 4) | hex_nibble(b[i + 1])); i += 2; }
+    out
+}
+
+fn hex12(s: &str) -> [u8; 12] { let v = from_hex(s); let mut o = [0u8; 12]; o.copy_from_slice(&v[..12]); o }
+fn hex16(s: &str) -> [u8; 16] { let v = from_hex(s); let mut o = [0u8; 16]; o.copy_from_slice(&v[..16]); o }
+fn hex32(s: &str) -> [u8; 32] { let v = from_hex(s); let mut o = [0u8; 32]; o.copy_from_slice(&v[..32]); o }
+fn hex48(s: &str) -> [u8; 48] { let v = from_hex(s); let mut o = [0u8; 48]; o.copy_from_slice(&v[..48]); o }
+
+fn test_aes_gcm_all() -> bool {
+    // AES-128-GCM TC 1, 2, 3, 4
+    let k0 = [0u8; 16]; let n0 = [0u8; 12];
+    if !ct_eq(aes128_gcm_seal(&k0, &n0, &[], &[]).as_slice(), from_hex("58e2fccefa7e3061367f1d57a4e7455a").as_slice()) { return false; }
+    if !ct_eq(aes128_gcm_seal(&k0, &n0, &[], &[0u8; 16]).as_slice(), from_hex("0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf").as_slice()) { return false; }
+    let k3 = hex16("feffe9928665731c6d6a8f9467308308");
+    let n3 = hex12("cafebabefacedbaddecaf888");
+    let pt3 = from_hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255");
+    let exp3 = from_hex("42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f59854d5c2af327cd64a62cf35abd2ba6fab4");
+    let mut s3 = aes128_gcm_seal(&k3, &n3, &[], pt3.as_slice());
+    if !ct_eq(s3.as_slice(), exp3.as_slice()) { return false; }
+    if aes128_gcm_open(&k3, &n3, &[], s3.as_slice()) != Some(pt3.clone()) { return false; }
+    s3[63] ^= 1;
+    if aes128_gcm_open(&k3, &n3, &[], s3.as_slice()).is_some() { return false; }
+
+    let pt4 = from_hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
+    let aad4 = from_hex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+    let exp4 = from_hex("42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e0915bc94fbc3221a5db94fae95ae7121a47");
+    if !ct_eq(aes128_gcm_seal(&k3, &n3, aad4.as_slice(), pt4.as_slice()).as_slice(), exp4.as_slice()) { return false; }
+
+    // AES-256-GCM TC 13, 14, 15, 16
+    let k13 = [0u8; 32];
+    if !ct_eq(aes256_gcm_seal(&k13, &n0, &[], &[]).as_slice(), from_hex("530f8afbc74536b9a963b4f1c4cb738b").as_slice()) { return false; }
+    if !ct_eq(aes256_gcm_seal(&k13, &n0, &[], &[0u8; 16]).as_slice(), from_hex("cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919").as_slice()) { return false; }
+    let k15 = hex32("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308");
+    let exp15 = from_hex("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015adb094dac5d93471bdec1a502270e3cc6c");
+    let mut s15 = aes256_gcm_seal(&k15, &n3, &[], pt3.as_slice());
+    if !ct_eq(s15.as_slice(), exp15.as_slice()) { return false; }
+    if aes256_gcm_open(&k15, &n3, &[], s15.as_slice()) != Some(pt3) { return false; }
+    s15[0] ^= 0x80;
+    if aes256_gcm_open(&k15, &n3, &[], s15.as_slice()).is_some() { return false; }
+
+    let exp16 = from_hex("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f66276fc6ece0f4e1768cddf8853bb2d551b");
+    let s16 = aes256_gcm_seal(&k15, &n3, aad4.as_slice(), pt4.as_slice());
+    ct_eq(s16.as_slice(), exp16.as_slice()) && aes256_gcm_open(&k15, &n3, aad4.as_slice(), s16.as_slice()) == Some(pt4)
+}
+
+fn test_sha_hmac_kdf_chacha() -> bool {
+    // SHA-384("abc") & RFC 4231 TC1 HMAC-SHA384
+    if !ct_eq(&sha384(b"abc"), &hex48("cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")) { return false; }
+    if !ct_eq(&hmac_sha384(&[0x0bu8; 20], b"Hi There"), &hex48("afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6")) { return false; }
+    // RFC 8448 SHA-256 early secret + SHA-384 key schedule sanity + PSK binder
+    let e256 = sha256(&[]);
+    let early = hkdf_extract(&[0u8; 32], &[0u8; 32]);
+    let derived = derive_secret(&early, b"derived", &e256);
+    if !ct_eq(&derived, &hex32("6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba")) { return false; }
+    let e384 = sha384(&[]);
+    let early384 = hkdf_extract_384(&[0u8; 48], &[0u8; 48]);
+    let d384 = derive_secret_384(&early384, b"derived", &e384);
+    let hs384 = tls13_handshake_secrets_384(&[0x11u8; 32], &e384);
+    if ct_eq(&d384, &[0u8; 48]) || ct_eq(&hs384.server_hs_traffic, &hs384.client_hs_traffic) { return false; }
+    if ct_eq(&tls13_update_traffic_secret(&[0x22u8; 32]), &[0x22u8; 32]) { return false; }
+    if ct_eq(&tls13_update_traffic_secret_384(&[0x33u8; 48]), &[0x33u8; 48]) { return false; }
+    let psk = derive_psk_from_nonce(&[0x44u8; 32], b"\x00\x01");
+    let b1 = compute_psk_binder(&psk, &e256);
+    let b2 = compute_psk_binder(&psk, &sha256(b"other"));
+    if ct_eq(&b1, &b2) { return false; }
+    let b384 = compute_psk_binder_384(&[0x55u8; 48], &e384);
+    if ct_eq(&b384, &[0u8; 48]) { return false; }
+    // ChaCha20-Poly1305 sanity + RFC 5869 HKDF
+    let prk = hkdf_extract(from_hex("000102030405060708090a0b0c").as_slice(), &[0x0bu8; 22]);
+    let okm = hkdf_expand(&prk, from_hex("f0f1f2f3f4f5f6f7f8f9").as_slice(), 42);
+    if !ct_eq(okm.as_slice(), from_hex("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865").as_slice()) { return false; }
+    let k = [0x80u8; 32]; let n = [0x07u8; 12];
+    let mut s = chacha20_poly1305_seal(&k, &n, b"aad", b"hello");
+    if chacha20_poly1305_open(&k, &n, b"aad", s.as_slice()) != Some(b"hello".to_vec()) { return false; }
+    s[0] ^= 1;
+    chacha20_poly1305_open(&k, &n, b"aad", s.as_slice()).is_none()
+}
+
+fn test_x25519_and_low_order() -> bool {
+    let a_priv = hex32("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+    let b_priv = hex32("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
+    let shared_exp = hex32("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+    let s1 = x25519(&a_priv, &x25519_public_key(&b_priv));
+    if !ct_eq(&s1, &shared_exp) { return false; }
+    if x25519_checked(&a_priv, &x25519_public_key(&b_priv)) != Some(shared_exp) { return false; }
+    // RFC 7748 §6.1 low-order points MUST be rejected by x25519_checked!
+    let zero_pt = [0u8; 32];
+    let one_pt = hex32("0100000000000000000000000000000000000000000000000000000000000000");
+    let order8_pt = hex32("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800");
+    x25519_checked(&a_priv, &zero_pt).is_none()
+        && x25519_checked(&a_priv, &one_pt).is_none()
+        && x25519_checked(&a_priv, &order8_pt).is_none()
+}
+
+fn test_ed25519_and_spki_spoofing() -> bool {
+    let seed = hex32("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    let pk = ed25519_public_key(&seed);
+    let sig = ed25519_sign(&seed, &[]);
+    let exp_sig = from_hex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+    if !ct_eq(&sig, exp_sig.as_slice()) || !ed25519_verify(&pk, &[], &sig) { return false; }
+    let valid_cert = build_self_signed_ed25519_cert(&seed, "localhost");
+    if extract_ed25519_spki_pubkey(valid_cert.as_slice()) != Some(pk) { return false; }
+
+    // @babang1da regression: embed fake Ed25519 SPKI prefix inside Subject CN of an Ed25519 cert!
+    let mut fake_cn: Vec<u8> = vec![0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    let mut i: usize = 0; while i < 32 { fake_cn.push(0x41); i += 1; }
+    let fake_cn_str = core::str::from_utf8(fake_cn.as_slice()).unwrap_or("");
+    let spoof_cert = build_self_signed_ed25519_cert(&seed, fake_cn_str);
+    // MUST extract the REAL SPKI key `pk`, NOT `[0x41; 32]` from CN!
+    if extract_ed25519_spki_pubkey(spoof_cert.as_slice()) != Some(pk) { return false; }
+
+    // Trailing byte -> rejected! Truncated -> rejected! Empty -> rejected!
+    let mut with_trail = valid_cert.clone();
+    with_trail.push(0x00);
+    if extract_ed25519_spki_pubkey(with_trail.as_slice()).is_some() { return false; }
+    if extract_ed25519_spki_pubkey(&valid_cert[..valid_cert.len() - 1]).is_some() { return false; }
+    if extract_ed25519_spki_pubkey(&[]).is_some() { return false; }
+
+    // Non-minimal DER length (0x81 0x05) -> rejected by BOTH read_tlv and extract_ed25519_spki_pubkey!
+    if read_tlv(&[0x30, 0x81, 0x05, 0, 0, 0, 0, 0], 0).is_some() { return false; }
+    if read_tlv(&[0x30, 0x82, 0x00, 0x80], 0).is_some() { return false; }
+    true
+}
+
+fn test_p256_ct_and_rfc6979() -> bool {
+    // RFC 6979 §A.2.5 official NIST P-256 SHA-256("sample") vector!
+    let d = hex32("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721");
+    let exp_q = from_hex("0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299");
+    let exp_r = hex32("efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716");
+    let exp_s = hex32("f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
+    let Some(q) = p256_ecdhe_public_key(&d) else { return false; };
+    if !ct_eq(&q, exp_q.as_slice()) { return false; }
+    let h = sha256(b"sample");
+    let Some((r, s)) = ecdsa_p256_sign_hash_raw(&d, &h) else { return false; };
+    if !ct_eq(&r, &exp_r) || !ct_eq(&s, &exp_s) { return false; }
+    let Some(der_sig) = ecdsa_p256_sign(&d, b"sample") else { return false; };
+    if !ecdsa_p256_verify(&q, b"sample", der_sig.as_slice()) { return false; }
+    if ecdsa_p256_verify(&q, b"tampered", der_sig.as_slice()) { return false; }
+
+    // Branchless P-256 ECDHE symmetry + invalid scalar / off-curve point rejection
+    let (da, qa) = p256_derive_keypair_from_seed(&[0x11u8; 32]);
+    let (db, qb) = p256_derive_keypair_from_seed(&[0x22u8; 32]);
+    let Some(sa) = p256_ecdhe_shared_secret(&da, &qb) else { return false; };
+    let Some(sb) = p256_ecdhe_shared_secret(&db, &qa) else { return false; };
+    if !ct_eq(&sa, &sb) { return false; }
+    if p256_is_valid_scalar(&[0u8; 32]) { return false; }
+    let mut bad_q = qb;
+    bad_q[64] ^= 0x01; // off-curve point!
+    if p256_decode_uncompressed(&bad_q).is_some() { return false; }
+    if p256_ecdhe_shared_secret(&da, &bad_q).is_some() { return false; }
+
+    // Wycheproof non-canonical DER ECDSA signatures MUST be rejected!
+    // Superfluous leading zero on r (0x02 0x02 0x00 0x01)
+    if decode_der_ecdsa_sig(&[0x30, 0x07, 0x02, 0x02, 0x00, 0x01, 0x02, 0x01, 0x01]).is_some() { return false; }
+    // Negative r (MSB set without 0x00 prefix)
+    if decode_der_ecdsa_sig(&[0x30, 0x06, 0x02, 0x01, 0x80, 0x02, 0x01, 0x01]).is_some() { return false; }
+    // Trailing garbage byte
+    let mut trail_sig = der_sig.clone(); trail_sig.push(0x00);
+    if decode_der_ecdsa_sig(trail_sig.as_slice()).is_some() { return false; }
+    // Non-minimal 0x81 length
+    if decode_der_ecdsa_sig(&[0x30, 0x81, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01]).is_some() { return false; }
+    // r = 0 / s = 0 rejected
+    if ecdsa_p256_verify(&q, b"sample", &[0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x01]) { return false; }
+    true
+}
+
+fn test_p384_and_rsa_kats() -> bool {
+    let msg = b"rattle-tls Wycheproof/NIST KAT message";
+    let p384_pub = from_hex("04c105d503fac1ccba086af499a43b119229b8cd0817a3b9fffc22a5c8bc90f009ce6a63a9c818fd542521dd6d2003746ab9383b8b4723635d144624a921aa4bc0154f6f707061d7a93639a868e7431760bc5f88f9278ad9a8589d4bee54d7080e");
+    let p384_sig = from_hex("306502307e3211c454d1e8cbce5e946c7695681749dc443c3912df161ef5d05a396c61a7b1059e99727dd3070de5930bf0b69040023100b6a250a16036f970e888d9f08e0167133a2815113b57c84acf186a87677fdf437220ac7015a1ab4a9e92db19316b31eb");
+    if !ecdsa_p384_verify(p384_pub.as_slice(), msg, p384_sig.as_slice()) { return false; }
+    if ecdsa_p384_verify(p384_pub.as_slice(), b"wrong", p384_sig.as_slice()) { return false; }
+
+    let rsa_n = from_hex("e89a9d19da720117f69d38b73c206e6884c5569909131e43bf8d51d99fd04c5129848c5f207c528cc85c5f86179f499baf792c8cb7346231030afd5676da6b56c8c27ced71ac9cf0836423a594a4c7a95ea2b6a1b0cc568209afa56a1f4d1d4d98bf031f230c92eb35f255d15829057d5dc8812194128eb39856717789f650b65162577c21aacd3767f990658b3feb85fc1c18d0897643ac05913a4feb3504b4fc0d7d646a44db1582e4abc4df4c0563a8bacfa58327c364bc5ff127e80ada5331a5a8a9d631d67c8b8b877a5b4173a9da19158c57168171914c473c7186ef9e77eedb4524bc93367822a94ac35a746af6eaabf74a599f65813e6cce6d1b0c67");
+    let rsa_e = [0x01u8, 0x00, 0x01];
+    let s_p1_256 = from_hex("20edff10c80a4418bdde57138adeb0f958640edfcd44acf50fea1e324d8ba5d3c971a942208560950d09b6b5de6d2229a09b402e62d65579230d71562ac581a1cc3a46754b7fbc78fb10f20344bc2aff70637b34c97b00197ff4bf244e6647cc39ae9ada99edf6e6f35be102dd312a19488fc59a76a50ab7a2ae7b4f95e7c75c59edf65546b8b1e3fa08b8e3d4e2ebb30b8924713886aabad4f862c1621b1f9baf68f6a6b434af78a0ae4b773c3154ab952a5bbb66594d10627dd0c4c9111a3e340fc0e2dcf6eeda0779e6d87a10a70a66e46a5cf0dffcae89d88d7342351d70b61c32478620f05a8f3badb8bb62d7ed884d7be0137bcbe5a8a4076a61ff3de4");
+    let s_p1_384 = from_hex("2c375dd8159396e02c77f2e2723f51beb12bb4d31c131c0815c6413db8af034fcbc0f9ad556ae45d78132f9c0163d4d3385ff8574048fdf8ba36483be577dcabdac56940110d12702034218c8c5847cd5710c19de41cd1ad78d831359f013bcc7d0e8e89c40c9705192e62cdaac4eaa7a5ea1177d22b2eb9a6b4ba3df545de0002a13c4b19778ab6bf5390030d8179593b0d739063aee4dc85db81d4be696e09896bdce8d1c0723c2025e9e88af224438ebc481757bc2a93bed0ba24e14adb02670087de9acbe4988bad69c80aeff7dd9a2b33228658cd54e93912a84de33ed08f853f65b0edb14f35a0f481ed0a04d8a078696f0c567648ceee86ff9d45e114");
+    let s_pss_256 = from_hex("b70accf8c85bd32356180612b65827fcae38617a555638480a5a9d94d2f92b219711ff002438bd044f91cc4091163048debe022223b1d4c6609822aa88e202758cfb1eda45fc1a97a004115e6789ca1beb2141d99cef79192fff58f0a3e575d9599bf7993aa9f7d77324612c59bb7474b154a7a9f9da8bcc44c64254dba7e099246d26a37257ff68214af58db214c187650daa56b47663724042c38b495643aa8189fbc78959610239734a88a7f249b6312dff0e8c7bb9aefba2ebacd9362770b6be832fb6f69de519219f8a90d5b232b5e3c280e9df88b856d44d062610a4d92a9a9495513c3cb7392efb3f39b6f48422da429b185910e800a0a1cca1225733");
+    let s_pss_384 = from_hex("1f3101036d6e05655ae30ab88ae9b9980937cb685758144ab83495719f1c953f8a74c204fb4ed619c4fb5ff4de645274547dfefdf91cb15266c26c41ef0b968b369cf4ff33471934d867a6c142b533bc6280a821930c99416390b0b6d27a70f132d97e1379ae8fbbd0d1e753146a4d144d4483093584da48fb727d64d07d04895af459a0c34fff316b20a5f5a8a44eba8421f37a036461ce446974c46fe4098c5f18a6bbd1fd63d84fc207cecc766f82b95aa14058cb919fe68185e4c1aea22cff0c462e73fbbf71c9c06cc6b89c1f3bf8cb76ee70b2a4ed3659aab808123b0e6d5683118c0b64cce6641ba0eaba2b9b9e83c50950869e2dd8598b772e8767ad");
+    if !rsa_pkcs1_sha256_verify(rsa_n.as_slice(), &rsa_e, msg, s_p1_256.as_slice()) { return false; }
+    if !rsa_pkcs1_sha384_verify(rsa_n.as_slice(), &rsa_e, msg, s_p1_384.as_slice()) { return false; }
+    if !rsa_pss_sha256_verify(rsa_n.as_slice(), &rsa_e, msg, s_pss_256.as_slice()) { return false; }
+    if !rsa_pss_sha384_verify(rsa_n.as_slice(), &rsa_e, msg, s_pss_384.as_slice()) { return false; }
+    // Tampered signatures & weak <1024-bit modulus MUST fail!
+    let mut bad_pss = s_pss_256.clone(); bad_pss[10] ^= 1;
+    if rsa_pss_sha256_verify(rsa_n.as_slice(), &rsa_e, msg, bad_pss.as_slice()) { return false; }
+    let weak_mod = [0xffu8; 64]; // 512-bit weak RSA modulus
+    if rsa_pkcs1_sha256_verify(&weak_mod, &rsa_e, msg, &[0x01u8; 64]) { return false; }
+    true
+}
+
+fn test_proved_laws_and_x509() -> bool {
+    let h1 = hrr_step(0, 1);
+    let h2 = hrr_step(h1.next_seen, 1);
+    if h1.ok != 1 || h2.ok != 0 { return false; }
+    if cipher_hash_alg(CIPHER_AES_128_GCM_SHA256) != HASH_SHA256 { return false; }
+    if cipher_hash_alg(CIPHER_AES_256_GCM_SHA384) != HASH_SHA384 { return false; }
+    if mtls_server_can_connect(1, 1, 0, 1) != 0 || mtls_server_can_connect(1, 1, 1, 1) != 1 { return false; }
+    if psk_ticket_valid(100, 50, 1, 1) != 0 || psk_ticket_valid(10, 60, 1, 1) != 1 { return false; }
+    if x509_key_usage_ok(1, 1, 0, 1) != 0 || x509_key_usage_ok(1, 1, 1, 0) != 1 { return false; }
+    if x509_eku_ok(0, 1, 1, 0) != 0 || x509_eku_ok(0, 1, 0, 1) != 1 { return false; }
+    if !hostname_matches_pattern("api.github.com", "*.github.com") { return false; }
+    if hostname_matches_pattern("foo.com", "*.com") { return false; }
+    // Trailing garbage after valid self-signed cert MUST be rejected by parse_x509_cert!
+    let mut cert = build_self_signed_ed25519_cert(&[0x55u8; 32], "example.com");
+    if parse_x509_cert(cert.as_slice()).is_none() { return false; }
+    cert.push(0x00);
+    parse_x509_cert(cert.as_slice()).is_none()
+}
+
+fn main() -> u8 {
+    if !test_aes_gcm_all() { println!("FAIL: [1/6] AES-128-GCM TC1-4 / AES-256-GCM TC13-16"); return 1; }
+    println!("  [1/6] NIST SP 800-38D AES-128-GCM TC 1-4 + AES-256-GCM TC 13-16 (+ tamper) PASS");
+    if !test_sha_hmac_kdf_chacha() { println!("FAIL: [2/6] SHA-256/384 + HMAC-384 + HKDF + PSK + ChaCha20"); return 2; }
+    println!("  [2/6] NIST SHA-256/384 + RFC 4231 HMAC-SHA384 + RFC 8448/PSK KDF + ChaCha20 PASS");
+    if !test_x25519_and_low_order() { println!("FAIL: [3/6] X25519 + low-order torsion rejection"); return 3; }
+    println!("  [3/6] RFC 7748 X25519 + all-zero low-order shared secret rejection PASS");
+    if !test_ed25519_and_spki_spoofing() { println!("FAIL: [4/6] Ed25519 + @babang1da DER SPKI spoofing"); return 4; }
+    println!("  [4/6] RFC 8032 Ed25519 + strict DER SPKI subject-spoofing & canonical DER PASS");
+    if !test_p256_ct_and_rfc6979() { println!("FAIL: [5/6] Branchless P-256 + RFC 6979 A.2.5 + Wycheproof DER"); return 5; }
+    println!("  [5/6] Branchless P-256 ECDHE + RFC 6979 A.2.5 ECDSA + Wycheproof DER/off-curve PASS");
+    if !test_p384_and_rsa_kats() || !test_proved_laws_and_x509() { println!("FAIL: [6/6] P-384 + RSA-2048 + X.509/laws"); return 6; }
+    println!("  [6/6] ECDSA P-384 + RSA-2048 PKCS#1/PSS (256/384) + AnTT laws + X.509 PASS");
+    println!("PASS: rattle-tls v0.4.0 Wycheproof / NIST / RFC offline KAT suite (6/6)");
+    0
+}

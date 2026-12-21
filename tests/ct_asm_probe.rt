@@ -1,0 +1,91 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Disassembly probe for `scripts/check_ct_asm.py`: invokes every branchless constant-time
+//! cryptographic primitive after a distinct 16-bit sentinel immediate so `check_ct_asm.py`
+//! locates each compiled ARM64 function directly by its `bl` target (even in stripped Mach-O/ELF).
+
+use rattle_tls_aes::{aes_sbox, gf128_mul, gf256_mul, xtime};
+use rattle_tls_crypto::{ExtPoint, Fe, ct_sub_mod_l, ed_cselect, fe_cselect, fe_cswap};
+use rattle_tls_p256::{
+    p256_complete_add, p256_ct_eq, p256_ct_is_zero, p256_ct_select, p256_generator, p256_pt_cselect,
+};
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let n = std::env::args().count() as u64;
+    let b0 = (n & 0xff) as u8;
+    let b1 = ((n.wrapping_mul(37) ^ 0x5a) & 0xff) as u8;
+    let sel = n & 1;
+    let mut acc: u64 = 0;
+
+    // 0x7701 -> xtime
+    acc = acc.wrapping_add(0x7701);
+    acc ^= xtime(b0) as u64;
+
+    // 0x7702 -> gf256_mul
+    acc = acc.wrapping_add(0x7702);
+    acc ^= gf256_mul(b0, b1) as u64;
+
+    // 0x7703 -> gf128_mul
+    acc = acc.wrapping_add(0x7703);
+    acc ^= (gf128_mul((n as u128) | 1, ((n as u128) << 64) | 3) & 0xffff_ffff) as u64;
+
+    // 0x7704 -> aes_sbox
+    acc = acc.wrapping_add(0x7704);
+    acc ^= aes_sbox(b1) as u64;
+
+    // 0x7705 -> fe_cswap
+    let mut fa = Fe { l: [n, 1, 2, 3, 4] };
+    let mut fb = Fe { l: [5, 6, 7, 8, n] };
+    acc = acc.wrapping_add(0x7705);
+    fe_cswap(&mut fa, &mut fb, sel);
+    acc ^= fa.l[0];
+
+    // 0x7706 -> fe_cselect
+    acc = acc.wrapping_add(0x7706);
+    let fc = fe_cselect(fa, fb, sel);
+    acc ^= fc.l[1];
+
+    // 0x7707 -> ct_sub_mod_l
+    let mut lim = [n, 2, 3, 0x1000_0000_0000_0000, 0];
+    acc = acc.wrapping_add(0x7707);
+    ct_sub_mod_l(&mut lim);
+    acc ^= lim[0];
+
+    // 0x7708 -> ed_cselect
+    let ep1 = ExtPoint { x: fa, y: fb, z: fc, t: fa };
+    let ep2 = ExtPoint { x: fb, y: fa, z: fa, t: fc };
+    acc = acc.wrapping_add(0x7708);
+    let ep3 = ed_cselect(ep1, ep2, sel);
+    acc ^= ep3.x.l[0];
+
+    // 0x7709 -> p256_ct_select
+    let pa = [(n & 0xffff_ffff) as u32, 1, 2, 3, 4, 5, 6, 7];
+    let pb = [8, 9, 10, 11, 12, 13, 14, (n & 0xffff_ffff) as u32];
+    acc = acc.wrapping_add(0x7709);
+    let pc = p256_ct_select(&pa, &pb, (sel & 1) as u32);
+    acc ^= pc[0] as u64;
+
+    // 0x770a -> p256_ct_is_zero
+    acc = acc.wrapping_add(0x770a);
+    acc ^= p256_ct_is_zero(&pc) as u64;
+
+    // 0x770b -> p256_ct_eq
+    acc = acc.wrapping_add(0x770b);
+    acc ^= p256_ct_eq(&pa, &pb) as u64;
+
+    // 0x770c -> p256_pt_cselect
+    let g = p256_generator();
+    acc = acc.wrapping_add(0x770c);
+    let ps = p256_pt_cselect(g, g, (sel & 1) as u32);
+    acc ^= ps.x[0] as u64;
+
+    // 0x770d -> p256_complete_add
+    acc = acc.wrapping_add(0x770d);
+    let pd = p256_complete_add(g, ps);
+    acc ^= pd.x[0] as u64;
+
+    if acc == 0xdead_beef_cafe_babe { 1 } else { 0 }
+}
