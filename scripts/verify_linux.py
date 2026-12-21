@@ -112,9 +112,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as temp:
         work = Path(temp) / 'workspace'
         work.mkdir()
-        bazel = [str(BAZEL), '--ignore_all_rc_files', '--max_idle_secs=60', f'--output_base={temp}/output']
-        try:
-            verify(work, bazel, args.library)
-        finally:
-            if (Path(temp) / 'output/server').exists():
-                subprocess.run(bazel + ['shutdown'], cwd=work, check=True)
+        # Share disk outputs across checks, but don't leave a server holding the
+        # temporary workspace lock if the contributor cancels a build.
+        bazel = [str(BAZEL), '--batch', '--ignore_all_rc_files', f'--output_base={temp}/output']
+        verify(work, bazel, args.library)
