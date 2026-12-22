@@ -70,7 +70,7 @@ To check the standalone mathematical specifications in `specs/`, install rustup 
 ```sh
 rustup toolchain install nightly-2026-08-15 --profile minimal
 rustup run nightly-2026-08-15 cargo build --manifest-path .rattle/antt/Cargo.toml --target-dir "$PWD/build/antt" --release --locked --package antt --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16'
-ANTT="$PWD/build/antt/release/antt" python3 scripts/check_antt_specs.py
+python3 scripts/check_antt_specs.py
 ```
 
 The last command also checks that AnTT rejects a deliberately false fatal-alert claim. Neither the standalone specs nor the kernels prove that a production function implements a particular mathematical definition. For that, show how the function's contract refers to the specification and check the crate containing the function.

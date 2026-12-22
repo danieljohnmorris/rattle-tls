@@ -24,13 +24,10 @@ NEGATIVE_MUTATION = (
 
 
 def find_antt() -> Path:
-    env_antt = os.environ.get("ANTT")
-    if env_antt and Path(env_antt).is_file():
-        return Path(env_antt)
-    binary = ROOT / ".rattle/antt/target/release/antt"
-    if not env_antt and binary.is_file():
-        return binary
-    raise SystemExit("error: official antt binary not found (set ANTT or build .rattle/antt)")
+    binary = Path(os.environ.get("ANTT", ROOT / "build/antt/release/antt"))
+    if not binary.is_file():
+        raise SystemExit(f"error: AnTT not found at {binary}; see CONTRIBUTING.md or set ANTT")
+    return binary
 
 
 def run_antt(antt_bin: Path, target_dir: Path, cache_dir: Path) -> subprocess.CompletedProcess[str]:

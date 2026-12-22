@@ -1,11 +1,12 @@
 """Failure cases that must not count as proof evidence."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from check_antt_specs import rejected_alert
+from check_antt_specs import find_antt, rejected_alert
 from prove import mutations, rejected_goal
 from site_kit import parse_crate_apis
 from test_seed import check_profiles, compatible, stage_certificates, stage_seed
@@ -97,6 +98,17 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(libraries('crypto'), ['crypto'])
         self.assertCountEqual(libraries('sig'), ['crypto', 'sig'])
         self.assertCountEqual(libraries('x509'), ['core', 'crypto', 'sig', 'x509'])
+
+    def test_antt_build_outside_compiler_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('check_antt_specs.ROOT', Path(tmp)), \
+                patch.dict(os.environ, {}, clear=True):
+            built = Path(tmp) / 'build/antt/release/antt'
+            built.parent.mkdir(parents=True)
+            built.touch()
+            self.assertEqual(find_antt(), built)
+            os.environ['ANTT'] = str(Path(tmp) / 'missing')
+            with self.assertRaisesRegex(SystemExit, 'missing'):
+                find_antt()
 
     def test_inconclusive_spec_check(self):
         report = 'fatal_alert_closes_app_data\nLib.antt: 36 declaration(s) admitted, 1 rejected, 0 with holes'

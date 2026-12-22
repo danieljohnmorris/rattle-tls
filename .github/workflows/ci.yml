@@ -118,7 +118,7 @@ jobs:
             --config 'profile.release.codegen-units=16'
 
       - name: Run AnTT specification proofs & negative mutation check
-        run: ANTT="$PWD/build/antt/release/antt" python3 scripts/check_antt_specs.py
+        run: python3 scripts/check_antt_specs.py
 
   linux-verification:
     name: Rattle libraries, kernels and vectors (Linux x86-64)
