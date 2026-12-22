@@ -5,7 +5,8 @@ rattle_library(
     srcs = glob(["src/**/*.rt"]),
     deps = [
         "@rattle//library/std",
-        "//crates/crypto:rattle_tls_crypto",
+        # Maraca installs this seed at the root of its own Bazel module.
+        "//crates/crypto:rattle_tls_crypto" if package_name() else "@rattle_tls_crypto//:rattle_tls_crypto",
     ],
     visibility = ["//visibility:public"],
 )

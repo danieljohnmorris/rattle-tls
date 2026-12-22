@@ -4,6 +4,8 @@ All notable changes to `rattle-tls` are documented in this file.
 
 ## Unreleased
 
+- Support independent ML-KEM modules. Add key length and malformed input contracts, a [hybrid exchange example](examples/hybrid_share/README.md) and an isolated archive check. The published 0.5.0 seeds are unchanged.
+
 - Nicolas Claverie's production SHA-256 contracts and AnTT proof, checked on Linux with eleven negative controls. See [proof scope](docs/proofs.md#production-sha-256).
 
 ## [0.5.0] - 2026-12-21

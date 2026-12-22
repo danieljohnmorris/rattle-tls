@@ -41,6 +41,10 @@ actual library against a functional model. [Reproduce it on Linux](CONTRIBUTING.
 
 # Examples
 
+Already have a TLS stack? The [standalone hybrid key share example](examples/hybrid_share/README.md)
+uses just ML-KEM and crypto. It explains the 0.5.0 application policy refusal
+and how to try the unreleased contracts.
+
 Add `rattle_tls` from [maraca.dev](https://maraca.dev):
 
 ```sh

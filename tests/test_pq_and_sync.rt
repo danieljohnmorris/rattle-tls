@@ -63,6 +63,20 @@ fn test_sha3_and_mlkem_kats() -> bool {
     let Some(ss_dec) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
     let roundtrip_ok = ss_enc == ss_dec && ct.len() == 1088;
 
+    // Keep every other input valid while checking each framing boundary.
+    if !ek_ok || !roundtrip_ok { return false; }
+    let mut long_ek = ek.clone(); long_ek.push(0);
+    let mut long_dk = dk.clone(); long_dk.push(0);
+    let mut long_ct = ct.clone(); long_ct.push(0);
+    if mlkem768_encaps(&ek[..1183], &coin).is_some()
+        || mlkem768_encaps(long_ek.as_slice(), &coin).is_some()
+        || mlkem768_decaps(&dk[..2399], ct.as_slice()).is_some()
+        || mlkem768_decaps(long_dk.as_slice(), ct.as_slice()).is_some()
+        || mlkem768_decaps(dk.as_slice(), &ct[..1087]).is_some()
+        || mlkem768_decaps(dk.as_slice(), long_ct.as_slice()).is_some() {
+        return false;
+    }
+
     ct[17] ^= 0x01;
     let Some(ss_rej1) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
     let Some(ss_rej2) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { return false; };
