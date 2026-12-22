@@ -1,0 +1,210 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Published certificates, fixed times and explicit anchors only. See tests/fixtures/x509/chains/.
+use rattle_tls_x509::{
+    ParsedCert, RootCertStore, X509Error, X509_MAX_CHAIN_DEPTH, decode_pem_blocks,
+};
+
+const NOW: u64 = 1710460800;
+const DNS: &str = "example.com";
+
+#[partial]
+#[unconfined]
+fn pem(name: &str) -> Option<Vec<u8>> {
+    let mut path = String::from("tests/fixtures/x509/");
+    path.push_str(name);
+    path.push_str(".pem");
+    let Ok(bytes) = std::fs::read(path.as_str()) else {
+        println!("Cannot read {}", path);
+        return None;
+    };
+    Some(bytes)
+}
+
+#[partial]
+#[unconfined]
+fn der(name: &str) -> Option<Vec<u8>> {
+    let bytes = pem(name)?;
+    let mut blocks = decode_pem_blocks(bytes.as_slice(), "CERTIFICATE");
+    if blocks.len() != 1 {
+        println!("{}: expected one certificate, got {}", name, blocks.len());
+        return None;
+    }
+    blocks.pop()
+}
+
+#[partial]
+#[unconfined]
+fn anchor(name: &str) -> Option<RootCertStore> {
+    let mut roots = RootCertStore::new();
+    let cert = der(name)?;
+    if !roots.add_der(cert.as_slice()) || roots.is_empty() || roots.len() != 1 {
+        println!("{}: failed to add DER anchor", name);
+        return None;
+    }
+    Some(roots)
+}
+
+fn reason(err: X509Error) -> &'static str {
+    match err {
+        X509Error::EmptyChain => "EmptyChain",
+        X509Error::ChainTooLong => "ChainTooLong",
+        X509Error::MalformedCert => "MalformedCert",
+        X509Error::HostnameMismatch => "HostnameMismatch",
+        X509Error::ExpiredOrNotYetValid => "ExpiredOrNotYetValid",
+        X509Error::InvalidCaConstraints => "InvalidCaConstraints",
+        X509Error::InvalidKeyUsage => "InvalidKeyUsage",
+        X509Error::InvalidExtendedKeyUsage => "InvalidExtendedKeyUsage",
+        X509Error::BadSignature => "BadSignature",
+        X509Error::UnknownIssuer => "UnknownIssuer",
+    }
+}
+
+// Success must return the leaf, not the CA that closed the chain.
+#[partial]
+#[unconfined]
+fn check(id: &str, result: Result<ParsedCert, X509Error>, want: Result<&str, X509Error>) -> Option<()> {
+    match (result, want) {
+        (Ok(leaf), Ok(cn)) => {
+            if leaf.common_name.as_str() == cn && !leaf.is_ca { return Some(()); }
+            println!("{}: expected leaf CN={}, got CN={} CA={}", id, cn, leaf.common_name, leaf.is_ca);
+        }
+        (Err(got), Err(err)) => {
+            if got == err { return Some(()); }
+            println!("{}: expected {}, got {}", id, reason(err), reason(got));
+        }
+        (Ok(_), Err(err)) => println!("{}: accepted, expected {}", id, reason(err)),
+        (Err(got), Ok(_)) => println!("{}: rejected with {}", id, reason(got)),
+    }
+    None
+}
+
+#[partial]
+#[unconfined]
+fn direct() -> Option<()> {
+    let mut roots = RootCertStore::new();
+    let wildcard = [der("chains/wildcard")?];
+    let client = [der("chains/client")?];
+    let host = "api.example.com";
+    if !roots.is_empty() || roots.len() != 0 || roots.add_der(b"not DER") || !roots.is_empty() {
+        println!("Expected an empty store before and after rejected DER");
+        return None;
+    }
+    check("empty trust", roots.verify_chain(&wildcard, host, NOW), Err(X509Error::UnknownIssuer))?;
+    check("untrusted client", roots.verify_client_chain(&client, NOW), Err(X509Error::UnknownIssuer))?;
+    let mut bundle = pem("chains/wildcard-root")?;
+    let mut mixed = bundle.clone();
+    mixed.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n");
+    let mut partial_store = RootCertStore::new();
+    if decode_pem_blocks(mixed.as_slice(), "CERTIFICATE").len() != 2
+        || partial_store.add_pem(mixed.as_slice()) != 1 || partial_store.len() != 1 {
+        println!("Expected only the valid anchor from two decoded blocks");
+        return None;
+    }
+    check("mixed bundle", partial_store.verify_chain(&wildcard, host, NOW), Ok(DNS))?;
+    let client_root = pem("chains/client-root")?;
+    bundle.extend_from_slice(client_root.as_slice());
+    if roots.add_pem(bundle.as_slice()) != 2 || roots.len() != 2 || roots.is_empty() {
+        println!("Expected two distinct anchors from the PEM bundle");
+        return None;
+    }
+    check("direct", roots.verify_chain(&wildcard, host, NOW), Ok(DNS))?;
+    check("ASCII case", roots.verify_chain(&wildcard, "API.EXAMPLE.COM", NOW), Ok(DNS))?;
+    check("trailing dot", roots.verify_chain(&wildcard, "api.example.com.", NOW), Ok(DNS))?;
+    check("SAN overrides CN", roots.verify_chain(&wildcard, DNS, NOW), Err(X509Error::HostnameMismatch))?;
+    check("wildcard depth", roots.verify_chain(&wildcard, "a.b.example.com", NOW), Err(X509Error::HostnameMismatch))?;
+    check("other domain", roots.verify_chain(&wildcard, "api.example.org", NOW), Err(X509Error::HostnameMismatch))?;
+    check("clientAuth", roots.verify_client_chain(&client, NOW), Ok(DNS))?;
+    check("client as server", roots.verify_chain(&client, DNS, NOW), Err(X509Error::InvalidExtendedKeyUsage))?;
+    check("server as client", roots.verify_client_chain(&wildcard, NOW), Err(X509Error::InvalidExtendedKeyUsage))?;
+    let cn = [der("chains/cn")?];
+    let legacy = anchor("chains/cn-root")?;
+    check("CN without SAN", legacy.verify_chain(&cn, DNS, NOW), Ok(DNS))?;
+    check("wrong CN", legacy.verify_chain(&cn, host, NOW), Err(X509Error::HostnameMismatch))
+}
+
+#[partial]
+#[unconfined]
+fn paths() -> Option<()> {
+    let roots = anchor("chains/server-root")?;
+    let mut peers = vec![der("chains/server")?, der("chains/intermediate")?];
+    check("pathLen=0 issuing leaf", roots.verify_chain(peers.as_slice(), DNS, NOW), Ok(DNS))?;
+    check("missing issuer", roots.verify_chain(&peers[..1], DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    check("malformed peer", roots.verify_chain(&[Vec::new()], DNS, NOW), Err(X509Error::MalformedCert))?;
+    check("empty peers", roots.verify_chain(&[], DNS, NOW), Err(X509Error::EmptyChain))?;
+    check("empty client peers", roots.verify_client_chain(&[], NOW), Err(X509Error::EmptyChain))?;
+    // Both have SAN example.com, but only the leaf permits digitalSignature.
+    peers.swap(0, 1);
+    check("issuer as leaf", roots.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::InvalidKeyUsage))?;
+    peers.swap(0, 1);
+    let wrong = anchor("chains/wildcard-root")?;
+    check("same name, wrong anchor key", wrong.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    peers.push(der("chains/wildcard-root")?);
+    check("same name, wrong peer key", wrong.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::BadSignature))?;
+    peers[2] = der("chains/server-root")?;
+    peers.swap(1, 2);
+    check("out-of-order issuers", roots.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    peers.swap(1, 2);
+    check("peer root is not trust", wrong.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    // At the limit, a repeated subject fails CA checks; one more fails the depth check first.
+    if X509_MAX_CHAIN_DEPTH != 8 {
+        println!("Expected an eight-certificate limit");
+        return None;
+    }
+    while peers.len() < 8 {
+        let repeated = peers[2].clone();
+        peers.push(repeated);
+    }
+    check("depth limit", wrong.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::InvalidCaConstraints))?;
+    peers.push(Vec::new());
+    check("over depth", wrong.verify_chain(peers.as_slice(), DNS, NOW), Err(X509Error::ChainTooLong))?;
+    let issuer = anchor("chains/nonca-root")?;
+    let nonca = [der("chains/nonca")?, der("chains/nonca-issuer")?];
+    check("CA=false", issuer.verify_chain(&nonca, DNS, NOW), Err(X509Error::InvalidCaConstraints))?;
+    let nonca_anchor = anchor("chains/nonca-issuer")?;
+    check("CA=false anchor", nonca_anchor.verify_chain(&nonca[..1], DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    let limited = anchor("chains/pathlen-root")?;
+    let long = [der("chains/pathlen")?, der("chains/pathlen-lower")?, der("chains/pathlen-upper")?];
+    check("pathLen=0 issuing CA", limited.verify_chain(&long, DNS, NOW), Err(X509Error::InvalidCaConstraints))?;
+    let limited_anchor = anchor("chains/pathlen-upper")?;
+    check("pathLen=0 anchor issuing CA", limited_anchor.verify_chain(&long[..2], DNS, NOW), Err(X509Error::UnknownIssuer))?;
+    let ku = [der("chains/ku")?, der("chains/ku-root")?];
+    let empty = RootCertStore::new();
+    check("CA lacks keyCertSign", empty.verify_chain(&ku, DNS, NOW), Err(X509Error::InvalidKeyUsage))?;
+    let unusable = anchor("chains/ku-root")?;
+    check("unusable anchor", unusable.verify_chain(&ku[..1], DNS, NOW), Err(X509Error::UnknownIssuer))
+}
+
+#[partial]
+#[unconfined]
+fn validity() -> Option<()> {
+    // Issuers valid from 2016 to 2026, so only leaf validity changes here.
+    let roots = anchor("chains/window-root")?;
+    let chain = [der("chains/window")?, der("chains/window-ca")?];
+    check("one second early", roots.verify_chain(&chain, DNS, 1514764799), Err(X509Error::ExpiredOrNotYetValid))?;
+    check("notBefore", roots.verify_chain(&chain, DNS, 1514764800), Ok(DNS))?;
+    check("notAfter", roots.verify_chain(&chain, DNS, 1609459200), Ok(DNS))?;
+    check("one second late", roots.verify_chain(&chain, DNS, 1609459201), Err(X509Error::ExpiredOrNotYetValid))
+}
+
+#[partial]
+#[unconfined]
+fn p384() -> Option<()> {
+    let roots = anchor("profiles/p384-root")?;
+    let chain = [der("profiles/p384-leaf")?, der("profiles/p384-intermediate")?];
+    check("P-384 server", roots.verify_chain(&chain, "second.testserver.com", NOW), Ok("testserver.com"))?;
+    check("P-384 client without EKU", roots.verify_client_chain(&chain, NOW), Ok("testserver.com"))?;
+    // This address is present as an iPAddress SAN, not as a dNSName.
+    check("IP SAN is not DNS", roots.verify_chain(&chain, "198.51.100.1", NOW), Err(X509Error::HostnameMismatch))
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    if direct().is_none() || paths().is_none() || validity().is_none() || p384().is_none() {
+        return 1;
+    }
+    println!("PASS: X.509 explicit trust, server/client purposes, DNS, constraints and fixed validity boundaries");
+    0
+}

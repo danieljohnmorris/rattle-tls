@@ -1,0 +1,147 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Standalone consumer. See docs/sig.md for the public vectors and encodings.
+use rattle_tls_sig::{
+    ecdsa_p256_verify, ecdsa_p256_verify_hash, ecdsa_p384_verify, ecdsa_p384_verify_hash,
+    rsa_pkcs1_sha256_verify, rsa_pkcs1_sha384_verify, rsa_pss_sha256_verify, rsa_pss_sha384_verify,
+};
+use std::time::Instant;
+
+#[partial]
+fn nibble(c: u8) -> Option<u8> {
+    if c >= b'0' && c <= b'9' { Some(c - b'0') }
+    else if c >= b'a' && c <= b'f' { Some(c - b'a' + 10) }
+    else { None }
+}
+
+#[partial]
+fn hex(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    if bytes.len() % 2 != 0 { return None; }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        out.push((nibble(bytes[i])? << 4) | nibble(bytes[i + 1])?);
+        i += 2;
+    }
+    Some(out)
+}
+
+// For ECDSA, aux is an independent digest. For RSA it is the public exponent.
+#[partial]
+fn verify(profile: &str, key: &[u8], aux: &[u8], msg: &[u8], sig: &[u8]) -> Option<bool> {
+    if profile == "p256" { Some(ecdsa_p256_verify(key, msg, sig)) }
+    else if profile == "p384" { Some(ecdsa_p384_verify(key, msg, sig)) }
+    else if profile == "pkcs1-256" { Some(rsa_pkcs1_sha256_verify(key, aux, msg, sig)) }
+    else if profile == "pkcs1-384" { Some(rsa_pkcs1_sha384_verify(key, aux, msg, sig)) }
+    else if profile == "pss256" { Some(rsa_pss_sha256_verify(key, aux, msg, sig)) }
+    else if profile == "pss384" { Some(rsa_pss_sha384_verify(key, aux, msg, sig)) }
+    else { None }
+}
+
+#[partial]
+#[unconfined]
+fn check(line: &str, bench: bool) -> Option<bool> {
+    let mut fields = line.split_ascii_whitespace();
+    let id = fields.next()?;
+    let profile = fields.next()?;
+    let expected = fields.next()?;
+    if expected != "valid" && expected != "invalid" { return None; }
+    let valid = expected == "valid";
+    let key = hex(fields.next()?)?;
+    let aux = hex(fields.next()?)?;
+    let msg = hex(fields.next()?)?;
+    let sig = hex(fields.next()?)?;
+    if fields.next().is_some() { return None; }
+    let k = key.as_slice();
+    let a = aux.as_slice();
+    let m = msg.as_slice();
+    let s = sig.as_slice();
+    if verify(profile, k, a, m, s)? != valid { return None; }
+    if valid && verify(profile, k, a, b"different message", s)? { return None; }
+    if valid && (profile == "p256" || profile == "p384") {
+        // Message verification must hash even digest-sized messages.
+        if verify(profile, k, a, a, s)? { return None; }
+    }
+    if valid && k.len() == 512 {
+        // A leading zero can encode the modulus sign, but signatures have fixed width.
+        let mut padded = [0u8; 513];
+        padded[1..].copy_from_slice(k);
+        if !verify(profile, &padded, a, m, s)? { return None; }
+        padded[1..].copy_from_slice(s);
+        if verify(profile, k, a, m, &padded)? { return None; }
+    }
+    if profile == "p256" {
+        if a.len() != 32 { return None; }
+        let mut hash = [0u8; 32];
+        hash.copy_from_slice(a);
+        if ecdsa_p256_verify_hash(k, &hash, s) != valid { return None; }
+    } else if profile == "p384" {
+        if a.len() != 48 { return None; }
+        let mut hash = [0u8; 48];
+        hash.copy_from_slice(a);
+        if ecdsa_p384_verify_hash(k, &hash, s) != valid { return None; }
+    }
+    if valid && bench {
+        let start = Instant::now();
+        for _ in 0..10 {
+            if !verify(profile, k, a, m, s)? { return None; }
+        }
+        let micros = start.elapsed().as_micros();
+        println!("{}: 10 message verifications in {} us", id, micros);
+    }
+    Some(valid)
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let bench = args.len() == 2 && args[1].as_str() == "--bench";
+    let Ok(bytes) = std::fs::read("tests/fixtures/signatures.txt") else {
+        println!("Missing tests/fixtures/signatures.txt");
+        return 1;
+    };
+    let Ok(text) = core::str::from_utf8(bytes.as_slice()) else { return 1; };
+    // Counts alone would let a duplicate profile silently replace another one.
+    let cases = [
+        "acvp-37-256 p384 valid ", "other-key-p384 p384 invalid ", "acvp-37-254 p384 invalid ",
+        "acvp-25-174 p256 valid ", "other-key-p256 p256 invalid ", "acvp-25-170 p256 invalid ",
+        "wy-2048-pss256-3 pss256 valid ", "other-key-pss256 pss256 invalid ",
+        "wy-2048-pss256-62 pss256 invalid ", "wy-2048-pss384-3 pss384 valid ",
+        "other-key-pss384 pss384 invalid ", "wy-2048-pss384-94 pss384 invalid ",
+        "wy-3072-pss256-3 pss256 valid ", "wy-3072-pss256-62 pss256 invalid ",
+        "wy-4096-pss256-3 pss256 valid ", "wy-4096-pss256-62 pss256 invalid ",
+        "wy-4096-pss384-3 pss384 valid ", "wy-4096-pss384-94 pss384 invalid ",
+        "wy-2048-pkcs1-256-3 pkcs1-256 valid ", "other-key-pkcs1-256 pkcs1-256 invalid ",
+        "wy-2048-pkcs1-256-149 pkcs1-256 invalid ", "wy-2048-pkcs1-384-3 pkcs1-384 valid ",
+        "other-key-pkcs1-384 pkcs1-384 invalid ", "wy-2048-pkcs1-384-150 pkcs1-384 invalid ",
+        "wy-3072-pkcs1-256-3 pkcs1-256 valid ", "wy-3072-pkcs1-256-149 pkcs1-256 invalid ",
+        "wy-3072-pkcs1-384-3 pkcs1-384 valid ", "wy-3072-pkcs1-384-150 pkcs1-384 invalid ",
+        "wy-4096-pkcs1-256-3 pkcs1-256 valid ", "wy-4096-pkcs1-256-149 pkcs1-256 invalid ",
+        "wy-4096-pkcs1-384-3 pkcs1-384 valid ", "wy-4096-pkcs1-384-150 pkcs1-384 invalid ",
+        "cavp-3072-1 pss384 valid ",
+    ];
+    let mut accepted = 0usize;
+    let mut rejected = 0usize;
+    for line in text.split_terminator('\n') {
+        let index = accepted + rejected;
+        if index >= cases.len() || !line.starts_with(cases[index]) {
+            println!("Unexpected signature fixture at line {}", index + 1);
+            return 1;
+        }
+        let Some(valid) = check(line, bench) else {
+            let mut fields = line.split_ascii_whitespace();
+            println!("FAIL: signature case {}", fields.next().unwrap_or("(empty)"));
+            return 1;
+        };
+        if valid { accepted += 1; } else { rejected += 1; }
+    }
+    if accepted != 14 || rejected != 19 {
+        println!("Incomplete signature fixtures: {} accepted, {} rejected", accepted, rejected);
+        return 1;
+    }
+    println!("PASS: P-256/P-384 message and prehash, RSA PKCS#1/PSS (14 valid, 19 invalid, 14 wrong messages)");
+    0
+}

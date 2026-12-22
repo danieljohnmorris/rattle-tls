@@ -21,6 +21,9 @@ from site_kit import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+MLKEM_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md"
+SIG_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/sig.md"
+X509_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/x509.md"
 SITE = ROOT / "site"
 
 CRATE_ORDER = [
@@ -989,7 +992,7 @@ let _ = run_local(|h| async move {
     </div>
     <h1>A modern TLS 1.3 library for Rattle.</h1>
     <p class="hero-sub">
-      Pure-Rattle RFC 8446 TLS 1.3, WebPKI X.509 verification, and hybrid post-quantum <code>X25519MLKEM768</code>
+      Pure-Rattle RFC 8446 TLS 1.3, ordered X.509 chain checks, and hybrid post-quantum <code>X25519MLKEM768</code>
       with zero C dependencies and fail-closed defaults.
     </p>
     <div class="install-pill">
@@ -1077,7 +1080,7 @@ let _ = run_local(|h| async move {
     return render_shell(
         "index.html",
         "rattle-tls",
-        "A pure-Rattle TLS 1.3 client and server library with WebPKI verification, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.",
+        "A pure-Rattle TLS 1.3 client and server library with ordered X.509 chain checks, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.",
         "",
         main,
     )
@@ -1193,6 +1196,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
         "features",
         f"""
 <h2>Cryptographic and protocol support</h2>
+<p>To use a single package without the TLS stack, see <a href="{X509_GUIDE}">X.509 certificates and explicit trust anchors</a>, <a href="{SIG_GUIDE}">ECDSA and RSA signature verification</a> or the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Category</th><th>Supported in v0.5.0</th></tr></thead>
@@ -1203,7 +1207,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
       <tr><td>Certificate signature verification</td><td>Ed25519, ECDSA P-256 (SHA-256), ECDSA P-384 (SHA-384), RSA-PSS and RSA PKCS#1 v1.5 (2048/3072/4096-bit)</td></tr>
       <tr><td>Server signing keys</td><td>Ed25519 (RFC 8032), ECDSA P-256 (RFC 6979 deterministic) via PKCS#8 or SEC1 PEM</td></tr>
       <tr><td>Extensions &amp; lifecycle</td><td>SNI, ALPN (<code>h2</code>, <code>http/1.1</code>), <code>HelloRetryRequest</code> + cookies, mutual TLS (mTLS), 1-RTT PSK resumption, post-handshake <code>KeyUpdate</code></td></tr>
-      <tr><td>X.509 WebPKI checks</td><td>Strict DER parsing, validity windows, <code>BasicConstraints CA=true</code> &amp; <code>pathLenConstraint</code>, <code>KeyUsage</code>, <code>ExtendedKeyUsage</code>, RFC 6125 SAN &amp; wildcard matching</td></tr>
+      <tr><td>X.509</td><td>DER and PEM, ordered server and client chains, validity, CA and path length, key usage, leaf EKU and DNS names. No revocation checks or general path building.</td></tr>
       <tr><td>Not implemented</td><td>TLS 1.2 or older, 0-RTT early data, OCSP stapling / CRLs, renegotiation, compression</td></tr>
     </tbody>
   </table>
@@ -1301,17 +1305,18 @@ let cfg = ClientConfig::new("internal.service")?
     pages["manual/claims.html"] = render_manual_page(
         "manual/claims.html",
         "6. Proofs & Claims Table",
-        "Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.",
+        "What AnTT checks, what the tests exercise and which assumptions remain.",
         "claims",
         f"""
 <h2>Claims table</h2>
+<p>Linux CI checks the contracts in the production <code>core</code>, <code>crypto</code>, <code>sig</code> and <code>x509</code> crates. For example, the handshake transitions have their own postconditions in <code>core/src/fsm.rt</code>. The three kernels below are separate programs. Their proofs do not cover the TLS transport or establish SHA-256 equivalence. The standalone maths in <code>specs/</code> is checked separately.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Component</th><th>Claim</th><th>Status</th><th>Evidence</th></tr></thead>
     <tbody>
-      <tr><td><code>crates/core/src/fsm.rt</code></td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and 3-suite cipher intersection</td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
-      <tr><td><code>crates/core/src/laws_adv.rt</code></td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
-      <tr><td><code>crates/x509</code> policy laws</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Proved in AnTT</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
+      <tr><td>core kernel</td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and two-suite cipher intersection</td><td><strong>Kernel proof</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
+      <tr><td>advanced kernel</td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Kernel proof</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
+      <tr><td>x509 kernel</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Kernel proof</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
       <tr><td><code>crates/wire</code></td><td><code>is_hrr_random</code> does not panic</td><td><strong>Compiler annotation</strong></td><td><code>#[never_panics]</code> on that function, not the whole parser</td></tr>
       <tr><td><code>crates/crypto</code></td><td>SHA-256 terminates and equals its model. FIPS 180-4 covers messages shorter than 2<sup>61</sup> bytes.</td><td><strong>Production library proof</strong></td><td><code>scripts/prove_crypto.py --negative</code> checks eleven refusals and restoration</td></tr>
       <tr><td><code>crates/mlkem</code></td><td>Key generation output lengths and rejection of wrong-length inputs on return</td><td><strong>Partial correctness</strong>, not totality, panic freedom or FIPS 203 equivalence</td><td><code>scripts/check_hybrid_share.sh</code> checks library proofs, consumer policy and runtime exchange separately</td></tr>
@@ -1323,7 +1328,8 @@ let cfg = ClientConfig::new("internal.service")?
   </table>
 </div>
 
-<h2>Reproducing every check locally</h2>
+<h2>Reproducing the checks</h2>
+<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For an independent runtime check using the published seeds, see the <a href="{MLKEM_GUIDE}">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
 {code_block("""python3 scripts/ci_check.py
 python3 scripts/prove.py --suite all --target arm64-macos --negative
 python3 scripts/prove.py --suite all --target aarch64-linux
@@ -1419,7 +1425,7 @@ pub fn can_exchange_app_data(role: u8, state: u8) -> u8
     rejected_code = code_block(diff_and_diag, lang="diff", filename="rattle theorem (mutated)")
     return f"""<section class="section">
     <h2>Compile-time handshake contracts</h2>
-    <p class="section-lead">Application data cannot leave a TLS 1.3 session before <code>Finished</code> completes and keys switch to <code>Connected</code>. AnTT checks this invariant with zero axioms and refuses to emit a binary if a change weakens it.</p>
+    <p class="section-lead">In the standalone handshake kernel, the client may exchange application data only in <code>Connected</code>. Changing this guard leaves a proof obligation open. The production library has its own contract check.</p>
     <div class="proof-tabs" role="tablist" aria-label="Verified contract versus injected bug">
       <button type="button" class="proof-tab is-active" role="tab" aria-selected="true" data-proof-tab="verified">Verified contract</button>
       <button type="button" class="proof-tab" role="tab" aria-selected="false" data-proof-tab="bug">Inject a 1-line bug</button>

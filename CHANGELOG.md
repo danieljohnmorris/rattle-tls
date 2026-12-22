@@ -4,6 +4,9 @@ All notable changes to `rattle-tls` are documented in this file.
 
 ## Unreleased
 
+- Made `rattle_tls_x509` usable as a separate Bazel module. Added a [standalone certificate guide](docs/x509.md), a P-384 server example and offline server and client checks against public certificates.
+- Added a [standalone P-384 example](docs/sig.md) and offline ECDSA and RSA verification cases. CI now builds the signature seed outside the monorepo as well as inside it.
+- Added Linux contract checks, standalone kernel verdicts and offline crypto tests to CI, including SHA-256 padding and long-message vectors.
 - Support independent ML-KEM modules. Add key length and malformed input contracts, a [hybrid exchange example](examples/hybrid_share/README.md) and an isolated archive check. The published 0.5.0 seeds are unchanged.
 
 - Nicolas Claverie's production SHA-256 contracts and AnTT proof, checked on Linux with eleven negative controls. See [proof scope](docs/proofs.md#production-sha-256).

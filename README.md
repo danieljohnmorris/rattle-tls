@@ -11,7 +11,7 @@
 
 # Status
 
-`rattle-tls` implements RFC 8446 TLS 1.3, RFC 5280 WebPKI certificate verification, and hybrid post-quantum `X25519MLKEM768` (FIPS 203) in pure Rattle with zero C dependencies. It has **not** undergone an independent third-party human cryptographic audit; read [SECURITY.md](SECURITY.md) and the [Claims Table](docs/claims.md) before deciding whether it fits your threat model.
+`rattle-tls` implements RFC 8446 TLS 1.3, [ordered X.509 chain checks](docs/x509.md) and hybrid post-quantum `X25519MLKEM768` (FIPS 203) in pure Rattle with zero C dependencies. It has **not** undergone an independent third-party human cryptographic audit; read [SECURITY.md](SECURITY.md) and the [Claims Table](docs/claims.md) before deciding whether it fits your threat model.
 
 We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide](BENCHMARKING.md) for measuring handshake and record throughput on your own hardware. If you would like to contribute, please read [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -44,6 +44,10 @@ actual library against a functional model. [Reproduce it on Linux](CONTRIBUTING.
 Already have a TLS stack? The [standalone hybrid key share example](examples/hybrid_share/README.md)
 uses just ML-KEM and crypto. It explains the 0.5.0 application policy refusal
 and how to try the unreleased contracts.
+
+To verify an ECDSA or RSA signature without the TLS stack, use [rattle_tls_sig](docs/sig.md). The [P-384 example](examples/sig/src/main.rt) takes a public key, the original message and a DER signature.
+
+To parse certificates or verify a server or client chain with your own roots, use [rattle_tls_x509](docs/x509.md). The [offline example](examples/x509/src/main.rt) checks a P-384 chain and DNS name. It needs neither TLS nor `rattle_async`. Maraca's default `used_functional` policy refuses the example; the guide explains why.
 
 Add `rattle_tls` from [maraca.dev](https://maraca.dev):
 
@@ -107,17 +111,17 @@ Runnable client and server binaries live in [`examples/tls_client`](examples/tls
 
 # Verification boundary
 
-Core protocol and X.509 policy transitions are checked at compile time in AnTT (`0 axioms`, `0 holes`):
+The table links to standalone AnTT kernels (`0 axioms`, `0 holes`). [Production contract checks](docs/proofs.md) run separately. Neither check establishes the correctness of the full TLS stack.
 
 | Invariant | Bug class prevented | Proof |
 | :--- | :--- | :--- |
-| Strict TLS 1.3 handshake ordering (`0x0304` only) | Application plaintext before `Finished`, TLS 1.2 downgrade, second HRR loop | [`verify_tls_core.rt`](crates/core/tests/verify_tls_core.rt), [`verify_tls_advanced.rt`](crates/core/tests/verify_tls_advanced.rt) |
+| TLS 1.3 transition constraints (`0x0304` only) | Application plaintext before `Finished`, TLS 1.2 downgrade, second HRR loop | [`verify_tls_core.rt`](crates/core/tests/verify_tls_core.rt), [`verify_tls_advanced.rt`](crates/core/tests/verify_tls_advanced.rt) |
 | Monotonic 64-bit record sequence numbers & bounds | AEAD nonce reuse on wraparound, oversized plaintext/ciphertext records | [`verify_tls_core.rt`](crates/core/tests/verify_tls_core.rt) |
 | X.509 CA, validity, `KeyUsage`/`EKU`, and RFC 6125 wildcards | TLD wildcards (`*.com`), non-CA intermediates, missing `clientAuth`/`keyCertSign` | [`verify_x509.rt`](crates/x509/tests/verify_x509.rt), [`verify_tls_advanced.rt`](crates/core/tests/verify_tls_advanced.rt) |
 
 Every claim is categorized in [docs/claims.md](docs/claims.md):
 
-- **Proved in AnTT**: TLS 1.3 client/server handshake state machines, nonce monotonicity, record length bounds, ALPN and 3-suite cipher selection, at-most-once `HelloRetryRequest`, mTLS gating, 1-RTT PSK constraints, and X.509 `KeyUsage`/`EKU`/wildcard policy (`0 axioms`, `0 holes`).
+- **Proved in the kernels**: selected handshake transitions, nonce monotonicity, record length bounds, ALPN and two-suite cipher selection, at-most-once `HelloRetryRequest`, mTLS gating, PSK constraints and X.509 policy.
 - **Checked in ARM64 disassembly**: 14 constant-time cryptographic primitives (`AES-GCM`, `ChaCha20-Poly1305`, `X25519`, `Ed25519`, `P-256`, `ML-KEM-768` implicit rejection) checked for zero secret-dependent conditional branches across `arm64-macos` and `aarch64-linux`.
 - **Tested**: offline NIST SP 800-38D, FIPS 202/203, RFC, and Wycheproof KAT suites; 13 live OpenSSL 4.1.0 bidirectional interop scenarios (classical and `X25519MLKEM768`); and live public HTTPS tests against `example.com`, `api.github.com`, and `maraca.dev`.
 - **Assumed (TCB)**: OS `getrandom` entropy, OS root trust stores, kernel sockets, Rattle compiler codegen, and hardware microarchitecture.

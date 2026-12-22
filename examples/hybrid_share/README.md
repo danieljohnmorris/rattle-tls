@@ -38,6 +38,10 @@ registry consumers and cannot itself fix E2001.
 From the repository root with the public Maraca toolchain installed, create a
 separate application. Keep the default `used_functional` policy. This uses the
 source ML-KEM seed and the registry crypto dependency, not a new registry release.
+The application audit checks the hybrid API. Running `maraca verify` inside
+the ML-KEM seed itself checks a different boundary: the calls to
+`x25519_public_key` and `x25519_checked` in crypto 0.5.0 lack functional
+postconditions. This blocks the default publication preflight.
 
 ```sh
 repo="$PWD"

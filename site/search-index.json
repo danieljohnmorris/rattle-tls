@@ -1096,28 +1096,28 @@
     "title": "rattle_tls_core::MAX_RECORD_CIPHERTEXT",
     "meta": "const in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-max-record-ciphertext",
-    "text": "pub const MAX_RECORD_CIPHERTEXT: u32 = 16_640; // 16384 + 1 (type) + 255 (max overhead/AEAD tag) /// Proved gate: zero application plaintext is permitted before `Connected` (or after `Closed`). pub fn can_exchange_app_data(role: u8, state: u8) -> u8 requires valid { (role \u2264 1) \u00d7 (state \u2264 7) } "
+    "text": "pub const MAX_RECORD_CIPHERTEXT: u32 = 16_640; // 16384 + 1 (type) + 255 (max overhead/AEAD tag) /// Proved gate: zero application plaintext is permitted before `Connected` (or after `Closed`). pub fn can_exchange_app_data(role: u8, state: u8) -> u8 "
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::client_fsm_step",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-client-fsm-step",
-    "text": "pub fn client_fsm_step(state: u8, event: u8) -> u8 requires valid Proved strict RFC 8446 client handshake FSM: no skipped messages, fatal alert always closes, and `C_CLOSED` is strictly absorbing."
+    "text": "pub fn client_fsm_step(state: u8, event: u8) -> u8 Proved strict RFC 8446 client handshake FSM: no skipped messages, fatal alert always closes, and `C_CLOSED` is strictly absorbing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::server_fsm_step",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-server-fsm-step",
-    "text": "pub fn server_fsm_step(state: u8, event: u8) -> u8 requires valid Proved strict RFC 8446 server handshake FSM."
+    "text": "pub fn server_fsm_step(state: u8, event: u8) -> u8 Proved strict RFC 8446 server handshake FSM."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::check_tls13_version",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-check-tls13-version",
-    "text": "pub fn check_tls13_version(version: u16) -> u8 ensures is_bool Proved anti-downgrade check: rejects TLS 1.2 (`0x0303`) and every version except TLS 1.3 (`0x0304`)."
+    "text": "pub fn check_tls13_version(version: u16) -> u8 Proved anti-downgrade check: rejects TLS 1.2 (`0x0303`) and every version except TLS 1.3 (`0x0304`)."
   },
   {
     "kind": "api",
@@ -1131,42 +1131,42 @@
     "title": "rattle_tls_core::next_record_seq",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-next-record-seq",
-    "text": "pub fn next_record_seq(seq: u64) -> SeqStep ensures is_bool Proved monotonic 64-bit AEAD record sequence step: strictly forbids wraparound / nonce reuse."
+    "text": "pub fn next_record_seq(seq: u64) -> SeqStep Proved monotonic 64-bit AEAD record sequence step: strictly forbids wraparound / nonce reuse."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::validate_record_lengths",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-validate-record-lengths",
-    "text": "pub fn validate_record_lengths(plain_len: u32, cipher_len: u32) -> u8 ensures is_bool Proved RFC 8446 \u00a75.1-5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`)."
+    "text": "pub fn validate_record_lengths(plain_len: u32, cipher_len: u32) -> u8 Proved RFC 8446 \u00a75.1-5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::on_fatal_alert",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-on-fatal-alert",
-    "text": "pub fn on_fatal_alert(role: u8) -> u8 requires valid Proved fatal alert closure across both client and server roles."
+    "text": "pub fn on_fatal_alert(role: u8) -> u8 Proved fatal alert closure across both client and server roles."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::select_cipher_suite",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-select-cipher-suite",
-    "text": "pub fn select_cipher_suite(offered_aes128: u8, offered_chacha: u8, prefer_aes128: u8) -> u16 requires valid Proved TLS 1.3 cipher-suite selector (`0x1301` AES-128-GCM-SHA256 or `0x1303` ChaCha20-Poly1305-SHA256). Never selects an unoffered or non-TLS-1.3 suite (`0` indicates no common suite)."
+    "text": "pub fn select_cipher_suite(offered_aes128: u8, offered_chacha: u8, prefer_aes128: u8) -> u16 Proved TLS 1.3 cipher-suite selector (`0x1301` AES-128-GCM-SHA256 or `0x1303` ChaCha20-Poly1305-SHA256). Never selects an unoffered or non-TLS-1.3 suite (`0` indicates no common suite)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::select_cipher_suite_v3",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-select-cipher-suite-v3",
-    "text": "pub fn select_cipher_suite_v3(offered_aes128: u8, offered_aes256: u8, offered_chacha: u8, pref: u8) -> u16 requires valid Proved 3-suite TLS 1.3 AEAD selector (`0x1301` AES-128-GCM-SHA256, `0x1302` AES-256-GCM-SHA384, `0x1303` ChaCha20-Poly1305-SHA256). `pref`: `0` = AES-128, `1` = AES-256, `2` = ChaCha20."
+    "text": "pub fn select_cipher_suite_v3(offered_aes128: u8, offered_aes256: u8, offered_chacha: u8, pref: u8) -> u16 Proved 3-suite TLS 1.3 AEAD selector (`0x1301` AES-128-GCM-SHA256, `0x1302` AES-256-GCM-SHA384, `0x1303` ChaCha20-Poly1305-SHA256). `pref`: `0` = AES-128, `1` = AES-256, `2` = ChaCha20."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::select_alpn_protocol",
     "meta": "fn in crates/core/src/fsm.rt",
     "href": "api.html#rattle-tls-core-select-alpn-protocol",
-    "text": "pub fn select_alpn_protocol(client_mask: u8, server_mask: u8) -> u8 requires valid Proved RFC 7301 ALPN protocol selector (`bit0 = http/1.1`, `bit1 = h2`). Selected protocol is guaranteed to be BOTH offered by the client AND supported by the server."
+    "text": "pub fn select_alpn_protocol(client_mask: u8, server_mask: u8) -> u8 Proved RFC 7301 ALPN protocol selector (`bit0 = http/1.1`, `bit1 = h2`). Selected protocol is guaranteed to be BOTH offered by the client AND supported by the server."
   },
   {
     "kind": "api",
@@ -1208,42 +1208,42 @@
     "title": "rattle_tls_core::hrr_step",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-hrr-step",
-    "text": "pub fn hrr_step(seen_hrr: u8, is_hrr: u8) -> HrrStep requires flags_bool Proved RFC 8446 \u00a74.1.4 `HelloRetryRequest` at-most-once guard: a 2nd HRR MUST abort!"
+    "text": "pub fn hrr_step(seen_hrr: u8, is_hrr: u8) -> HrrStep Proved RFC 8446 \u00a74.1.4 `HelloRetryRequest` at-most-once guard: a 2nd HRR MUST abort!"
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::cipher_hash_alg",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-cipher-hash-alg",
-    "text": "pub fn cipher_hash_alg(cipher: u16) -> u8 ensures bounded Proved TLS 1.3 cipher-to-hash binding (`0x1301`/`0x1303 -> SHA-256`, `0x1302 -> SHA-384`)."
+    "text": "pub fn cipher_hash_alg(cipher: u16) -> u8 Proved TLS 1.3 cipher-to-hash binding (`0x1301`/`0x1303 -> SHA-256`, `0x1302 -> SHA-384`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::mtls_server_can_connect",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-mtls-server-can-connect",
-    "text": "pub fn mtls_server_can_connect( require_client_auth: u8, client_cert_ok: u8, client_cv_ok: u8, client_fin_ok: u8, ) -> u8 requires flags_bool Proved mutual TLS (mTLS) server connection gate: when `require_client_auth == 1`, server CANNOT enter `S_CONNECTED` unless client certificate, `CertificateVerify`, AND `Finished` all verified."
+    "text": "pub fn mtls_server_can_connect( require_client_auth: u8, client_cert_ok: u8, client_cv_ok: u8, client_fin_ok: u8, ) -> u8 Proved mutual TLS (mTLS) server connection gate: when `require_client_auth == 1`, server CANNOT enter `S_CONNECTED` unless client certificate, `CertificateVerify`, AND `Finished` all verified."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::psk_ticket_valid",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-psk-ticket-valid",
-    "text": "pub fn psk_ticket_valid(age_secs: u64, lifetime_secs: u64, binder_ok: u8, cipher_match: u8) -> u8 requires flags_bool Proved RFC 8446 \u00a74.6.1 / \u00a74.2.11.2 1-RTT PSK ticket validation law."
+    "text": "pub fn psk_ticket_valid(age_secs: u64, lifetime_secs: u64, binder_ok: u8, cipher_match: u8) -> u8 Proved RFC 8446 \u00a74.6.1 / \u00a74.2.11.2 1-RTT PSK ticket validation law."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::x509_key_usage_ok",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-x509-key-usage-ok",
-    "text": "pub fn x509_key_usage_ok(is_ca: u8, has_ku: u8, key_cert_sign: u8, digital_sig: u8) -> u8 requires flags_bool Proved RFC 5280 \u00a74.2.1.3 `KeyUsage` enforcement when extension is present."
+    "text": "pub fn x509_key_usage_ok(is_ca: u8, has_ku: u8, key_cert_sign: u8, digital_sig: u8) -> u8 Proved RFC 5280 \u00a74.2.1.3 `KeyUsage` enforcement when extension is present."
   },
   {
     "kind": "api",
     "title": "rattle_tls_core::x509_eku_ok",
     "meta": "fn in crates/core/src/laws_adv.rt",
     "href": "api.html#rattle-tls-core-x509-eku-ok",
-    "text": "pub fn x509_eku_ok(is_server_cert: u8, has_eku: u8, has_server_auth: u8, has_client_auth: u8) -> u8 requires flags_bool Proved RFC 5280 \u00a74.2.1.12 `ExtendedKeyUsage` enforcement when extension is present."
+    "text": "pub fn x509_eku_ok(is_server_cert: u8, has_eku: u8, has_server_auth: u8, has_client_auth: u8) -> u8 Proved RFC 5280 \u00a74.2.1.12 `ExtendedKeyUsage` enforcement when extension is present."
   },
   {
     "kind": "api",
@@ -1971,7 +1971,7 @@
     "title": "rattle_tls_x509::parse_x509_cert",
     "meta": "fn in crates/x509/src/cert.rt",
     "href": "api.html#rattle-tls-x509-parse-x509-cert",
-    "text": "pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> Parse a strict canonical DER-encoded X.509 v3 certificate into `ParsedCert`."
+    "text": "pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> Parse one DER certificate into owned fields. This does not check trust, identity or signatures."
   },
   {
     "kind": "api",
@@ -1993,6 +1993,20 @@
     "meta": "fn in crates/x509/src/der.rt",
     "href": "api.html#rattle-tls-x509-read-tlv",
     "text": "pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> Parse one strict canonical definite-length ASN.1 DER TLV starting at `off`. Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::der::tlv_bytes",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-der-tlv-bytes",
+    "text": "pub fn tlv_bytes<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::der::tlv_raw",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-der-tlv-raw",
+    "text": "pub fn tlv_raw<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
   },
   {
     "kind": "api",
@@ -2027,28 +2041,28 @@
     "title": "rattle_tls_x509::chain_depth_ok",
     "meta": "fn in crates/x509/src/laws.rt",
     "href": "api.html#rattle-tls-x509-chain-depth-ok",
-    "text": "pub fn chain_depth_ok(depth: u32, max_depth: u32) -> u8 requires valid_max Proved certificate chain depth bound (`1 <= depth <= max_depth <= 8`)."
+    "text": "pub fn chain_depth_ok(depth: u32, max_depth: u32) -> u8 Proved certificate chain depth bound (`1 <= depth <= max_depth <= 8`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::validity_window_ok",
     "meta": "fn in crates/x509/src/laws.rt",
     "href": "api.html#rattle-tls-x509-validity-window-ok",
-    "text": "pub fn validity_window_ok(now_unix: u64, not_before: u64, not_after: u64) -> u8 ensures is_bool Proved X.509 certificate validity window (`not_before <= now_unix <= not_after`)."
+    "text": "pub fn validity_window_ok(now_unix: u64, not_before: u64, not_after: u64) -> u8 Proved X.509 certificate validity window (`not_before <= now_unix <= not_after`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::ca_constraint_ok",
     "meta": "fn in crates/x509/src/laws.rt",
     "href": "api.html#rattle-tls-x509-ca-constraint-ok",
-    "text": "pub fn ca_constraint_ok( is_leaf: u8, is_ca: u8, remaining_intermediates: u32, has_pathlen: u8, pathlen: u32, ) -> u8 requires flags_bool Proved RFC 5280 BasicConstraints CA and pathLenConstraint enforcement: non-leaf certificates MUST have `is_ca == 1` and `remaining_intermediates <= pathlen` when bounded."
+    "text": "pub fn ca_constraint_ok( is_leaf: u8, is_ca: u8, remaining_intermediates: u32, has_pathlen: u8, pathlen: u32, ) -> u8 Proved RFC 5280 BasicConstraints CA and pathLenConstraint enforcement: non-leaf certificates MUST have `is_ca == 1` and `remaining_intermediates <= pathlen` when bounded."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::wildcard_pattern_ok",
     "meta": "fn in crates/x509/src/laws.rt",
     "href": "api.html#rattle-tls-x509-wildcard-pattern-ok",
-    "text": "pub fn wildcard_pattern_ok(star_count: u8, star_is_whole_first_label: u8, label_count: u8) -> u8 requires flag_bool Proved RFC 6125 wildcard hostname safety: at most one `*`, only as the entire leftmost label, and `label_count >= 3` (forbids `*.com`)."
+    "text": "pub fn wildcard_pattern_ok(star_count: u8, star_is_whole_first_label: u8, label_count: u8) -> u8 Proved RFC 6125 wildcard hostname safety: at most one `*`, only as the entire leftmost label, and `label_count >= 3` (forbids `*.com`)."
   },
   {
     "kind": "api",
@@ -2062,7 +2076,7 @@
     "title": "rattle_tls_x509::key_update_step",
     "meta": "fn in crates/x509/src/laws.rt",
     "href": "api.html#rattle-tls-x509-key-update-step",
-    "text": "pub fn key_update_step(epoch: u32, max_epoch: u32) -> KeyUpdateStep requires valid_epoch Proved RFC 8446 \u00a77.2 `KeyUpdate` transition: strictly increments key epoch and resets record seq to 0."
+    "text": "pub fn key_update_step(epoch: u32, max_epoch: u32) -> KeyUpdateStep Proved RFC 8446 \u00a77.2 `KeyUpdate` transition: strictly increments key epoch and resets record seq to 0."
   },
   {
     "kind": "api",
@@ -2076,35 +2090,35 @@
     "title": "rattle_tls_x509::hostname_matches_pattern",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-hostname-matches-pattern",
-    "text": "pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool RFC 6125 hostname matcher wired directly to AnTT-proved `wildcard_pattern_ok`."
+    "text": "pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool Compare DNS names with ASCII case folding, ignoring one final dot. A wildcard matches one label."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::cert_matches_hostname",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-cert-matches-hostname",
-    "text": "pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool "
+    "text": "pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool Match DNS SANs. Only a missing SAN extension permits the legacy common-name fallback."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::verify_cert_signature",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-verify-cert-signature",
-    "text": "pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool Verify cryptographic signature on `child` produced by `issuer`'s public key."
+    "text": "pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool Check the child's signature with the issuer's key. Neither certificate is trusted by this call."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::verify_tls_cert_verify",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-verify-tls-cert-verify",
-    "text": "pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool Verify a TLS 1.3 `CertificateVerify` signature using the verified leaf certificate's public key."
+    "text": "pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool Check a signature with the verified leaf's key. The caller must enforce the protocol's scheme policy."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore",
     "meta": "struct in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore",
-    "text": "pub struct RootCertStore Trusted X.509 Root CA store loaded from PEM bundles (zero C)."
+    "text": "pub struct RootCertStore Caller-selected trust anchors. Never import roots from a peer's untrusted chain."
   },
   {
     "kind": "api",
@@ -2146,21 +2160,21 @@
     "title": "rattle_tls_x509::RootCertStore::from_system_roots",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-from-system-roots",
-    "text": "pub fn from_system_roots() -> Option<RootCertStore> Load OS trust anchors automatically from standard macOS & Linux PEM bundle paths (zero C)."
+    "text": "pub fn from_system_roots() -> Option<RootCertStore> Load the first nonempty PEM bundle at a supported path, or return `None`. No Keychain lookup."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore::verify_chain",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-verify-chain",
-    "text": "pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> Verify a peer X.509 certificate chain (`chain_ders[0]` = leaf) against `hostname`, `now_unix`, AnTT-proved chain/CA/validity/wildcard/KeyUsage/EKU laws, and this `RootCertStore`."
+    "text": "pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> Check a leaf-first DER server chain and DNS name at Unix time in seconds. Returns the leaf. Supply ordered intermediates, not a pool of candidates. No revocation or policy processing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore::verify_client_chain",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-verify-client-chain",
-    "text": "pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> Verify a mutual-TLS (`mTLS`) client certificate chain (`clientAuth` EKU, no hostname check)."
+    "text": "pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> Check a leaf-first client chain at Unix time in seconds. Enforce clientAuth when EKU is present. No DNS check: the application must identify and authorise the client."
   },
   {
     "kind": "api",
@@ -3343,35 +3357,42 @@
     "title": "rattle_tls_sig::ecdsa_p256_verify_hash",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p256-verify-hash",
-    "text": "pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool Verify an ECDSA P-256 signature over a precomputed 32-byte SHA-256 digest."
+    "text": "pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool Verify a DER signature with a 65-byte uncompressed P-256 point and an existing SHA-256 digest. No rehashing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p256_verify",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p256-verify",
-    "text": "pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-256 (`ecdsa_secp256r1_sha256`, `0x0403`) DER signature over `msg`."
+    "text": "pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify a DER signature over `msg` with a 65-byte uncompressed P-256 point. Hashes `msg` with SHA-256 (`0x0403`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p384_verify_hash",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p384-verify-hash",
-    "text": "pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool Verify an ECDSA P-384 signature over a precomputed 48-byte SHA-384 digest."
+    "text": "pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool Verify a DER signature with a 97-byte uncompressed P-384 point and an existing SHA-384 digest. No rehashing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p384_verify",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p384-verify",
-    "text": "pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-384 (`ecdsa_secp384r1_sha384`, `0x0503`) DER signature over `msg`."
+    "text": "pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify a DER signature over `msg` with a 97-byte uncompressed P-384 point. Hashes `msg` with SHA-384 (`0x0503`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::RSA_MIN_MODULUS_BYTES",
     "meta": "const in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-min-modulus-bytes",
-    "text": "pub const RSA_MIN_MODULUS_BYTES: usize = 128; // >= 1024-bit pub const RSA_MAX_MODULUS_BYTES: usize = 512; // <= 4096-bit const DIGEST_INFO_SHA256: [u8; 19] = [ 0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20, ]; "
+    "text": "pub const RSA_MIN_MODULUS_BYTES: usize = 128; Lower byte bound after stripping leading zeros. Apply key-strength policy separately."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::RSA_MAX_MODULUS_BYTES",
+    "meta": "const in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-max-modulus-bytes",
+    "text": "pub const RSA_MAX_MODULUS_BYTES: usize = 512; Upper byte bound after stripping leading zeros."
   },
   {
     "kind": "api",
@@ -3392,13 +3413,13 @@
     "title": "rattle_tls_sig::rsa_pss_sha256_verify",
     "meta": "fn in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-pss-sha256-verify",
-    "text": "pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-256 (`rsa_pss_rsae_sha256 = 0x0804`, `salt_len = 32`)."
+    "text": "pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RSASSA-PSS (`0x0804`) over `msg` with SHA-256, MGF1-SHA-256 and a 32-byte salt."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::rsa_pss_sha384_verify",
     "meta": "fn in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-pss-sha384-verify",
-    "text": "pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-384 (`rsa_pss_rsae_sha384 = 0x0805`, `salt_len = 48`)."
+    "text": "pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RSASSA-PSS (`0x0805`) over `msg` with SHA-384, MGF1-SHA-384 and a 48-byte salt."
   }
 ]

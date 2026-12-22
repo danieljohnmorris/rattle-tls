@@ -2,5 +2,7 @@
 
 - [ ] Plain `.rt` crate roots only, every crate `<= 1,000 LOC` (`python3 scripts/ci_check.py`)
 - [ ] Zero C, zero `unsafe` pinning, zero `async fn` in traits
-- [ ] `python3 scripts/prove.py --negative` passes with `0 axioms`, `0 holes` and all mutations rejected
-- [ ] Crypto KATs, 64-session async TLS, `SimCluster` MitM chaos, and OpenSSL interop pass
+- [ ] List commands, targets, results and anything you couldn't run. See [CONTRIBUTING.md](https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md).
+- [ ] For proof changes, name the contract, assumptions and negative control. For imported material, include source and licence notices.
+
+Maintainers: run cross-target checks and relevant transport tests for changes that need them.
