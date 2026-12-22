@@ -59,7 +59,7 @@ All verification functions return `bool`. Pass the exact signed bytes as `msg`. 
 
 ## Reproduce the checks
 
-The [offline consumer](../tests/test_sig.rt) calls all eight verification functions. To run it in the disposable Maraca project, replace `src/main.rt` with that file and save [signatures.txt](../tests/fixtures/signatures.txt) at `tests/fixtures/signatures.txt` under the project root. Run `maraca run --frozen` there. The test checks 14 valid cases, 19 invalid cases and a different message for each valid case.
+The [offline consumer](../tests/test_sig.rt) calls all eight verification functions. In the disposable Maraca project, replace `src/main.rt` with that file and save [signatures.txt](../tests/fixtures/signatures.txt) unchanged at `tests/fixtures/signatures.txt`. Run `maraca run --frozen` from the project root. It checks the case inventory, 14 valid cases, 19 invalid cases and 14 wrong messages. It also checks digest-sized messages and the distinction between a zero-padded RSA modulus and a fixed-width signature.
 
 For the **candidate** sources, start with the [Linux x86-64 setup](../CONTRIBUTING.md#first-build-on-linux). From the repository root:
 

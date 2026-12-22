@@ -6,10 +6,18 @@ from pathlib import Path
 
 from check_antt_specs import rejected_alert
 from prove import mutations, rejected_goal
+from test_seed import compatible
 from verify_linux import libraries, require_proof
 
 
 class VerificationTests(unittest.TestCase):
+    def test_crypto_caret_allows_a_patch_without_raising_the_floor(self):
+        self.assertTrue(compatible('^0.5.0', '0.5.1'))
+        self.assertFalse(compatible('^0.5.2', '0.5.1'))
+        self.assertFalse(compatible('^0.4.0', '0.5.1'))
+        self.assertFalse(compatible('^0.0.1', '0.0.2'))
+        self.assertFalse(compatible('^0.5.bad', '0.5.1'))
+
     def test_focused_build_excludes_unrelated_crates(self):
         self.assertEqual(libraries('crypto'), ['crypto'])
         self.assertCountEqual(libraries('sig'), ['crypto', 'sig'])

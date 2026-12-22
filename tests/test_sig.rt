@@ -60,6 +60,18 @@ fn check(line: &str, bench: bool) -> Option<bool> {
     let s = sig.as_slice();
     if verify(profile, k, a, m, s)? != valid { return None; }
     if valid && verify(profile, k, a, b"different message", s)? { return None; }
+    if valid && (profile == "p256" || profile == "p384") {
+        // Message verification must hash even digest-sized messages.
+        if verify(profile, k, a, a, s)? { return None; }
+    }
+    if valid && k.len() == 512 {
+        // A leading zero can encode the modulus sign, but signatures have fixed width.
+        let mut padded = [0u8; 513];
+        padded[1..].copy_from_slice(k);
+        if !verify(profile, &padded, a, m, s)? { return None; }
+        padded[1..].copy_from_slice(s);
+        if verify(profile, k, a, m, &padded)? { return None; }
+    }
     if profile == "p256" {
         if a.len() != 32 { return None; }
         let mut hash = [0u8; 32];
@@ -92,9 +104,33 @@ fn main() -> u8 {
         return 1;
     };
     let Ok(text) = core::str::from_utf8(bytes.as_slice()) else { return 1; };
+    // Counts alone would let a duplicate profile silently replace another one.
+    let cases = [
+        "acvp-37-256 p384 valid ", "other-key-p384 p384 invalid ", "acvp-37-254 p384 invalid ",
+        "acvp-25-174 p256 valid ", "other-key-p256 p256 invalid ", "acvp-25-170 p256 invalid ",
+        "wy-2048-pss256-3 pss256 valid ", "other-key-pss256 pss256 invalid ",
+        "wy-2048-pss256-62 pss256 invalid ", "wy-2048-pss384-3 pss384 valid ",
+        "other-key-pss384 pss384 invalid ", "wy-2048-pss384-94 pss384 invalid ",
+        "wy-3072-pss256-3 pss256 valid ", "wy-3072-pss256-62 pss256 invalid ",
+        "wy-4096-pss256-3 pss256 valid ", "wy-4096-pss256-62 pss256 invalid ",
+        "wy-4096-pss384-3 pss384 valid ", "wy-4096-pss384-94 pss384 invalid ",
+        "wy-2048-pkcs1-256-3 pkcs1-256 valid ", "other-key-pkcs1-256 pkcs1-256 invalid ",
+        "wy-2048-pkcs1-256-149 pkcs1-256 invalid ", "wy-2048-pkcs1-384-3 pkcs1-384 valid ",
+        "other-key-pkcs1-384 pkcs1-384 invalid ", "wy-2048-pkcs1-384-150 pkcs1-384 invalid ",
+        "wy-3072-pkcs1-256-3 pkcs1-256 valid ", "wy-3072-pkcs1-256-149 pkcs1-256 invalid ",
+        "wy-3072-pkcs1-384-3 pkcs1-384 valid ", "wy-3072-pkcs1-384-150 pkcs1-384 invalid ",
+        "wy-4096-pkcs1-256-3 pkcs1-256 valid ", "wy-4096-pkcs1-256-149 pkcs1-256 invalid ",
+        "wy-4096-pkcs1-384-3 pkcs1-384 valid ", "wy-4096-pkcs1-384-150 pkcs1-384 invalid ",
+        "cavp-3072-1 pss384 valid ",
+    ];
     let mut accepted = 0usize;
     let mut rejected = 0usize;
     for line in text.split_terminator('\n') {
+        let index = accepted + rejected;
+        if index >= cases.len() || !line.starts_with(cases[index]) {
+            println!("Unexpected signature fixture at line {}", index + 1);
+            return 1;
+        }
         let Some(valid) = check(line, bench) else {
             let mut fields = line.split_ascii_whitespace();
             println!("FAIL: signature case {}", fields.next().unwrap_or("(empty)"));

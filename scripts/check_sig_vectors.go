@@ -11,7 +11,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
-	_ "crypto/sha256"
+	"crypto/sha256"
 	_ "crypto/sha512"
 	"crypto/x509"
 	"encoding/hex"
@@ -95,15 +95,20 @@ func check(dir string, fields []string) {
 	if exit, ok := err.(*exec.ExitError); !want && ok && exit.ExitCode() == 1 && strings.EqualFold(strings.TrimSpace(string(out)), "Verification failure") {
 		return
 	}
+	if exit, ok := err.(*exec.ExitError); ok {
+		out = append(out, exit.Stderr...)
+	}
 	panic(fmt.Sprintf("%s: unexpected OpenSSL result: %v %s", id, err, out))
 }
 
 func main() {
 	dir := must(os.MkdirTemp("", "sig-reference-"))
 	defer os.RemoveAll(dir)
-	file := must(os.Open("tests/fixtures/signatures.txt"))
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
+	data := must(os.ReadFile("tests/fixtures/signatures.txt"))
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != "2482b4fc47b9945a4903e1877c73bf0093f51859129e6b0620d7bcf04c70ca37" {
+		panic("signature fixture differs from the pinned case set")
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	count := 0
 	for scanner.Scan() {
 		check(dir, strings.Fields(scanner.Text()))
