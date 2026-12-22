@@ -347,7 +347,7 @@ fn parse_extensions(ext_seq_bytes: &[u8]) -> CertExts {
     out
 }
 
-/// Parse a strict canonical DER-encoded X.509 v3 certificate into `ParsedCert`.
+/// Parse one DER certificate into owned fields. This does not check trust, identity or signatures.
 #[partial]
 pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> {
     let top = read_tlv(der, 0)?;

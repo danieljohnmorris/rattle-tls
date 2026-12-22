@@ -8,6 +8,8 @@ Start with the [Linux setup](../CONTRIBUTING.md#first-build-on-linux). There are
 
 The [claims table](claims.md) lists runtime evidence separately. `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers. For [signature verification](sig.md), `python3 scripts/verify_linux.py --library sig` checks `crypto` and `sig`. All eight signature verifiers are `#[partial]`. Their contracts don't specify which signatures must pass. The offline vectors and the Go and OpenSSL comparisons test those results.
 
+`python3 scripts/verify_linux.py --library x509` requires theorem and typing outputs for `core`, `crypto`, `sig` and `x509`. The production laws specify the depth and inclusive time predicates, selected CA, path length and wildcard rules, and key epoch changes. The key usage predicates live in `core`. These contracts do not say that the partial parser extracts the right inputs or that the verifier accepts exactly the right paths. The [external certificate cases](x509.md) exercise those calls with fixed inputs. They do not extend the proofs.
+
 ## AnTT verification kernels
 
 | Kernel | Target file | Properties proved | Verdicts | Negative mutations |

@@ -63,7 +63,7 @@
       <p class="lead">Supported RFC 8446 capabilities, certificate algorithms, and live OpenSSL 4.1.0 interoperability coverage.</p>
       
 <h2 id="cryptographic-and-protocol-support">Cryptographic and protocol support</h2>
-<p>To use a single package without the TLS stack, see <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/sig.md">ECDSA and RSA signature verification</a> or the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md">standalone ML-KEM example</a>.</p>
+<p>To use a single package without the TLS stack, see <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/x509.md">X.509 certificates and explicit trust anchors</a>, <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/sig.md">ECDSA and RSA signature verification</a> or the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md">standalone ML-KEM example</a>.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Category</th><th>Supported in v0.5.0</th></tr></thead>
@@ -74,7 +74,7 @@
       <tr><td>Certificate signature verification</td><td>Ed25519, ECDSA P-256 (SHA-256), ECDSA P-384 (SHA-384), RSA-PSS and RSA PKCS#1 v1.5 (2048/3072/4096-bit)</td></tr>
       <tr><td>Server signing keys</td><td>Ed25519 (RFC 8032), ECDSA P-256 (RFC 6979 deterministic) via PKCS#8 or SEC1 PEM</td></tr>
       <tr><td>Extensions &amp; lifecycle</td><td>SNI, ALPN (<code>h2</code>, <code>http/1.1</code>), <code>HelloRetryRequest</code> + cookies, mutual TLS (mTLS), 1-RTT PSK resumption, post-handshake <code>KeyUpdate</code></td></tr>
-      <tr><td>X.509 WebPKI checks</td><td>Strict DER parsing, validity windows, <code>BasicConstraints CA=true</code> &amp; <code>pathLenConstraint</code>, <code>KeyUsage</code>, <code>ExtendedKeyUsage</code>, RFC 6125 SAN &amp; wildcard matching</td></tr>
+      <tr><td>X.509</td><td>DER and PEM, ordered server and client chains, validity, CA and path length, key usage, leaf EKU and DNS names. No revocation checks or general path building.</td></tr>
       <tr><td>Not implemented</td><td>TLS 1.2 or older, 0-RTT early data, OCSP stapling / CRLs, renegotiation, compression</td></tr>
     </tbody>
   </table>
