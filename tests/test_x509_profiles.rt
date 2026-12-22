@@ -1,0 +1,163 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Public certificate signatures, not TLS CertificateVerify. See tests/fixtures/x509/profiles.
+use rattle_tls_x509::{
+    ParsedCert, PubKey, RootCertStore, SigAlg, X509Error, decode_pem_blocks,
+    parse_x509_cert, verify_cert_signature,
+};
+
+// Compare the key type, encoding, size and first data octet with the published SPKI.
+#[partial]
+fn key_ok(cert: &ParsedCert, first: u8) -> bool {
+    match (&cert.pubkey, cert.sig_alg) {
+        (PubKey::Ed25519(pk), SigAlg::Ed25519) => pk[0] == first,
+        (PubKey::EcdsaP256(pk), SigAlg::EcdsaSha256) => pk.len() == 65 && pk[0] == 4 && pk[1] == first,
+        (PubKey::EcdsaP384(pk), SigAlg::EcdsaSha384) => pk.len() == 97 && pk[0] == 4 && pk[1] == first,
+        (PubKey::Rsa { n, e }, _) => {
+            // The DER INTEGER includes a sign octet; the signature is modulus-width.
+            n.len() == cert.signature.len() + 1 && n[0] == 0 && n[1] == first && e.as_slice() == &[1u8, 0, 1]
+        }
+        _ => false,
+    }
+}
+
+#[partial]
+fn extensions_ok(c: &ParsedCert, name: &str) -> bool {
+    let leaf = name == "p384-leaf";
+    let p256 = name == "p256-root";
+    let pss = name == "pss-sha256" || name == "pss-sha384";
+    let has_ku = !p256 && !pss;
+    let has_eku = has_ku && !leaf;
+    if c.is_ca != (!leaf && !pss) || c.has_san_ext != leaf { return false; }
+    if p256 {
+        if c.path_len != Some(0u32) { return false; }
+    } else if c.path_len.is_some() { return false; }
+    if c.has_key_usage != has_ku || c.ku_digital_signature != has_ku || c.ku_key_cert_sign != has_eku {
+        return false;
+    }
+    if c.has_eku != has_eku || c.eku_server_auth != has_eku || c.eku_client_auth != has_eku {
+        return false;
+    }
+    if leaf {
+        c.san_dns.len() == 3 && c.san_dns[0].as_str() == "testserver.com"
+            && c.san_dns[1].as_str() == "second.testserver.com" && c.san_dns[2].as_str() == "localhost"
+    } else { c.san_dns.is_empty() }
+}
+
+#[partial]
+#[unconfined]
+fn check(name: &str, cn: &str, alg: SigAlg, first: u8, tbs: usize, sig: usize,
+         issuer: Option<&ParsedCert>) -> Option<(Vec<u8>, ParsedCert)> {
+    let path = format!("tests/fixtures/x509/profiles/{}.pem", name);
+    let Ok(pem) = std::fs::read(path.as_str()) else {
+        println!("FAIL: cannot read {}", path);
+        return None;
+    };
+    let mut blocks = decode_pem_blocks(pem.as_slice(), "CERTIFICATE");
+    if blocks.len() != 1 {
+        println!("FAIL: {} expected one PEM certificate", name);
+        return None;
+    }
+    let mut der = blocks.pop()?;
+    let Some(cert) = parse_x509_cert(der.as_slice()) else {
+        println!("FAIL: {} DER parse", name);
+        return None;
+    };
+    let signer = match issuer { Some(parent) => parent, None => &cert };
+    // Each name consists of exactly one CN. The complete raw issuer must name the signer.
+    if cert.common_name.as_str() != cn || cert.subject_der.len() != cn.len() + 13
+        || &cert.subject_der[13..] != cn.as_bytes() || cert.issuer_der != signer.subject_der {
+        println!("FAIL: {} subject or issuer", name);
+        return None;
+    }
+    let (start, end) = match alg {
+        SigAlg::EcdsaSha256 => (946684800u64, 4102444800u64),
+        // The two BoringSSL PSS fixtures start in year zero, clamped to Unix zero here.
+        SigAlg::RsaPssSha256 | SigAlg::RsaPssSha384 => (0u64, 253402300799u64),
+        _ => (157766400u64, 67090118400u64),
+    };
+    if cert.not_before != start || cert.not_after != end || !extensions_ok(&cert, name) {
+        println!("FAIL: {} validity or extensions", name);
+        return None;
+    }
+    // OpenSSL asn1parse offsets: four-byte outer header; signature ends at EOF.
+    if cert.sig_alg != alg || der.len() < 4 + tbs + sig || cert.tbs_der.as_slice() != &der[4..4 + tbs]
+        || cert.signature.as_slice() != &der[der.len() - sig..] || !key_ok(&cert, first) {
+        println!("FAIL: {} algorithm, key, TBS or signature bytes", name);
+        return None;
+    }
+    if verify_cert_signature(&cert, signer) != (alg != SigAlg::Unsupported) {
+        println!("FAIL: {} certificate signature verdict", name);
+        return None;
+    }
+    if alg != SigAlg::Unsupported {
+        let last = der.len() - 1;
+        der[last] ^= 1;
+        let Some(changed) = parse_x509_cert(der.as_slice()) else {
+            println!("FAIL: {} signature-only change must still parse", name);
+            return None;
+        };
+        if verify_cert_signature(&changed, signer) {
+            println!("FAIL: {} accepted a changed signature", name);
+            return None;
+        }
+        der[last] ^= 1;
+    }
+    println!("Checked profile: {}", name);
+    Some((der, cert))
+}
+
+#[partial]
+#[unconfined]
+fn profiles() -> Option<()> {
+    check("ed25519-root", "ponytown EdDSA CA", SigAlg::Ed25519, 0x12, 291, 64, None)?;
+    check("p256-root", "Basic Constraints", SigAlg::EcdsaSha256, 0x91, 264, 71, None)?;
+    check("pkcs1-sha256", "ponytown RSA 2048 CA", SigAlg::RsaPkcs1Sha256, 0xb2, 555, 256, None)?;
+    check("pkcs1-sha384", "ponytown RSA 3072 CA", SigAlg::RsaPkcs1Sha384, 0xb9, 683, 384, None)?;
+    check("pkcs1-sha512", "ponytown RSA 4096 CA", SigAlg::Unsupported, 0xd2, 811, 512, None)?;
+    check("pss-sha256", "BoringSSL", SigAlg::RsaPssSha256, 0xba, 453, 256, None)?;
+    check("pss-sha384", "BoringSSL", SigAlg::RsaPssSha384, 0xba, 453, 256, None)?;
+    let (anchor, root) = check("p384-root", "ponytown ECDSA p384 CA", SigAlg::EcdsaSha384,
+        0x69, 382, 102, None)?;
+    let (inter, ca) = check("p384-intermediate", "ponytown ECDSA p384 level 2 intermediate",
+        SigAlg::EcdsaSha384, 0x13, 400, 103, Some(&root))?;
+    let (der, leaf) = check("p384-leaf", "testserver.com", SigAlg::EcdsaSha384,
+        0x0d, 398, 102, Some(&ca))?;
+    if parse_x509_cert(&der[..der.len() - 1]).is_some()
+        || !decode_pem_blocks(b"-----BEGIN CERTIFICATE-----\nAQID\n", "CERTIFICATE").is_empty() {
+        println!("FAIL: accepted incomplete DER or PEM");
+        return None;
+    }
+    if verify_cert_signature(&leaf, &root) {
+        println!("FAIL: P-384 leaf accepted with wrong issuer key");
+        return None;
+    }
+    let mut store = RootCertStore::new();
+    if !store.add_der(anchor.as_slice()) {
+        println!("FAIL: P-384 trust anchor");
+        return None;
+    }
+    let chain = [der, inter];
+    let now = 1735689600u64;
+    let Ok(verified) = store.verify_chain(&chain, "second.testserver.com", now) else {
+        println!("FAIL: trusted P-384 DNS chain rejected");
+        return None;
+    };
+    if verified.tbs_der != leaf.tbs_der {
+        println!("FAIL: verify_chain did not return the P-384 leaf");
+        return None;
+    }
+    match store.verify_chain(&chain, "not.testserver.com", now) {
+        Err(X509Error::HostnameMismatch) => Some(()),
+        _ => { println!("FAIL: expected P-384 HostnameMismatch"); None }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    if profiles().is_none() { return 1; }
+    println!("PASS: 10 X.509 certificates, 7 signature profiles (9 valid, 9 changed, 1 unsupported), P-384 DNS chain and controls");
+    0
+}
