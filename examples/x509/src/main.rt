@@ -1,0 +1,48 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Offline rustls test chain. Never use these test anchors or this fixed time in an application.
+use rattle_tls_x509::RootCertStore;
+use rattle_tls_x509::decode_pem_blocks;
+
+#[partial]
+#[unconfined]
+fn read_cert(path: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut certs = decode_pem_blocks(bytes.as_slice(), "CERTIFICATE");
+    if certs.len() != 1 { return None; }
+    certs.pop()
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let Some(root) = read_cert("tests/fixtures/x509/profiles/p384-root.pem") else {
+        println!("Expected one trust anchor");
+        return 1;
+    };
+    let mut roots = RootCertStore::new();
+    if !roots.add_der(root.as_slice()) {
+        println!("Cannot parse the trust anchor");
+        return 1;
+    }
+
+    // Only the leaf and its intermediate come from the peer, in that order.
+    let Some(leaf) = read_cert("tests/fixtures/x509/profiles/p384-leaf.pem") else {
+        println!("Cannot load the server certificate");
+        return 1;
+    };
+    let Some(issuer) = read_cert("tests/fixtures/x509/profiles/p384-intermediate.pem") else {
+        println!("Cannot load the intermediate");
+        return 1;
+    };
+    let chain = [leaf, issuer];
+    let dns = "second.testserver.com";
+    let now = 1_735_689_600; // 2025-01-01 00:00:00 UTC, in Unix seconds.
+    if roots.verify_chain(&chain, dns, now).is_err() {
+        println!("Server chain rejected for {}", dns);
+        return 1;
+    }
+    println!("PASS: verified P-384 server chain for {}", dns);
+    0
+}

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>6. Proofs &amp; Claims Table | rattle-tls</title>
-  <meta name="description" content="Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.">
+  <meta name="description" content="What AnTT checks, what the tests exercise and which assumptions remain.">
   <meta property="og:title" content="6. Proofs &amp; Claims Table | rattle-tls">
-  <meta property="og:description" content="Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.">
+  <meta property="og:description" content="What AnTT checks, what the tests exercise and which assumptions remain.">
   <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="../styles.css">
@@ -60,16 +60,17 @@
     <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
     <article class="prose">
       <h1>6. Proofs &amp; Claims Table</h1>
-      <p class="lead">Complete separation between AnTT theorems, ARM64 disassembly checks, live interoperability tests, and the trusted computing base.</p>
+      <p class="lead">What AnTT checks, what the tests exercise and which assumptions remain.</p>
       
 <h2 id="claims-table">Claims table</h2>
+<p>Linux CI checks the contracts in the production <code>core</code>, <code>crypto</code>, <code>sig</code> and <code>x509</code> crates. For example, the handshake transitions have their own postconditions in <code>core/src/fsm.rt</code>. The three kernels below are separate programs. Their proofs do not cover the TLS transport or establish SHA-256 equivalence. The standalone maths in <code>specs/</code> is checked separately.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Component</th><th>Claim</th><th>Status</th><th>Evidence</th></tr></thead>
     <tbody>
-      <tr><td><code>crates/core/src/fsm.rt</code></td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and 3-suite cipher intersection</td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
-      <tr><td><code>crates/core/src/laws_adv.rt</code></td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Proved in AnTT</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
-      <tr><td><code>crates/x509</code> policy laws</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Proved in AnTT</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
+      <tr><td>core kernel</td><td>No plaintext before <code>Connected</code> or after <code>Closed</code>; TLS 1.3 only; fatal alerts close; 64-bit nonce non-wrap; record bounds; ALPN and two-suite cipher intersection</td><td><strong>Kernel proof</strong></td><td><code>verify_tls_core.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 8 negative mutations)</td></tr>
+      <tr><td>advanced kernel</td><td>At-most-once HRR; cipher-to-hash binding; mTLS client cert + CV + Finished gating; PSK lifetime &amp; binder checks; X.509 <code>KeyUsage</code>/<code>EKU</code></td><td><strong>Kernel proof</strong></td><td><code>verify_tls_advanced.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 6 negative mutations)</td></tr>
+      <tr><td>x509 kernel</td><td>Non-empty bounded chains, validity window, CA intermediate requirement, RFC 6125 TLD wildcard rejection, <code>KeyUpdate</code> seq reset</td><td><strong>Kernel proof</strong></td><td><code>verify_x509.rt</code> (<code>0 axioms</code>, <code>0 holes</code>, 3 targets, 5 negative mutations)</td></tr>
       <tr><td><code>crates/wire</code></td><td><code>is_hrr_random</code> does not panic</td><td><strong>Compiler annotation</strong></td><td><code>#[never_panics]</code> on that function, not the whole parser</td></tr>
       <tr><td><code>crates/crypto</code></td><td>SHA-256 terminates and equals its model. FIPS 180-4 covers messages shorter than 2<sup>61</sup> bytes.</td><td><strong>Production library proof</strong></td><td><code>scripts/prove_crypto.py --negative</code> checks eleven refusals and restoration</td></tr>
       <tr><td><code>crates/mlkem</code></td><td>Key generation output lengths and rejection of wrong-length inputs on return</td><td><strong>Partial correctness</strong>, not totality, panic freedom or FIPS 203 equivalence</td><td><code>scripts/check_hybrid_share.sh</code> checks library proofs, consumer policy and runtime exchange separately</td></tr>
@@ -81,7 +82,8 @@
   </table>
 </div>
 
-<h2 id="reproducing-every-check-locally">Reproducing every check locally</h2>
+<h2 id="reproducing-the-checks">Reproducing the checks</h2>
+<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For the published refusal and the separate source runtime check, see the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
 <div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/ci_check.py
 <span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--negative</span>
 <span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> aarch64-linux
@@ -93,7 +95,7 @@
       <nav class="doc-pager" aria-label="Chapter navigation"><a class="pager-link prev" href="../manual/providers.html"><span class="pager-dir">Previous chapter</span><span class="pager-label">5. Providers &amp; Verifiers</span></a><a class="pager-link next" href="../manual/porting.html"><span class="pager-dir">Next chapter</span><span class="pager-label">7. Comparisons &amp; Benchmarking</span></a></nav>
     </article>
   </main>
-  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#claims-table">Claims table</a></li><li><a href="#reproducing-every-check-locally">Reproducing every check locally</a></li></ul></aside>
+  <aside class="docs-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a href="#claims-table">Claims table</a></li><li><a href="#reproducing-the-checks">Reproducing the checks</a></li></ul></aside>
 </div>
   <footer class="site-footer">
   <div class="footer-inner">

@@ -1,8 +1,8 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle_tls_x509` — Pure-Rattle, zero-C, AnTT-verified X.509 v3 DER/PEM parser,
-//! RFC 6125 wildcard hostname matcher, WebPKI chain verifier, and OS Root CA store.
+//! Parse certificates and check ordered chains against caller-selected trust anchors.
+//! The contracts in `laws` cover individual predicates, not end-to-end validation.
 
 pub mod laws;
 pub mod der;

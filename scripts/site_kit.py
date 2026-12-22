@@ -184,6 +184,12 @@ def parse_crate_apis(repo_root: Path, crate_order: list[tuple[str, str]]) -> lis
             continue
         items: list[dict] = []
         seen: set[tuple[str, str, str]] = set()
+        # X.509 selectively re-exports items from its public modules.
+        exports = {}
+        if folder == "x509":
+            lib = (src_dir / "lib.rt").read_text(encoding="utf-8")
+            for module, names in re.findall(r"pub use (\w+)::\{([^}]+)\};", lib):
+                exports[module] = set(re.findall(r"\w+", names))
         for rt_file in sorted(src_dir.rglob("*.rt")):
             rel_file = str(rt_file.relative_to(repo_root))
             lines = rt_file.read_text(encoding="utf-8").splitlines()
@@ -231,6 +237,8 @@ def parse_crate_apis(repo_root: Path, crate_order: list[tuple[str, str]]) -> lis
                     name = m.group("name")
                     owner = current_impl if (indent > 0 and kind == "fn" and current_impl) else ""
                     display_name = f"{owner}::{name}" if owner else name
+                    if rt_file.stem in exports and (owner or name) not in exports[rt_file.stem]:
+                        display_name = f"{rt_file.stem}::{display_name}"
 
                     # Capture full signature up to `{` or `;` plus requires/ensures lines
                     sig_lines = [scan_line.strip()]

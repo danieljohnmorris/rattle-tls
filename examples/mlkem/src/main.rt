@@ -1,0 +1,77 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Run from the directory of public NIST test inputs prepared in docs/mlkem.md.
+//! Never use these fixed inputs or X25519 keys outside this example.
+
+use rattle_tls_mlkem::mlkem768_decaps;
+use rattle_tls_mlkem::mlkem768_encaps;
+use rattle_tls_mlkem::mlkem768_keygen;
+use rattle_tls_mlkem::x25519mlkem768_client_decaps;
+use rattle_tls_mlkem::x25519mlkem768_client_keygen;
+use rattle_tls_mlkem::x25519mlkem768_server_encaps;
+
+#[partial]
+#[unconfined]
+fn input(path: &str) -> Option<[u8; 32]> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.len() != 32 { return None; }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(bytes.as_slice());
+    Some(out)
+}
+
+#[partial]
+#[unconfined]
+fn check() -> Option<bool> {
+    // Key generation and encapsulation are separate ACVP cases with different keys.
+    let d = input("keyGen.d")?;
+    let z = input("keyGen.z")?;
+    let (ek, dk) = mlkem768_keygen(&d, &z);
+    if ek != std::fs::read("keyGen.ek").ok()? || dk != std::fs::read("keyGen.dk").ok()? {
+        return Some(false);
+    }
+
+    let public = std::fs::read("encapDecap.ek").ok()?;
+    let private = std::fs::read("encapDecap.dk").ok()?;
+    let m = input("encapDecap.m")?;
+    let (secret, ciphertext) = mlkem768_encaps(public.as_slice(), &m)?;
+    let expected = input("encapDecap.k")?;
+    if ciphertext != std::fs::read("encapDecap.c").ok()? || secret != expected
+        || mlkem768_decaps(private.as_slice(), ciphertext.as_slice())? != expected {
+        return Some(false);
+    }
+
+    if mlkem768_encaps(&public[..1183], &m).is_some()
+        || mlkem768_decaps(&private[..2399], ciphertext.as_slice()).is_some()
+        || mlkem768_decaps(private.as_slice(), &ciphertext[..1087]).is_some() {
+        return Some(false);
+    }
+    let mut changed = ciphertext.clone();
+    changed[17] ^= 1;
+    let rejected = mlkem768_decaps(private.as_slice(), changed.as_slice())?;
+    if rejected == secret || mlkem768_decaps(private.as_slice(), changed.as_slice())? != rejected {
+        return Some(false);
+    }
+
+    // The hybrid exchange is a local round trip, not a NIST vector or TLS handshake.
+    let client_key = [0x11u8; 32];
+    let (client_share, client_dk) = x25519mlkem768_client_keygen(&d, &z, &client_key);
+    let (server_share, server_secret) =
+        x25519mlkem768_server_encaps(client_share.as_slice(), &m, &[0x22u8; 32])?;
+    let client_secret =
+        x25519mlkem768_client_decaps(client_dk.as_slice(), &client_key, server_share.as_slice())?;
+    Some(client_secret == server_secret)
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    if check() == Some(true) {
+        println!("PASS: ML-KEM-768 ACVP and X25519MLKEM768 round trip");
+        0
+    } else {
+        println!("FAIL: check fixture files and ML-KEM results");
+        1
+    }
+}

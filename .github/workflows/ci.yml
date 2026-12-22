@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Include stacked contributions targeting an open feature branch.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -18,10 +18,10 @@ jobs:
     name: Manifests, LOC Budgets & Zero-Unsafe Guard
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Validate manifests, LOC budgets, and zero-C/unsafe guardrails
@@ -31,13 +31,15 @@ jobs:
           python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('docs/assets/logo.svg', 'docs/assets/logo-dark.svg', 'docs/assets/banner.svg')]"
           python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/check_antt_specs.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
           bash -n scripts/test_openssl_interop.sh
+          bash -n scripts/setup_linux.sh
+          python3 scripts/test_verification.py
 
   sha256-functional:
     name: Production SHA-256 theorem and 11 refusals
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Test verification failure paths
@@ -68,7 +70,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: bash scripts/setup_linux.sh
@@ -85,14 +87,14 @@ jobs:
     needs: manifests-and-budgets
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Checkout pinned official anthropics/rattle AnTT sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: anthropics/rattle
           persist-credentials: false
+          repository: anthropics/rattle
           ref: ${{ env.RATTLE_SHA }}
           path: .rattle
           sparse-checkout: |
@@ -105,19 +107,12 @@ jobs:
           test "$RATTLE_REV" = "$RATTLE_SHA"
           test -f .rattle/rattle/bazel/rules.bzl
 
-      - name: Cache official AnTT binary
-        id: cache-antt
-        uses: actions/cache@v4
-        with:
-          path: .rattle/antt/target/release/antt
-          key: antt-${{ runner.os }}-${{ env.RATTLE_SHA }}
-
       - name: Build AnTT from pinned official source
-        if: steps.cache-antt.outputs.cache-hit != 'true'
         run: |
           rustup toolchain install nightly-2026-08-15 --profile minimal
           cargo +nightly-2026-08-15 build \
             --manifest-path .rattle/antt/Cargo.toml \
+            --target-dir "$PWD/build/antt" \
             --release --locked --package antt \
             --config 'profile.release.lto=false' \
             --config 'profile.release.codegen-units=16'
@@ -125,17 +120,46 @@ jobs:
       - name: Run AnTT specification proofs & negative mutation check
         run: python3 scripts/check_antt_specs.py
 
-      - name: Verify Rattle kernel sources and negative mutation hooks
+  linux-verification:
+    name: Rattle libraries, kernels and vectors (Linux x86-64)
+    needs: manifests-and-budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          repository: anthropics/rattle
+          ref: ${{ env.RATTLE_SHA }}
+          path: .rattle
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/downloads
+          key: linux-tools-${{ hashFiles('toolchain/pin.env') }}
+      - name: Check pinned community Rattle compiler and Bazel digests
+        run: bash scripts/setup_linux.sh
+      - name: Compile and execute offline tests (not proofs)
         run: |
-          python3 - <<'PY'
-          import sys
-          sys.path.insert(0, "scripts")
-          import prove
-          for name, cfg in prove.SUITES.items():
-              assert cfg["source"].exists(), f"missing source for {name}"
-              assert cfg["proof"].exists(), f"missing proof for {name}"
-              src = cfg["source"].read_text()
-              for mut_id, old, new in cfg["mutations"]:
-                  assert old in src, f"dead mutation {mut_id} in {name}"
-          print(f"Verified {len(prove.SUITES)} Rattle kernel proof suites and all negative mutation hooks.")
-          PY
+          for test in test_crypto_vectors test_wycheproof_kats; do
+            python3 scripts/build.py --upstream --layers crypto --target x86_64-linux "tests/$test.rt" -o "build/$test"
+            "build/$test"
+          done
+      - name: Compare signature fixtures against Go and OpenSSL
+        run: go run scripts/check_sig_vectors.go
+      - name: Run the standalone signature example and offline verification cases
+        run: python3 scripts/test_seed.py sig
+      - name: Verify published certificate fixtures with Go and OpenSSL
+        run: |
+          go version
+          openssl version
+          go run scripts/check_x509_profiles.go
+          go run scripts/check_x509_chains.go
+      - name: Run the standalone X.509 example and offline certificate suites
+        run: python3 scripts/test_seed.py x509
+      - name: Check production contracts, kernel verdicts and negative controls
+        run: python3 scripts/verify_linux.py
+      - name: Run the candidate ML-KEM seeds as isolated modules (not a proof)
+        run: bash scripts/test_mlkem.sh

@@ -1,0 +1,68 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whole public calls, not just the cryptographic primitive. No file I/O in timed loops.
+use rattle_tls_x509::{RootCertStore, cert_matches_hostname, decode_pem_blocks, parse_x509_cert, verify_cert_signature};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn der(path: &str) -> Vec<u8> {
+    let bytes = std::fs::read(path).expect("read certificate");
+    let mut blocks = decode_pem_blocks(bytes.as_slice(), "CERTIFICATE");
+    assert!(blocks.len() == 1);
+    blocks.pop().expect("decode certificate")
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    let server = [der("tests/fixtures/x509/chains/server.pem"), der("tests/fixtures/x509/chains/intermediate.pem")];
+    let client = [der("tests/fixtures/x509/chains/client.pem")];
+    let leaf = parse_x509_cert(server[0].as_slice()).expect("server");
+    let ca = parse_x509_cert(server[1].as_slice()).expect("issuer");
+    let mut pem = std::fs::read("tests/fixtures/x509/chains/client-root.pem").expect("client anchor");
+    let server_root = std::fs::read("tests/fixtures/x509/chains/server-root.pem").expect("server anchor");
+    pem.extend_from_slice(b"\n");
+    pem.extend_from_slice(server_root.as_slice());
+    let mut roots = RootCertStore::new();
+    assert!(roots.add_pem(pem.as_slice()) == 2);
+    let now = 1_710_460_800u64;
+    let dns = "example.com";
+
+    // The first pass warms each operation; report only the second pass.
+    for pass in 0..2 {
+        let start = Instant::now();
+        for _ in 0..1000 {
+            let cert = parse_x509_cert(server[0].as_slice()).expect("parse");
+            assert!(cert.not_after >= now);
+        }
+        let parse = start.elapsed().as_micros();
+        let start = Instant::now();
+        for _ in 0..100 {
+            let mut store = RootCertStore::new();
+            assert!(store.add_pem(pem.as_slice()) == 2);
+        }
+        let bundle = start.elapsed().as_micros();
+        let start = Instant::now();
+        for _ in 0..10000 { assert!(cert_matches_hostname(&leaf, dns)); }
+        let name = start.elapsed().as_micros();
+        let start = Instant::now();
+        for _ in 0..10 { assert!(verify_cert_signature(&leaf, &ca)); }
+        let signature = start.elapsed().as_micros();
+        let start = Instant::now();
+        for _ in 0..10 { assert!(roots.verify_chain(&server, dns, now).is_ok()); }
+        let server_time = start.elapsed().as_micros();
+        let start = Instant::now();
+        for _ in 0..10 { assert!(roots.verify_client_chain(&client, now).is_ok()); }
+        let client_time = start.elapsed().as_micros();
+        if pass == 1 {
+            println!("DER parse x1000: {} us", parse);
+            println!("Two PEM anchors x100: {} us", bundle);
+            println!("DNS match x10000: {} us", name);
+            println!("P-256 signature x10: {} us", signature);
+            println!("Server chain (one intermediate, second anchor) x10: {} us", server_time);
+            println!("Client chain (direct, first anchor) x10: {} us", client_time);
+        }
+    }
+}

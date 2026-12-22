@@ -257,26 +257,26 @@ fn ecdsa_verify_curve(
     v.cmp_u(&r) == 0
 }
 
-/// Verify an ECDSA P-256 signature over a precomputed 32-byte SHA-256 digest.
+/// Verify a DER signature with a 65-byte uncompressed P-256 point and an existing SHA-256 digest. No rehashing.
 #[partial]
 pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool {
     ecdsa_verify_curve(&P256_P, &P256_N, &P256_B, &P256_GX, &P256_GY, pubkey, hash, der_sig)
 }
 
-/// Verify an ECDSA P-256 (`ecdsa_secp256r1_sha256`, `0x0403`) DER signature over `msg`.
+/// Verify a DER signature over `msg` with a 65-byte uncompressed P-256 point. Hashes `msg` with SHA-256 (`0x0403`).
 #[partial]
 pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
     let h = sha256(msg);
     ecdsa_p256_verify_hash(pubkey, &h, der_sig)
 }
 
-/// Verify an ECDSA P-384 signature over a precomputed 48-byte SHA-384 digest.
+/// Verify a DER signature with a 97-byte uncompressed P-384 point and an existing SHA-384 digest. No rehashing.
 #[partial]
 pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool {
     ecdsa_verify_curve(&P384_P, &P384_N, &P384_B, &P384_GX, &P384_GY, pubkey, hash, der_sig)
 }
 
-/// Verify an ECDSA P-384 (`ecdsa_secp384r1_sha384`, `0x0503`) DER signature over `msg`.
+/// Verify a DER signature over `msg` with a 97-byte uncompressed P-384 point. Hashes `msg` with SHA-384 (`0x0503`).
 #[partial]
 pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
     let h = sha384(msg);

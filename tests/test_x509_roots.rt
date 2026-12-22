@@ -1,0 +1,21 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Run separately from the offline cases. Use --absent only in an image without CA bundles.
+use rattle_tls_x509::RootCertStore;
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let absent = args.len() == 2 && args[1].as_str() == "--absent";
+    if args.len() != 1 && !absent { return 2; }
+    if let Some(store) = RootCertStore::from_system_roots() {
+        println!("Loaded {} system PEM anchors", store.len());
+        if absent || store.is_empty() { return 1; }
+    } else {
+        println!("No usable system PEM bundle");
+        if !absent { return 1; }
+    }
+    0
+}

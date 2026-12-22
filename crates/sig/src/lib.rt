@@ -1,10 +1,12 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle_tls_sig` — Pure-Rattle, zero-C, zero-`unsafe` WebPKI asymmetric signature verification:
-//!   - FIPS 186-4 ECDSA P-256 (`secp256r1`, `0x0403`) & P-384 (`secp384r1`, `0x0503`)
-//!   - RFC 8017 RSA-PKCS#1 v1.5 (SHA-256/SHA-384) & RSA-PSS (SHA-256/SHA-384, 2048/4096-bit)
-//!   - Backed by word-level CIOS Montgomery modular arithmetic
+//! Verify a signature against an already trusted public key. A `true` result
+//! does not validate a certificate, hostname or protocol's choice of scheme.
+//! ECDSA takes an uncompressed SEC 1 point and a DER signature. Use `_verify_hash`
+//! only for an existing digest. RSA takes unsigned big-endian n and e and a
+//! modulus-width signature. PSS uses the message hash for MGF1 and a digest-length salt.
+//! The arithmetic exports are low-level helpers, not a signing API.
 
 pub mod bigint;
 pub mod ecdsa;
