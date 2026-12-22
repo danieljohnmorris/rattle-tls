@@ -10,12 +10,12 @@ use rattle_tls_mlkem::x25519mlkem768_client_decaps;
 #[unconfined]
 fn main() -> u8 {
     let client_x = [3u8; 32];
-    let (offer, dk) = x25519mlkem768_client_keygen(&[1u8; 32], &[2u8; 32], &client_x);
+    let (mut offer, dk) = x25519mlkem768_client_keygen(&[1u8; 32], &[2u8; 32], &client_x);
     if offer.len() != 1216 || dk.len() != 2400 { return 1; }
     let coin = [4u8; 32];
     let server_x = [5u8; 32];
     if x25519mlkem768_server_encaps(&offer[..1215], &coin, &server_x).is_some() { return 2; }
-    let Some((reply, secret)) = x25519mlkem768_server_encaps(offer.as_slice(), &coin, &server_x)
+    let Some((mut reply, secret)) = x25519mlkem768_server_encaps(offer.as_slice(), &coin, &server_x)
         else { return 3; };
     if reply.len() != 1120 { return 4; }
     if x25519mlkem768_client_decaps(dk.as_slice(), &client_x, &reply[..1119]).is_some() { return 5; }
@@ -25,8 +25,10 @@ fn main() -> u8 {
     if x25519mlkem768_client_decaps(&dk[..2399], &client_x, reply.as_slice()).is_some() {
         return 7;
     }
-    if x25519mlkem768_server_encaps(&[0u8; 1217], &coin, &server_x).is_some() { return 8; }
-    if x25519mlkem768_client_decaps(dk.as_slice(), &client_x, &[0u8; 1121]).is_some() {
+    offer.push(0);
+    reply.push(0);
+    if x25519mlkem768_server_encaps(offer.as_slice(), &coin, &server_x).is_some() { return 8; }
+    if x25519mlkem768_client_decaps(dk.as_slice(), &client_x, reply.as_slice()).is_some() {
         return 9;
     }
     println!("PASS: hybrid shares, length refusals and shared secret agreement");

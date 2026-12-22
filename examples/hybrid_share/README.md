@@ -66,7 +66,9 @@ equivalence.
 
 ## Verify the unpacked seeds on x86-64 Linux
 
-Use the [Linux prerequisites](../../CONTRIBUTING.md#production-sha-256) and GNU tar.
+Use the [Linux prerequisites](../../CONTRIBUTING.md#production-sha-256), GNU tar
+and access to maraca.dev. The script downloads hash-pinned Maraca 0.1.3 and uses
+an isolated home for the dependency audit.
 From a clean checkout:
 
 ```sh
@@ -74,9 +76,11 @@ bash scripts/setup_linux.sh
 bash scripts/check_hybrid_share.sh
 ```
 
-The script packs and extracts both seeds separately, generates Bazel modules
-from their manifests and requires full library theorem and typing outputs for
-each. The external example then runs as a separate **unproved runtime test**.
+The script packs and extracts both seeds separately. It checks the three called
+functions with default Maraca policy against unpacked ML-KEM and registry crypto.
+Separately, it generates Bazel modules from the two unpacked manifests and
+requires full library theorem and typing outputs for each. The external
+example then runs as a separate **unproved runtime test**.
 It checks both share sizes, rejects short and long shares and a truncated key,
 and compares all 64 secret bytes. A failed check exits nonzero. These local
 archives test module boundaries, not registry installation or publication.

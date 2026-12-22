@@ -2,24 +2,29 @@
 # Exercise unpacked candidate seeds as separate Bazel modules, not monorepo paths.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-rattle=${RATTLE_DIR:-"$root/.rattle/rattle"}
-bazel=${BAZEL:-"$root/build/downloads/bazel"}
+rattle=$(realpath "${RATTLE_DIR:-"$root/.rattle/rattle"}")
+bazel=$(realpath "${BAZEL:-"$root/build/downloads/bazel"}")
 PYTHONPATH="$root/scripts" python3 -c '
 import sys
 from pathlib import Path
 from prove_crypto import check_pin
 check_pin(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
 ' "$rattle" "$bazel"
-work=$(mktemp -d)
+tmp=$(realpath "${TMPDIR:-/tmp}")
+work=$(mktemp -d -p "$tmp")
 trap 'rm -rf "$work"' EXIT
+export TMPDIR="$work"
 cd "$work"
 mkdir app
 cp -R "$root/examples/hybrid_share/src" app/
 cp "$root/scripts/proof_policy.bzl" app/
-cat > app/MODULE.bazel <<EOF
-bazel_dep(name = "rattle")
-local_path_override(module_name = "rattle", path = "$rattle")
-EOF
+python3 - "$rattle" > app/MODULE.bazel <<'PY'
+import json
+import sys
+
+print('bazel_dep(name = "rattle")')
+print(f'local_path_override(module_name = "rattle", path = {json.dumps(sys.argv[1])})')
+PY
 for seed in crypto mlkem; do
     mkdir "$seed"
     tar -C "$root/crates/$seed" --sort=name --mtime=@0 --owner=0 --group=0 -czf "$seed.tar.gz" .
@@ -41,9 +46,38 @@ deps = ["rattle", *manifest["dependencies"]]
 PY
     cat >> app/MODULE.bazel <<EOF
 bazel_dep(name = "rattle_tls_$seed")
-local_path_override(module_name = "rattle_tls_$seed", path = "$work/$seed")
+local_path_override(module_name = "rattle_tls_$seed", path = "../$seed")
 EOF
 done
+
+# The library proof alone would not notice a removed postcondition. Audit an
+# actual caller of the unpacked seed with the published crypto dependency.
+(
+    export HOME="$work/home" MARACA_RATTLE_DIR="$rattle"
+    unset MARACA_HOME MARACA_TOKEN
+    mkdir "$HOME"
+    curl -fsSL --retry 3 https://github.com/apenugon/maraca/releases/download/v0.1.3/maraca-x86_64-linux -o maraca
+    echo 'bb183c424e71abe965bb3f9aec5c9445ce75634806489e6baaf16ed70a379e91  maraca' | sha256sum -c -
+    chmod +x maraca
+    ./maraca new consumer
+    cd consumer
+    cp ../app/src/main.rt src/
+    echo 'rattle_tls_mlkem = { path = "../mlkem" }' >> maraca.toml
+    ../maraca lock
+    ../maraca audit --frozen --json > audit.json || { cat audit.json; exit 1; }
+    python3 - <<'PY'
+import json
+from pathlib import Path
+
+audit = json.loads(Path("audit.json").read_text())["policy_audit"]
+kem, = (dep for dep in audit["dependencies"] if dep["name"] == "rattle_tls_mlkem")
+called = {call["fn_name"] for call in kem["called_fns"] if call["functionally_verified"]}
+expected = {"x25519mlkem768_client_keygen", "x25519mlkem768_server_encaps", "x25519mlkem768_client_decaps"}
+if audit["policy_level"] != "used_functional" or not audit["passed"] or audit["violations"] or called != expected:
+    raise SystemExit(f"Expected used_functional coverage of all three hybrid functions: {audit}")
+print("Maraca used_functional:", *sorted(called))
+PY
+)
 cd app
 cat > BUILD.bazel <<'EOF'
 load("@rattle//bazel:rules.bzl", "rattle_binary")
