@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -30,16 +32,50 @@ jobs:
           python3 -m py_compile scripts/build.py scripts/prove.py scripts/ci_check.py scripts/check_ct_asm.py scripts/check_antt_specs.py scripts/adversarial_audit.py scripts/build_site.py scripts/site_kit.py
           bash -n scripts/test_openssl_interop.sh
 
+  sha256-functional:
+    name: Production SHA-256 theorem and 11 refusals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test verification failure paths
+        run: python3 -m unittest discover -s scripts -p test_prove_crypto.py
+      - name: Install pinned Rattle and Bazel
+        run: |
+          bash scripts/setup_linux.sh
+          test "$(git -C .rattle rev-parse HEAD)" = "$RATTLE_SHA"
+          build/downloads/bazel --version
+      - name: Require failure without the compiler
+        run: |
+          compiler=.rattle/rattle/build/rattle
+          mv "$compiler" "$RUNNER_TEMP/compiler"
+          trap 'mv "$RUNNER_TEMP/compiler" "$compiler"' EXIT
+          if python3 scripts/prove_crypto.py > "$RUNNER_TEMP/missing.log" 2>&1; then
+            echo "Accepted a missing compiler" >&2
+            exit 1
+          fi
+          grep -F 'Missing, non-executable or wrong SHA-256:' "$RUNNER_TEMP/missing.log" | grep -F "/$compiler"
+      - name: Prove the library, refuse each mutation and restore
+        run: |
+          nproc
+          free -h
+          /usr/bin/time -v python3 scripts/prove_crypto.py --negative
+
   antt-proofs:
     name: Official AnTT Proof Check (anthropics/rattle)
     needs: manifests-and-budgets
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Checkout pinned official anthropics/rattle AnTT sources
         uses: actions/checkout@v4
         with:
           repository: anthropics/rattle
+          persist-credentials: false
           ref: ${{ env.RATTLE_SHA }}
           path: .rattle
           sparse-checkout: |

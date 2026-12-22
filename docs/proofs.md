@@ -2,6 +2,35 @@
 
 `rattle-tls` uses Rattle's native theorem prover (AnTT) to verify protocol state machines, framing bounds, and X.509 certificate validation rules. Every proved kernel is `#![total]`, carries `0 axioms` and `0 holes`, and is verified across all three targets (`arm64-macos`, `aarch64-linux`, `x86_64-linux`).
 
+## Production SHA-256
+
+Nicolas Claverie's proof checks the code in `crates/crypto/src/sha256.rt`, not a
+second implementation. All three functions are `#[total]` under Rattle semantics:
+
+- `rotr32(x, n)` returns the 32-bit rotation for any `u32` count.
+- `sha256_compress` requires exactly 64 input bytes. The new eight-word state
+  equals `specs.block` applied to the old state and those bytes.
+- `sha256` has no input precondition. It returns `specs.sha256 data.now`.
+  Loop invariants relate the schedule, round state, block prefix, padding and
+  digest writes to the model. Decreasing measures establish termination.
+
+`crates/crypto/specs/Lib.antt` models [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4)
+§§4.1.2, 4.2.2, 5.1.1, 5.2.1, 5.3.3 and 6.2: big-endian parsing, the
+64-word schedule, 64 rounds with addition modulo 2^32, chaining and serialization.
+The standard limits byte messages to **less than 2^61 bytes**. Outside that
+domain both model and code use the low 64 bits of the bit length. Four computed
+examples (empty, `abc`, 448 and 896 bits) check the model, not a compiled binary.
+Correspondence of the formalization to the written standard remains a review
+obligation. Preserve [the upstream notices](../crates/crypto/NOTICE) in distributions.
+
+The [Linux check](../CONTRIBUTING.md#production-sha-256) requires the library
+theorem and typing, without module exemptions or added axioms. It trusts the
+pinned compiler binary, Rattle semantics, AnTT, standard library and build tools.
+It is not a linked program verdict, a separate memory-safety audit, a timing or
+cryptographic security guarantee, or a proof of HMAC, HKDF, AES, GHASH, ChaCha20,
+Poly1305, ML-KEM or TLS. Standalone `specs/` checks, runtime vectors and OpenSSL
+interoperability test different things.
+
 ## AnTT verification kernels
 
 | Kernel | Target file | Properties proved | Verdicts | Negative mutations |

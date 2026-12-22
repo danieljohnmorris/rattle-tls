@@ -237,7 +237,7 @@ def parse_crate_apis(repo_root: Path, crate_order: list[tuple[str, str]]) -> lis
                     j = i + 1
                     while j < len(lines) and "{" not in sig_lines[-1] and not sig_lines[-1].endswith(";") and len(sig_lines) < 12:
                         nxt = lines[j].strip()
-                        if nxt.startswith("{"):
+                        if nxt.startswith(("{", "requires ", "ensures ")):
                             break
                         sig_lines.append(nxt)
                         if "{" in nxt or nxt.endswith(";"):

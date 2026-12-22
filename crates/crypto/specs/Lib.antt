@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- SHA-256 as a function on lists of bytes, as FIPS 180-4 states it (sections 4.1.2, 4.2.2, 5.1.1,
+-- 5.3.3, 6.2). Words are naturals below 2^32, bytes naturals below 256. Adapted from the spec of
+-- github.com/hikashop-nicolas/rattle-web (MIT), with the message schedule W(t) written over t as
+-- in 6.2.2 step 1, to follow this crate's code. See ../NOTICE for the MIT notice.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+from Rattle.core.specs.Numbers.Bits use rotate_right, big_endian
+from native.List use get_or, replicate
+
+abbrev pub add32 : ℕ → ℕ → ℕ
+add32 a b = (a + b) % 4294967296
+
+-- 3.2: ROTR^n(x) on a 32-bit word.
+abbrev pub rotr : ℕ → ℕ → ℕ
+rotr n x = rotate_right 32 x n
+
+-- 4.1.2: Ch, Maj and the four sigma functions.
+abbrev pub ch : ℕ → ℕ → ℕ → ℕ
+ch x y z = bit_xor (bit_and x y) (bit_and (bit_xor x 4294967295) z)
+
+abbrev pub maj : ℕ → ℕ → ℕ → ℕ
+maj x y z = bit_xor (bit_xor (bit_and x y) (bit_and x z)) (bit_and y z)
+
+abbrev pub bsig0 : ℕ → ℕ
+bsig0 x = bit_xor (bit_xor (rotr 2 x) (rotr 13 x)) (rotr 22 x)
+
+abbrev pub bsig1 : ℕ → ℕ
+bsig1 x = bit_xor (bit_xor (rotr 6 x) (rotr 11 x)) (rotr 25 x)
+
+abbrev pub ssig0 : ℕ → ℕ
+ssig0 x = bit_xor (bit_xor (rotr 7 x) (rotr 18 x)) (x / 8)
+
+abbrev pub ssig1 : ℕ → ℕ
+ssig1 x = bit_xor (bit_xor (rotr 17 x) (rotr 19 x)) (x / 1024)
+
+-- The working variables a, b, c, d, e, f, g, h.
+abbrev pub S8 : Type 0
+S8 = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- 4.2.2: the 64 round constants; 5.3.3: the initial hash value.
+abbrev pub K256 : List ℕ
+K256 = [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298 ]
+
+abbrev pub H0 : S8
+H0 = (1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225)
+
+-- 6.2.2 step 3: one round, with the constant k = K(t) and the word w = W(t).
+abbrev pub round : S8 → ℕ → ℕ → S8
+round s k w = (add32 (add32 (add32 (add32 (add32 s.7 (bsig1 s.4)) (ch s.4 s.5 s.6)) k) w) (add32 (bsig0 s.0) (maj s.0 s.1 s.2)),
+    s.0, s.1, s.2, add32 s.3 (add32 (add32 (add32 (add32 s.7 (bsig1 s.4)) (ch s.4 s.5 s.6)) k) w), s.4, s.5, s.6)
+
+-- 5.2.1: the big-endian word at byte offset i of a block (bytes past the end read as 0).
+abbrev pub be32 : List ℕ → ℕ → ℕ
+be32 b i = get_or b i 0 * 16777216 + get_or b (i + 1) 0 * 65536 + get_or b (i + 2) 0 * 256 + get_or b (i + 3) 0
+
+-- 6.2.2 step 1: W(t) = M(t) for t < 16, and for 16 <= t < 64
+-- W(t) = ssig1(W(t-2)) + W(t-7) + ssig0(W(t-15)) + W(t-16), all mod 2^32.
+abbrev pub wnext : List ℕ → ℕ
+wnext ws = add32 (add32 (add32 (ssig1 (get_or ws (length ws - 2) 0)) (get_or ws (length ws - 7) 0))
+    (ssig0 (get_or ws (length ws - 15) 0))) (get_or ws (length ws - 16) 0)
+
+-- Appends n words W(t), each from the words before it.
+unfoldable pub grow : ℕ → List ℕ → List ℕ
+grow zero ws = ws
+grow (suc n) ws = grow n (ws ++ (wnext ws ∷ []))
+
+-- M(0) .. M(n-1): the first n big-endian words of a block (5.2.1).
+unfoldable pub loadw : ℕ → List ℕ → List ℕ
+loadw zero b = []
+loadw (suc n) b = loadw n b ++ (be32 b (4 * n) ∷ [])
+
+-- W(0) .. W(63) of a 64-byte block.
+abbrev pub sched : List ℕ → List ℕ
+sched b = grow 48 (loadw 16 b)
+
+-- 6.2.2 step 3, rounds t = 0 .. n-1.
+unfoldable pub rounds : S8 → List ℕ → ℕ → S8
+rounds s ws zero = s
+rounds s ws (suc n) = round (rounds s ws n) (get_or K256 n 0) (get_or ws n 0)
+
+abbrev pub add8 : S8 → S8 → S8
+add8 s t = (add32 s.0 t.0, add32 s.1 t.1, add32 s.2 t.2, add32 s.3 t.3,
+    add32 s.4 t.4, add32 s.5 t.5, add32 s.6 t.6, add32 s.7 t.7)
+
+-- 6.2.2 steps 1 to 4: one 64-byte block.
+abbrev pub block : S8 → List ℕ → S8
+block s b = add8 s (rounds s (sched b) 64)
+
+unfoldable pub blocks : ℕ → S8 → List ℕ → S8
+blocks zero s _ = s
+blocks (suc n) s xs = blocks n (block s (take 64 xs)) (drop 64 xs)
+
+-- 5.1.1: 1, then zeros to 56 mod 64, then the bit length in 64 bits.
+abbrev pub pad : List ℕ → List ℕ
+pad m = (m ++ (128 ∷ replicate ((119 - length m % 64) % 64) 0)) ++ big_endian 8 (8 * length m)
+
+abbrev pub digest : S8 → List ℕ
+digest s = big_endian 4 s.0 ++ (big_endian 4 s.1 ++ (big_endian 4 s.2 ++ (big_endian 4 s.3
+    ++ (big_endian 4 s.4 ++ (big_endian 4 s.5 ++ (big_endian 4 s.6 ++ big_endian 4 s.7))))))
+
+abbrev pub sha256 : List ℕ → List ℕ
+sha256 m = digest (blocks (length (pad m) / 64) H0 (pad m))
+
+-- The state held in a `[u32; 8]`.
+abbrev pub s8 : List ℕ → S8
+s8 l = (get_or l 0 0, get_or l 1 0, get_or l 2 0, get_or l 3 0, get_or l 4 0, get_or l 5 0, get_or l 6 0, get_or l 7 0)
