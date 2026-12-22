@@ -11,7 +11,7 @@
 
 # Status
 
-`rattle-tls` implements RFC 8446 TLS 1.3, RFC 5280 WebPKI certificate verification, and hybrid post-quantum `X25519MLKEM768` (FIPS 203) in pure Rattle with zero C dependencies. It has **not** undergone an independent third-party human cryptographic audit; read [SECURITY.md](SECURITY.md) and the [Claims Table](docs/claims.md) before deciding whether it fits your threat model.
+`rattle-tls` implements RFC 8446 TLS 1.3, [ordered X.509 chain checks](docs/x509.md) and hybrid post-quantum `X25519MLKEM768` (FIPS 203) in pure Rattle with zero C dependencies. It has **not** undergone an independent third-party human cryptographic audit; read [SECURITY.md](SECURITY.md) and the [Claims Table](docs/claims.md) before deciding whether it fits your threat model.
 
 We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide](BENCHMARKING.md) for measuring handshake and record throughput on your own hardware. If you would like to contribute, please read [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -39,6 +39,8 @@ We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide]
 # Examples
 
 To verify an ECDSA or RSA signature without the TLS stack, use [rattle_tls_sig](docs/sig.md). The [P-384 example](examples/sig/src/main.rt) takes a public key, the original message and a DER signature.
+
+To parse certificates or verify a server or client chain with your own roots, use [rattle_tls_x509](docs/x509.md). The [offline example](examples/x509/src/main.rt) checks a P-384 chain and DNS name. It needs neither TLS nor `rattle_async`. Maraca's default `used_functional` policy refuses the example; the guide explains why.
 
 Add `rattle_tls` from [maraca.dev](https://maraca.dev):
 

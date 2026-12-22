@@ -23,6 +23,7 @@ from site_kit import (
 ROOT = Path(__file__).resolve().parent.parent
 MLKEM_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md"
 SIG_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/sig.md"
+X509_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/x509.md"
 SITE = ROOT / "site"
 
 CRATE_ORDER = [
@@ -991,7 +992,7 @@ let _ = run_local(|h| async move {
     </div>
     <h1>A modern TLS 1.3 library for Rattle.</h1>
     <p class="hero-sub">
-      Pure-Rattle RFC 8446 TLS 1.3, WebPKI X.509 verification, and hybrid post-quantum <code>X25519MLKEM768</code>
+      Pure-Rattle RFC 8446 TLS 1.3, ordered X.509 chain checks, and hybrid post-quantum <code>X25519MLKEM768</code>
       with zero C dependencies and fail-closed defaults.
     </p>
     <div class="install-pill">
@@ -1079,7 +1080,7 @@ let _ = run_local(|h| async move {
     return render_shell(
         "index.html",
         "rattle-tls",
-        "A pure-Rattle TLS 1.3 client and server library with WebPKI verification, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.",
+        "A pure-Rattle TLS 1.3 client and server library with ordered X.509 chain checks, hybrid post-quantum X25519MLKEM768, and AnTT-proved protocol kernels.",
         "",
         main,
     )
@@ -1195,7 +1196,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
         "features",
         f"""
 <h2>Cryptographic and protocol support</h2>
-<p>To use a single package without the TLS stack, see <a href="{SIG_GUIDE}">ECDSA and RSA signature verification</a> or the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>.</p>
+<p>To use a single package without the TLS stack, see <a href="{X509_GUIDE}">X.509 certificates and explicit trust anchors</a>, <a href="{SIG_GUIDE}">ECDSA and RSA signature verification</a> or the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Category</th><th>Supported in v0.5.0</th></tr></thead>
@@ -1206,7 +1207,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
       <tr><td>Certificate signature verification</td><td>Ed25519, ECDSA P-256 (SHA-256), ECDSA P-384 (SHA-384), RSA-PSS and RSA PKCS#1 v1.5 (2048/3072/4096-bit)</td></tr>
       <tr><td>Server signing keys</td><td>Ed25519 (RFC 8032), ECDSA P-256 (RFC 6979 deterministic) via PKCS#8 or SEC1 PEM</td></tr>
       <tr><td>Extensions &amp; lifecycle</td><td>SNI, ALPN (<code>h2</code>, <code>http/1.1</code>), <code>HelloRetryRequest</code> + cookies, mutual TLS (mTLS), 1-RTT PSK resumption, post-handshake <code>KeyUpdate</code></td></tr>
-      <tr><td>X.509 WebPKI checks</td><td>Strict DER parsing, validity windows, <code>BasicConstraints CA=true</code> &amp; <code>pathLenConstraint</code>, <code>KeyUsage</code>, <code>ExtendedKeyUsage</code>, RFC 6125 SAN &amp; wildcard matching</td></tr>
+      <tr><td>X.509</td><td>DER and PEM, ordered server and client chains, validity, CA and path length, key usage, leaf EKU and DNS names. No revocation checks or general path building.</td></tr>
       <tr><td>Not implemented</td><td>TLS 1.2 or older, 0-RTT early data, OCSP stapling / CRLs, renegotiation, compression</td></tr>
     </tbody>
   </table>

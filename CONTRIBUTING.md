@@ -1,6 +1,6 @@
 # Contributing to rattle-tls
 
-For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the Linux checks. To use a single package, see [signature verification](docs/sig.md) or [ML-KEM](docs/mlkem.md).
+For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the Linux checks. To use a single package, see [X.509](docs/x509.md), [signature verification](docs/sig.md) or [ML-KEM](docs/mlkem.md).
 
 ## First build on Linux
 
@@ -28,9 +28,15 @@ python3 scripts/verify_linux.py
 python3 scripts/build.py --upstream --target x86_64-linux --layers crypto tests/test_wycheproof_kats.rt -o build/kats
 build/kats
 python3 scripts/test_seed.py sig
+# Go 1.21+ and OpenSSL 3+ on PATH. The certificate inputs are in the checkout.
+go run scripts/check_x509_profiles.go
+go run scripts/check_x509_chains.go
+python3 scripts/test_seed.py x509
 # ML-KEM also needs jq, xxd and libdigest-sha-perl.
 bash scripts/test_mlkem.sh
 ```
+
+For the X.509 production checks alone, run `python3 scripts/verify_linux.py --library x509`. The [standalone tests](docs/x509.md) run separately from those proofs. If you change a certificate, document the upstream revision, case, licence and expected verdict, then update `tests/fixtures/x509/SHA256SUMS`. Never include private keys.
 
 To check the standalone mathematical specifications in `specs/`, install rustup and run:
 

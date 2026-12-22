@@ -16,6 +16,8 @@ The first three rows describe standalone kernels. Each has its own copy of the l
 
 [Signature verification](sig.md) is runtime-tested against selected NIST and Wycheproof cases in `tests/test_sig.rt`. The production `sig` check has no postcondition relating its Boolean results to the ECDSA or RSA standards.
 
+[Certificate checks](x509.md) use selected Limbo, rustls and BoringSSL certificates. `tests/test_x509_profiles.rt` checks fields and certificate signatures. `tests/test_x509_chains.rt` checks ordered server and client chains with explicit trust. These are runtime results, not proofs of the parser, DNS matcher or chain verifier, and not full RFC 5280 or RFC 9525 conformance.
+
 ## Reproducing the verification gates
 
 For Linux CI, follow the [contributor instructions](../CONTRIBUTING.md). The commands below use the macOS fork and prebuilt maintainer binaries.

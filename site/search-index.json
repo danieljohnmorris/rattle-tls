@@ -1971,7 +1971,7 @@
     "title": "rattle_tls_x509::parse_x509_cert",
     "meta": "fn in crates/x509/src/cert.rt",
     "href": "api.html#rattle-tls-x509-parse-x509-cert",
-    "text": "pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> Parse a strict canonical DER-encoded X.509 v3 certificate into `ParsedCert`."
+    "text": "pub fn parse_x509_cert(der: &[u8]) -> Option<ParsedCert> Parse one DER certificate into owned fields. This does not check trust, identity or signatures."
   },
   {
     "kind": "api",
@@ -1993,6 +1993,20 @@
     "meta": "fn in crates/x509/src/der.rt",
     "href": "api.html#rattle-tls-x509-read-tlv",
     "text": "pub fn read_tlv(data: &[u8], off: usize) -> Option<DerTlv> Parse one strict canonical definite-length ASN.1 DER TLV starting at `off`. Rejects indefinite lengths, non-minimal long forms (`0x81 <0x80`), and leading zero length octets."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::tlv_bytes",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-tlv-bytes",
+    "text": "pub fn tlv_bytes<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_x509::tlv_raw",
+    "meta": "fn in crates/x509/src/der.rt",
+    "href": "api.html#rattle-tls-x509-tlv-raw",
+    "text": "pub fn tlv_raw<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
   },
   {
     "kind": "api",
@@ -2076,35 +2090,35 @@
     "title": "rattle_tls_x509::hostname_matches_pattern",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-hostname-matches-pattern",
-    "text": "pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool RFC 6125 hostname matcher wired directly to AnTT-proved `wildcard_pattern_ok`."
+    "text": "pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool Compare DNS names with ASCII case folding, ignoring one final dot. A wildcard matches one label."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::cert_matches_hostname",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-cert-matches-hostname",
-    "text": "pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool "
+    "text": "pub fn cert_matches_hostname(cert: &ParsedCert, hostname: &str) -> bool Match DNS SANs. Only a missing SAN extension permits the legacy common-name fallback."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::verify_cert_signature",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-verify-cert-signature",
-    "text": "pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool Verify cryptographic signature on `child` produced by `issuer`'s public key."
+    "text": "pub fn verify_cert_signature(child: &ParsedCert, issuer: &ParsedCert) -> bool Check the child's signature with the issuer's key. Neither certificate is trusted by this call."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::verify_tls_cert_verify",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-verify-tls-cert-verify",
-    "text": "pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool Verify a TLS 1.3 `CertificateVerify` signature using the verified leaf certificate's public key."
+    "text": "pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], sig: &[u8]) -> bool Check a signature with the verified leaf's key. The caller must enforce the protocol's scheme policy."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore",
     "meta": "struct in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore",
-    "text": "pub struct RootCertStore Trusted X.509 Root CA store loaded from PEM bundles (zero C)."
+    "text": "pub struct RootCertStore Caller-selected trust anchors. Never import roots from a peer's untrusted chain."
   },
   {
     "kind": "api",
@@ -2146,21 +2160,21 @@
     "title": "rattle_tls_x509::RootCertStore::from_system_roots",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-from-system-roots",
-    "text": "pub fn from_system_roots() -> Option<RootCertStore> Load OS trust anchors automatically from standard macOS & Linux PEM bundle paths (zero C)."
+    "text": "pub fn from_system_roots() -> Option<RootCertStore> Load the first nonempty PEM bundle at a supported path, or return `None`. No Keychain lookup."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore::verify_chain",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-verify-chain",
-    "text": "pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> Verify a peer X.509 certificate chain (`chain_ders[0]` = leaf) against `hostname`, `now_unix`, AnTT-proved chain/CA/validity/wildcard/KeyUsage/EKU laws, and this `RootCertStore`."
+    "text": "pub fn verify_chain(&self, chain_ders: &[Vec<u8>], hostname: &str, now_unix: u64) -> Result<ParsedCert, X509Error> Check a leaf-first DER server chain and DNS name at Unix time in seconds. Returns the leaf. Supply ordered intermediates, not a pool of candidates. No revocation or policy processing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_x509::RootCertStore::verify_client_chain",
     "meta": "fn in crates/x509/src/verify.rt",
     "href": "api.html#rattle-tls-x509-rootcertstore-verify-client-chain",
-    "text": "pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> Verify a mutual-TLS (`mTLS`) client certificate chain (`clientAuth` EKU, no hostname check)."
+    "text": "pub fn verify_client_chain(&self, chain_ders: &[Vec<u8>], now_unix: u64) -> Result<ParsedCert, X509Error> Check a leaf-first client chain at Unix time in seconds. Enforce clientAuth when EKU is present. No DNS check: the application must identify and authorise the client."
   },
   {
     "kind": "api",
