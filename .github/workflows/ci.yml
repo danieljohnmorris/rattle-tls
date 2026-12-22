@@ -108,6 +108,14 @@ jobs:
           done
       - name: Run the standalone signature example and offline verification cases
         run: python3 scripts/test_seed.py sig
+      - name: Verify published certificate fixtures with Go and OpenSSL
+        run: |
+          go version
+          openssl version
+          go run scripts/check_x509_profiles.go
+          go run scripts/check_x509_chains.go
+      - name: Run the standalone X.509 example and offline certificate suites
+        run: python3 scripts/test_seed.py x509
       - name: Check production contracts, kernel verdicts and negative controls
         run: python3 scripts/verify_linux.py
       - name: Run the candidate ML-KEM seeds as isolated modules (not a proof)

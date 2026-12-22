@@ -12,6 +12,14 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Expected direct edges. Validate the whole closure before exposing it to Bazel.
+DEPENDENCIES = {
+    'crypto': (),
+    'core': (),
+    'sig': ('crypto',),
+    'mlkem': ('crypto',),
+    'x509': ('core', 'crypto', 'sig'),
+}
 
 
 def compatible(requirement: str, version: str) -> bool:
@@ -34,11 +42,10 @@ def stage_seed(work: Path, name: str, version: str) -> None:
     deps = manifest['dependencies']
     if not isinstance(deps, dict):
         raise ValueError(f'Expected a [dependencies] table for {name}')
-    if name == 'crypto':
-        if deps:
-            raise ValueError(f'Unexpected crypto dependencies: {deps}')
-    elif deps.keys() != {'rattle_tls_crypto'} or not compatible(deps['rattle_tls_crypto'], version):
-        raise ValueError(f'{name} must depend only on compatible rattle_tls_crypto {version}, got {deps}')
+    expected = {f'rattle_tls_{dep}' for dep in DEPENDENCIES[name]}
+    if deps.keys() != expected or not all(isinstance(req, str) and compatible(req, version)
+                                         for req in deps.values()):
+        raise ValueError(f'Expected {name} dependencies {sorted(expected)} compatible with {version}, got {deps}')
     dest = work / name
     shutil.copytree(source, dest)
     (dest / 'MODULE.bazel').write_text(
@@ -47,19 +54,42 @@ def stage_seed(work: Path, name: str, version: str) -> None:
     )
 
 
+def stage_certificates(app: Path) -> None:
+    """Pin both names and contents, including the set of profiles, before running consumers."""
+    folder = Path('tests/fixtures/x509')
+    inventory = []
+    for path in sorted((ROOT / folder).glob('*/*.pem')):
+        data = path.read_bytes()
+        relative = path.relative_to(ROOT / folder)
+        inventory.append(f'{hashlib.sha256(data).hexdigest()}  {relative}\n')
+        dest = app / folder / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    if not inventory or ''.join(inventory) != (ROOT / folder / 'SHA256SUMS').read_text():
+        raise ValueError('X.509 fixture inventory changed. Check provenance and reference results.')
+
+
+def check_profiles(app: Path, output: str) -> None:
+    expected = sorted(p.stem for p in (app / 'tests/fixtures/x509/profiles').glob('*.pem'))
+    checked = sorted(re.findall(r'^Checked profile: (.+)$', output, re.MULTILINE))
+    if not expected or checked != expected:
+        raise ValueError(f'Expected certificate profiles {expected}, checked {checked}')
+
+
 def run(work: Path, name: str, fixtures: Path | None) -> None:
     app = work / 'app'
     app.mkdir()
     version = tomllib.loads((ROOT / 'Seed.toml').read_text())['seed']['version']
-    for seed in ('crypto', name):
+    seeds = (*DEPENDENCIES[name], name)
+    for seed in seeds:
         stage_seed(work, seed, version)
-    # Only the seed under test is visible to the consumer. Crypto is transitive.
+    # A path override resolves a module without making it visible to the consumer.
     (app / 'MODULE.bazel').write_text(
         'bazel_dep(name = "rattle")\n'
         f'bazel_dep(name = "rattle_tls_{name}")\n'
         f'local_path_override(module_name = "rattle", path = "{ROOT}/.rattle/rattle")\n'
-        f'local_path_override(module_name = "rattle_tls_{name}", path = "../{name}")\n'
-        'local_path_override(module_name = "rattle_tls_crypto", path = "../crypto")\n'
+        + ''.join(f'local_path_override(module_name = "rattle_tls_{seed}", path = "../{seed}")\n'
+                  for seed in seeds)
     )
     programs = {f'{name}_demo': ROOT / 'examples' / name / 'src/main.rt'}
     if name == 'sig':
@@ -69,6 +99,10 @@ def run(work: Path, name: str, fixtures: Path | None) -> None:
         if hashlib.sha256(vectors).hexdigest() != '2482b4fc47b9945a4903e1877c73bf0093f51859129e6b0620d7bcf04c70ca37':
             raise ValueError('Signature fixture changed. Check its provenance and reference results.')
         (app / 'tests/fixtures/signatures.txt').write_bytes(vectors)
+    elif name == 'x509':
+        stage_certificates(app)
+        for suite in ('test_x509_chains', 'test_x509_profiles'):
+            programs[suite] = ROOT / f'tests/{suite}.rt'
     for target, source in programs.items():
         package = app / target
         (package / 'src').mkdir(parents=True)
@@ -82,7 +116,14 @@ def run(work: Path, name: str, fixtures: Path | None) -> None:
                     f'--output_base={work}/output', 'build', '--jobs=4',
                     *(f'//{target}:{target}' for target in programs)], cwd=app, check=True)
     for target in programs:
-        subprocess.run([app / 'bazel-bin' / target / target], cwd=fixtures or app, check=True)
+        binary = app / 'bazel-bin' / target / target
+        if target == 'test_x509_profiles':
+            result = subprocess.run([binary], cwd=app, text=True, stdout=subprocess.PIPE)
+            print(result.stdout, end='')
+            result.check_returncode()
+            check_profiles(app, result.stdout)
+        else:
+            subprocess.run([binary], cwd=fixtures or app, check=True)
 
     if name == 'sig':
         # A repeated first group preserves the verdict totals but drops P-256.
@@ -94,6 +135,15 @@ def run(work: Path, name: str, fixtures: Path | None) -> None:
         if result.returncode != 1 or 'Unexpected signature fixture at line 4' not in result.stdout:
             raise SystemExit(f'Expected rejection of a repeated signature group: {result.stdout}')
         print('Rejected duplicate signature group with unchanged verdict totals')
+    elif name == 'x509':
+        # The example must not accept the leaf if its issuer is missing.
+        certs = app / 'tests/fixtures/x509/profiles'
+        shutil.copyfile(certs / 'p384-leaf.pem', certs / 'p384-intermediate.pem')
+        result = subprocess.run([app / 'bazel-bin/x509_demo/x509_demo'], cwd=app,
+                                text=True, stdout=subprocess.PIPE)
+        if result.returncode != 1 or 'Server chain rejected' not in result.stdout:
+            raise SystemExit(f'Expected rejection of a repeated leaf: {result.stdout}')
+        print('Rejected repeated leaf in place of the intermediate')
 
 
 def terminate(signum, _frame):
@@ -102,7 +152,7 @@ def terminate(signum, _frame):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('name', choices=['sig', 'mlkem'])
+    parser.add_argument('name', choices=['sig', 'mlkem', 'x509'])
     parser.add_argument('--fixtures', type=Path)
     args = parser.parse_args()
     if (args.name == 'mlkem') != (args.fixtures is not None):

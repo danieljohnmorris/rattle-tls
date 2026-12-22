@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from check_antt_specs import rejected_alert
 from prove import mutations, rejected_goal
-from test_seed import compatible, stage_seed
+from test_seed import check_profiles, compatible, stage_certificates, stage_seed
 from verify_linux import libraries, require_proof
 
 
@@ -32,6 +32,46 @@ class VerificationTests(unittest.TestCase):
                     with tempfile.TemporaryDirectory() as work:
                         with self.assertRaisesRegex(ValueError, 'dependencies'):
                             stage_seed(Path(work), 'crypto', '0.5.0')
+
+    def test_x509_requires_the_complete_compatible_dependency_set(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('test_seed.ROOT', Path(tmp)):
+            seed = Path(tmp) / 'crates/x509'
+            seed.mkdir(parents=True)
+            base = ('[seed]\nname = "rattle_tls_x509"\nkind = "lib"\nversion = "0.5.1"\n'
+                    '[dependencies]\nrattle_tls_crypto = "^0.5.0"\nrattle_tls_core = "^0.5.0"\n')
+            sig = 'rattle_tls_sig = "^0.5.0"\n'
+            for extra in ('', 'rattle_tls_sig = "^0.6.0"', sig + 'rattle_tls = "^0.5.0"'):
+                with self.subTest(extra=extra):
+                    (seed / 'Seed.toml').write_text(base + extra)
+                    with self.assertRaisesRegex(ValueError, 'dependencies'):
+                        stage_seed(Path(tmp), 'x509', '0.5.1')
+            (seed / 'Seed.toml').write_text(base + sig)
+            stage_seed(Path(tmp), 'x509', '0.5.1')
+            self.assertIn('bazel_dep(name = "rattle_tls_sig")', (Path(tmp) / 'x509/MODULE.bazel').read_text())
+
+    def test_x509_inventory_rejects_missing_truncated_and_repeated_certificates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage_certificates(root)
+            certs = Path(__file__).resolve().parents[1] / 'tests/fixtures/x509'
+            staged = root / 'tests/fixtures/x509'
+            (staged / 'SHA256SUMS').write_bytes((certs / 'SHA256SUMS').read_bytes())
+            leaf = staged / 'profiles/p384-leaf.pem'
+            issuer = staged / 'profiles/p384-intermediate.pem'
+            issuer.unlink()
+            with patch('test_seed.ROOT', root):
+                for invalid in (None, leaf.read_bytes()[:128], leaf.read_bytes()):
+                    if invalid is not None:
+                        issuer.write_bytes(invalid)
+                    with self.assertRaisesRegex(ValueError, 'inventory'):
+                        stage_certificates(root / 'copy')
+
+    def test_profile_coverage_rejects_omissions_even_with_unchanged_totals(self):
+        root = Path(__file__).resolve().parents[1]
+        names = sorted(p.stem for p in (root / 'tests/fixtures/x509/profiles').glob('*.pem'))
+        for incomplete in (names[1:], names[1:] + [names[-1]]):
+            with self.assertRaisesRegex(ValueError, 'profiles'):
+                check_profiles(root, ''.join(f'Checked profile: {n}\n' for n in incomplete))
 
     def test_focused_build_excludes_unrelated_crates(self):
         self.assertEqual(libraries('crypto'), ['crypto'])
