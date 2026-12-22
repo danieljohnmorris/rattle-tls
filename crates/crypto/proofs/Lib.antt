@@ -294,7 +294,7 @@ sha256-sha256-returns k =
     let o64 : off ≡ n - n % 64 = omega only (remis, kk.1, ko.0, ko.1) in
     let bb : k.to_be_bytes-bb.result ≡ big_endian 8 (8 * n) =
       k.to_be_bytes-bb.ensures.value
-      ∙ ap (big_endian 8) {x = k.wrapping_mul-bits.result} {y = (8 * n) % 2 ^ 64} (grind (k.wrapping_mul-bits.ensures.value, k.len-3.ensures.value))
+      ∙ ap (big_endian 8) {x = k.wrapping_mul-bits.result} {y = (8 * n) % 2 ^ 64} (grind only (k.wrapping_mul-bits.ensures.value, k.len-3.ensures.value))
       ∙ big-mod 8 (8 * n) (omega) in
     -- His 128-byte buffer holds bytes off .. off + tail_base rem + 8 of the padded message.
     let at : (j : ℕ) → j < 128 → get_or pad1 j 0 ≡ get_or P (off + j) 0 = λ j hj.

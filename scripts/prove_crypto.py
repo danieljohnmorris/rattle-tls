@@ -57,17 +57,24 @@ def rejected(status: int, output: str, name: str, declarations: list[str]) -> bo
     action = f"Checking the theorem of {TARGET} failed: (Exit 1):"
     if len(errors) != 2 or action not in errors[0] or errors[1] != "ERROR: Build did NOT complete successfully":
         return False
-    diagnostics = [line.strip() for line in output.splitlines() if line.lstrip().startswith("error:")]
-    locations = re.findall(r"^\s*--> crates/crypto/proofs/Lib\.antt:(\d+):\d+$", output, re.M)
+    diagnostics = re.split(r"^[ \t]*error: ", output, flags=re.M)[1:]
     count = len(diagnostics)
-    if not count or len(locations) != count or not re.search(rf"^found {count} errors?$", output, re.M):
+    if not count or not re.search(rf"^found {count} errors?$", output, re.M):
         return False
-    for diagnostic, line in zip(diagnostics, locations):
-        mismatch = (diagnostic.startswith("error: computed as far as they go, the two types ")
-                    and "(expected)" in diagnostic and "(found)" in diagnostic)
-        if not (mismatch or diagnostic.endswith("`grind` found no proof.")):
+    for block in diagnostics:
+        diagnostic, _, details = block.partition("\n")
+        location = re.match(r"\s*--> crates/crypto/proofs/Lib\.antt:(\d+):\d+\n", details)
+        if not location or "`grind` stopped" in block:
             return False
-        row = int(line)
+        mismatch = (diagnostic.startswith("computed as far as they go, the two types ")
+                    and "(expected)" in diagnostic and "(found)" in diagnostic)
+        # With `only`, AnTT prints the refusal below the source excerpt.
+        focused = (name == "sha256-length-bits" and "under `only`" in diagnostic
+                   and details.count("`grind` found no proof.") == 1
+                   and "k.wrapping_mul-bits.result ≡ 8 * n % 2 ^ 64" in details)
+        if not (mismatch or focused or diagnostic.endswith("`grind` found no proof.")):
+            return False
+        row = int(location[1])
         if not 1 <= row <= len(declarations) or declarations[row - 1] != OBLIGATIONS[name]:
             return False
     return True
@@ -95,7 +102,16 @@ def check_pin(rattle: Path, bazel: Path) -> None:
     rev = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True, timeout=30).strip()
     if rev != pins["RATTLE_REV"]:
         raise SystemExit(f"Expected Rattle {pins['RATTLE_REV']}, found {rev}")
+    if subprocess.check_output([*git, "rev-parse", "--show-prefix"], text=True, timeout=30) != "rattle/\n":
+        raise SystemExit("Expected the pinned checkout's rattle/ directory")
     subprocess.run([*git, "diff", "--exit-code", "--stat", "HEAD", "--", ".."], check=True, timeout=30)
+    # Include ignored files: the bootstrap binary is the only generated input.
+    extras = subprocess.check_output(
+        [*git, "ls-files", "--others", "--full-name", "--", "..", ":(exclude,top)rattle/build/rattle"],
+        text=True, timeout=30,
+    )
+    if extras:
+        raise SystemExit(f"Unexpected file in Rattle checkout: {extras.splitlines()[0]}")
     print(f"Rattle source {rev}", flush=True)
     for path, key in [(bazel, "BAZEL_SHA"), (rattle / "build/rattle", "RATTLE_BINARY_SHA")]:
         if not os.access(path, os.X_OK) or not path.is_file() or digest(path) != pins[key]:
@@ -118,12 +134,14 @@ def build(work: Path, bazel: Path, timeout: int) -> tuple[int, str]:
                           text=True, start_new_session=True) as proc:
         try:
             output, _ = proc.communicate(timeout=timeout)
-        except BaseException:
+        except BaseException as exc:
             # Batch mode keeps the server in this invocation's process group.
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            if isinstance(exc, subprocess.TimeoutExpired) and exc.output:
+                print(exc.output.decode(errors="replace"), flush=True)
             raise
         return proc.returncode, output
 
@@ -190,7 +208,8 @@ def main() -> None:
     parser.add_argument("--bazel", type=Path, default=os.environ.get("BAZEL", ROOT / "build/downloads/bazel"))
     parser.add_argument("--negative", action="store_true")
     args = parser.parse_args()
-    signal.signal(signal.SIGTERM, terminate)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, terminate)
     rattle, bazel = args.rattle.resolve(), args.bazel.resolve()
     check_pin(rattle, bazel)
     with tempfile.TemporaryDirectory(prefix="rattle-sha256-") as tmp:

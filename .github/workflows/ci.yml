@@ -49,11 +49,14 @@ jobs:
           build/downloads/bazel --version
       - name: Require failure without the compiler
         run: |
-          if python3 scripts/prove_crypto.py --rattle .rattle/antt > "$RUNNER_TEMP/missing.log" 2>&1; then
+          compiler=.rattle/rattle/build/rattle
+          mv "$compiler" "$RUNNER_TEMP/compiler"
+          trap 'mv "$RUNNER_TEMP/compiler" "$compiler"' EXIT
+          if python3 scripts/prove_crypto.py > "$RUNNER_TEMP/missing.log" 2>&1; then
             echo "Accepted a missing compiler" >&2
             exit 1
           fi
-          grep -F 'Missing, non-executable or wrong SHA-256:' "$RUNNER_TEMP/missing.log" | grep -F '/antt/build/rattle'
+          grep -F 'Missing, non-executable or wrong SHA-256:' "$RUNNER_TEMP/missing.log" | grep -F "/$compiler"
       - name: Prove the library, refuse each mutation and restore
         run: |
           nproc

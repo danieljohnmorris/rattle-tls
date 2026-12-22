@@ -29,7 +29,9 @@ python3 scripts/prove_crypto.py --rattle .rattle/rattle --negative
 a SHA-256 checked **community** Linux compiler from suryarajendhran/rattle-builds.
 The digest identifies that binary; it does not establish reproducible compilation
 from source. No separate AnTT install is needed for this job. Use a dedicated
-checkout, not an existing compiler development tree.
+checkout, not an existing compiler development tree. The source pin rejects
+tracked changes and any extra files, including ignored files, apart from the
+checked `rattle/build/rattle` executable.
 
 The driver uses a new temporary workspace and output base, ignores Bazel RC files
 and shares local actions only within this run. It checks the production library,
