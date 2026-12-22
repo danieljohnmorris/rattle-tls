@@ -17,6 +17,8 @@ Read `leaf`, `issuers` and `anchor` as `.pem` filenames. These are respectively 
 
 The [Rattle consumer](../../../test_x509_chains.rt) uses Unix time `1710460800` (2024-03-15 00:00:00 UTC) except for the four window checks. Its default DNS name is `example.com`. It uses a two-root PEM bundle for the direct server and client, individual DER anchors elsewhere and no OS roots. It requires the returned leaf CN and non-CA status on success. Missing issuer, missing trust, a same-name wrong anchor and a peer-supplied real root under the wrong anchor give `UnknownIssuer`; a same-name wrong **peer** key gives `BadSignature`. An empty list gives `EmptyChain`, invalid DER `MalformedCert`, a repeated subject at depth eight `InvalidCaConstraints`, and a ninth peer `ChainTooLong`. The depth check does not claim an eight-certificate valid path.
 
+The suite also configures `nonca-issuer` and `pathlen-upper` as the only local anchors instead of sending them as peers. Neither can close its path: the former isn't a CA, the latter permits no subordinate CA. Both calls must return `UnknownIssuer`.
+
 The P-384/SHA-384 server, client and IP cases reuse [the rustls fixtures](../profiles/README.md) `p384-leaf`, `p384-intermediate`, `p384-root` from that directory. `second.testserver.com` matches the second DNS SAN. The leaf has no EKU restriction. The IP SAN `198.51.100.1` is not a DNS name and gives `HostnameMismatch` here.
 
 ## Independent comparison

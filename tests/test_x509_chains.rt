@@ -150,9 +150,13 @@ fn paths() -> Option<()> {
     let issuer = anchor("chains/nonca-root")?;
     let nonca = [der("chains/nonca")?, der("chains/nonca-issuer")?];
     check("CA=false", issuer.verify_chain(&nonca, DNS, NOW), Err(X509Error::InvalidCaConstraints))?;
+    let nonca_anchor = anchor("chains/nonca-issuer")?;
+    check("CA=false anchor", nonca_anchor.verify_chain(&nonca[..1], DNS, NOW), Err(X509Error::UnknownIssuer))?;
     let limited = anchor("chains/pathlen-root")?;
     let long = [der("chains/pathlen")?, der("chains/pathlen-lower")?, der("chains/pathlen-upper")?];
     check("pathLen=0 issuing CA", limited.verify_chain(&long, DNS, NOW), Err(X509Error::InvalidCaConstraints))?;
+    let limited_anchor = anchor("chains/pathlen-upper")?;
+    check("pathLen=0 anchor issuing CA", limited_anchor.verify_chain(&long[..2], DNS, NOW), Err(X509Error::UnknownIssuer))?;
     let ku = [der("chains/ku")?, der("chains/ku-root")?];
     let empty = RootCertStore::new();
     check("CA lacks keyCertSign", empty.verify_chain(&ku, DNS, NOW), Err(X509Error::InvalidKeyUsage))?;

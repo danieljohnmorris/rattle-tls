@@ -136,13 +136,22 @@ def run(work: Path, name: str, fixtures: Path | None) -> None:
             raise SystemExit(f'Expected rejection of a repeated signature group: {result.stdout}')
         print('Rejected duplicate signature group with unchanged verdict totals')
     elif name == 'x509':
-        # The example must not accept the leaf if its issuer is missing.
+        def expect_rejection(message: str) -> None:
+            result = subprocess.run([app / 'bazel-bin/x509_demo/x509_demo'], cwd=app,
+                                    text=True, stdout=subprocess.PIPE)
+            if result.returncode != 1 or message not in result.stdout:
+                raise SystemExit(f'Expected exit 1 and {message!r}, got {result.returncode}: {result.stdout}')
+
         certs = app / 'tests/fixtures/x509/profiles'
+        root = certs / 'p384-root.pem'
+        original = root.read_bytes()
+        # A bundle loader could count one successful insertion despite two decoded blocks.
+        root.write_bytes(original + b'\n-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n')
+        expect_rejection('Expected one trust anchor')
+        print('Rejected extra invalid DER in the trust anchor file')
+        root.write_bytes(original)
         shutil.copyfile(certs / 'p384-leaf.pem', certs / 'p384-intermediate.pem')
-        result = subprocess.run([app / 'bazel-bin/x509_demo/x509_demo'], cwd=app,
-                                text=True, stdout=subprocess.PIPE)
-        if result.returncode != 1 or 'Server chain rejected' not in result.stdout:
-            raise SystemExit(f'Expected rejection of a repeated leaf: {result.stdout}')
+        expect_rejection('Server chain rejected')
         print('Rejected repeated leaf in place of the intermediate')
 
 

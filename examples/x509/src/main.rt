@@ -16,13 +16,13 @@ fn read_cert(path: &str) -> Option<Vec<u8>> {
 #[partial]
 #[unconfined]
 fn main() -> u8 {
-    let Ok(root) = std::fs::read("tests/fixtures/x509/profiles/p384-root.pem") else {
-        println!("Cannot read the trust anchor");
+    let Some(root) = read_cert("tests/fixtures/x509/profiles/p384-root.pem") else {
+        println!("Expected one trust anchor");
         return 1;
     };
     let mut roots = RootCertStore::new();
-    if roots.add_pem(root.as_slice()) != 1 {
-        println!("Expected one trusted root");
+    if !roots.add_der(root.as_slice()) {
+        println!("Cannot parse the trust anchor");
         return 1;
     }
 
