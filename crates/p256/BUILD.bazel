@@ -2,8 +2,9 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "rattle_tls_p256",
-    srcs = glob(["src/**/*.rt"]),
-    crate_root = "src/lib.rt",
+    deps = [
+        "@rattle//library/std",
+        "//crates/crypto:rattle_tls_crypto" if package_name() else "@rattle_tls_crypto//:rattle_tls_crypto",
+    ],
     visibility = ["//visibility:public"],
-    deps = ["//crates/crypto:rattle_tls_crypto"],
 )
