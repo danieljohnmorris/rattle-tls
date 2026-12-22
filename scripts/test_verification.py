@@ -9,7 +9,7 @@ from unittest.mock import patch
 from check_antt_specs import find_antt, rejected_alert
 from prove import mutations, rejected_goal
 from site_kit import parse_crate_apis
-from test_seed import check_profiles, compatible, stage_certificates, stage_seed
+from test_seed import check_profiles, check_provider, compatible, stage_certificates, stage_seed
 from verify_linux import libraries, require_proof
 
 
@@ -84,6 +84,30 @@ class VerificationTests(unittest.TestCase):
         for incomplete in (names[1:], names[1:] + [names[-1]]):
             with self.assertRaisesRegex(ValueError, 'profiles'):
                 check_profiles(root, ''.join(f'Checked profile: {n}\n' for n in incomplete))
+
+    def test_provider_requires_paired_crypto_and_all_four_sites(self):
+        calls = [dict(file='src/kem.rt', line=line, fn_name=fn, functionally_verified=True)
+                 for line, fn in enumerate(['x25519_public_key', 'x25519_checked'] * 2, 1)]
+        crypto = Path('crypto')
+        dep = dict(name='rattle_tls_crypto', source_dir=str(crypto), called_fns=calls)
+        audit = dict(seed_name='rattle_tls_mlkem', policy_level='used_functional', passed=True,
+                     violations=[], dependencies=[dep])
+        check_provider(audit, crypto)
+        for bad in ([], calls[:-1], calls[:-1] + [calls[1]],
+                    calls[:-1] + [dict(calls[-1], functionally_verified=False)],
+                    calls[:-1] + [dict(calls[-1], fn_name='x25519_public_key')]):
+            with self.assertRaisesRegex(ValueError, 'four verified'):
+                check_provider(dict(audit, dependencies=[dict(dep, called_fns=bad)]), crypto)
+        for bad in (dict(audit, passed=False), dict(audit, violations=['missing contract']),
+                    dict(audit, policy_level='other'), dict(audit, dependencies=[dict(dep, source_dir='registry')])):
+            with self.assertRaises(ValueError):
+                check_provider(bad, crypto)
+
+    def test_multiline_contract_opener_is_not_a_function_body(self):
+        root = Path(__file__).resolve().parents[1]
+        [api] = parse_crate_apis(root, [('core', 'rattle_tls_core')])
+        item, = [i for i in api['items'] if i['name'] == 'mtls_server_can_connect']
+        self.assertIn('requires flags_bool {', item['contracts'])
 
     def test_api_paths_distinguish_module_helpers_from_reexports(self):
         root = Path(__file__).resolve().parents[1]

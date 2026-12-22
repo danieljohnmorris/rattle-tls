@@ -114,6 +114,10 @@ class ProofTests(unittest.TestCase):
         elif name in {'x25519-reject', 'x25519-value'}:
             diagnostic = '`grind_qf` finds no proof, but the goal may hold'
             details = 'checked k.args.scalar.now k.args.u_bytes.now\n'
+            if name == 'x25519-reject':
+                details += 'k.if-not-ct_is_zero_32.value = none\n'
+            else:
+                details += 'k.args.scalar.now ≡ x25519 k.args.scalar.now k.args.u_bytes.now\n'
         return (
             f"ERROR: Checking the theorem of {proof.TARGET} failed: (Exit 1): rattle failed\n"
             f"error: {diagnostic}\n --> crates/crypto/proofs/{module}.antt:{row}:1\n"
@@ -129,6 +133,18 @@ class ProofTests(unittest.TestCase):
                           report.replace('`9`', '`10`').replace('to `', 'to `other-').replace('checked ', 'other '),
                           report + '\nerror: syntax error\n'):
                 self.assertFalse(proof.rejected(1, other, name, declarations))
+
+        self.assertFalse(proof.rejected(1, self.refusal('x25519-reject'), 'x25519-value', declarations))
+        self.assertFalse(proof.rejected(1, self.refusal('x25519-value'), 'x25519-reject', declarations))
+
+    def test_duplicate_checked_exchange_mutation_is_not_independent(self):
+        reject = next(m for m in proof.MUTATIONS if m[0] == 'x25519-reject')
+        cases = [(m[0], *reject[1:]) if m[0] == 'x25519-value' else m for m in proof.MUTATIONS]
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(proof, 'MUTATIONS', cases),
+              patch.object(proof, 'build', return_value=(0, '')), patch.object(proof, 'require_proof'),
+              self.assertRaisesRegex(SystemExit, 'Incomplete')):
+            root = Path(tmp)
+            proof.verify(root / 'work', root, root / 'bazel', True)
 
     def test_missing_or_ambiguous_control(self):
         mutation = proof.MUTATIONS[0]

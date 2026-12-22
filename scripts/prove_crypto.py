@@ -90,8 +90,11 @@ def rejected(status: int, output: str, name: str, declarations: list[str]) -> bo
                 target = "aggregate k.args.x.now" if name == "x25519-scan" else "ladder (set"
                 expected = "`cc`: the equations do not join" in details and f"to `{target}" in details
             else:
+                witness = ("k.if-not-ct_is_zero_32.value" if name == "x25519-reject"
+                           else "k.args.scalar.now ≡ x25519 k.args.scalar.now k.args.u_bytes.now")
                 expected = ("`grind_qf` finds no proof" in diagnostic
-                            and "checked k.args.scalar.now k.args.u_bytes.now" in details)
+                            and "checked k.args.scalar.now k.args.u_bytes.now" in details
+                            and witness in details)
         else:
             expected = mismatch or focused or diagnostic.endswith("`grind` found no proof.")
         if not expected:
@@ -203,6 +206,7 @@ def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
     declarations = {f"src/{key}.rt": proof_declarations((package / f"proofs/{module}.antt").read_text())
                     for key, module in modules.items()}
     if (len(MUTATIONS) != 16 or sum(m[1] == "src/sha256.rt" for m in MUTATIONS) != 11
+            or len({m[1:] for m in MUTATIONS}) != len(MUTATIONS)
             or {m[0] for m in MUTATIONS} != OBLIGATIONS.keys()):
         raise SystemExit("Incomplete SHA-256 or X25519 control set")
     for mutation in MUTATIONS:

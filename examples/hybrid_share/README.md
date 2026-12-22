@@ -46,17 +46,23 @@ The ML-KEM release must require a crypto release containing those contracts.
 To verify the pair locally without changing either checkout or the registry:
 
 ```sh
-repo="$PWD"
-pair=$(mktemp -d)
-cp -R "$repo/crates/crypto" "$repo/crates/mlkem" "$pair/"
-cd "$pair/mlkem"
-sed 's|^rattle_tls_crypto = .*|rattle_tls_crypto = { path = "../crypto" }|' Seed.toml > Seed.local
-mv Seed.local Seed.toml
-maraca verify --json
-cd "$repo"
+(
+  set -eu
+  pair=$(mktemp -d)
+  trap 'rm -rf "$pair"' EXIT
+  cp -R crates/crypto crates/mlkem "$pair/"
+  cd "$pair/mlkem"
+  sed 's|^rattle_tls_crypto = .*|rattle_tls_crypto = { path = "../crypto" }|' Seed.toml > Seed.local
+  grep -Fx 'rattle_tls_crypto = { path = "../crypto" }' Seed.local
+  mv Seed.local Seed.toml
+  maraca verify --json
+  maraca audit --frozen --json
+)
 ```
 
-To test the application boundary against the registry crypto dependency:
+Expect both X25519 functions in the seed audit, each at two sites in `src/kem.rt`.
+The Linux check audits those four calls against unpacked crypto separately from
+the application. To test the application boundary against the registry crypto dependency:
 
 ```sh
 repo="$PWD"
