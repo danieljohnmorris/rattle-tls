@@ -54,11 +54,13 @@ python3 scripts/build.py --upstream --target x86_64-linux --layers crypto tests/
 build/kats
 python3 scripts/test_seed.py sig
 # Go 1.21+ and OpenSSL 3+ on PATH. The certificate inputs are in the checkout.
+go run scripts/check_sig_vectors.go
 go run scripts/check_x509_profiles.go
 go run scripts/check_x509_chains.go
 python3 scripts/test_seed.py x509
 # ML-KEM also needs jq, xxd and libdigest-sha-perl.
 bash scripts/test_mlkem.sh
+bash scripts/check_hybrid_share.sh
 ```
 
 For the X.509 production checks alone, run `python3 scripts/verify_linux.py --library x509`. The [standalone tests](docs/x509.md) run separately from those proofs. If you change a certificate, document the upstream revision, case, licence and expected verdict, then update `tests/fixtures/x509/SHA256SUMS`. Never include private keys.
@@ -67,11 +69,13 @@ To check the standalone mathematical specifications in `specs/`, install rustup 
 
 ```sh
 rustup toolchain install nightly-2026-08-15 --profile minimal
-rustup run nightly-2026-08-15 cargo build --manifest-path .rattle/antt/Cargo.toml --release --locked --package antt --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16'
-python3 scripts/check_antt_specs.py
+rustup run nightly-2026-08-15 cargo build --manifest-path .rattle/antt/Cargo.toml --target-dir "$PWD/build/antt" --release --locked --package antt --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16'
+ANTT="$PWD/build/antt/release/antt" python3 scripts/check_antt_specs.py
 ```
 
 The last command also checks that AnTT rejects a deliberately false fatal-alert claim. Neither the standalone specs nor the kernels prove that a production function implements a particular mathematical definition. For that, show how the function's contract refers to the specification and check the crate containing the function.
+
+Keep Cargo outputs outside `.rattle`: even ignored files invalidate the compiler pin. To evaluate a [source bootstrap](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source), use another fresh checkout of that revision on x86-64 Linux with AVX2 and 32 GiB RAM. Run `./bootstrap.sh` from its `rattle/` directory without a prebuilt argument. Upstream estimates four to six hours on 12 cores. Check final-stage agreement and repeat the production checks before proposing a new pin. The current runner accepts only the recorded digests.
 
 The [cross-target commands](docs/proofs.md) use a separate [Rattle fork](https://github.com/danieljohnmorris/rattle/tree/45ec93dd19b6372979b1b9238ad756ad131e6266/rattle/bootstrap/macos) with `prove_macos.py`, a built compiler and a logic cache. They are maintainer checks for Apple Silicon macOS, Linux ARM64 and Linux x86-64. Set `RATTLE_ROOT` to that checkout. Upstream Rattle does not support `--target` or the macOS driver.
 

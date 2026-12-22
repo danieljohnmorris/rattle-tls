@@ -83,7 +83,7 @@
 </div>
 
 <h2 id="reproducing-the-checks">Reproducing the checks</h2>
-<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For an independent runtime check using the published seeds, see the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
+<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For the published refusal and the separate source runtime check, see the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
 <div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/ci_check.py
 <span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--negative</span>
 <span class="tok-fn">python3</span> scripts/prove.py <span class="tok-attr">--suite</span> all <span class="tok-attr">--target</span> aarch64-linux

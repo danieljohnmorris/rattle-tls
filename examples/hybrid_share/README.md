@@ -101,7 +101,7 @@ archives test module boundaries, not registry installation or publication.
    (ML-KEM first) into the TLS 1.3 key schedule. Never log secret material.
    Successful decapsulation does not authenticate the peer.
 3. The caller owns negotiation, retry and PSK paths, transcript, authentication
-   and Finished. A server like [rattle-web](https://github.com/hikashop-nicolas/rattle-web/tree/00f54a93ea6a953ce595d4d0cc7bd50525456a8d/tls)
+   and Finished. A server like [rattle-web](https://github.com/hikashop-nicolas/rattle-web/tree/747b12a4df1f3e1b9388ab6d7675d9bf5f12ee70/tls)
    needs new framing and proof cases for its existing 32-byte X25519 path.
    The helpers take plain byte arrays, not `Secret8`. Agree a reviewed secret
    representation and functional contract boundary before linking them into a

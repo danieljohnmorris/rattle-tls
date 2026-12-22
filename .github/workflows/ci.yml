@@ -107,25 +107,18 @@ jobs:
           test "$RATTLE_REV" = "$RATTLE_SHA"
           test -f .rattle/rattle/bazel/rules.bzl
 
-      - name: Cache official AnTT binary
-        id: cache-antt
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: .rattle/antt/target/release/antt
-          key: antt-${{ runner.os }}-${{ env.RATTLE_SHA }}
-
       - name: Build AnTT from pinned official source
-        if: steps.cache-antt.outputs.cache-hit != 'true'
         run: |
           rustup toolchain install nightly-2026-08-15 --profile minimal
           cargo +nightly-2026-08-15 build \
             --manifest-path .rattle/antt/Cargo.toml \
+            --target-dir "$PWD/build/antt" \
             --release --locked --package antt \
             --config 'profile.release.lto=false' \
             --config 'profile.release.codegen-units=16'
 
       - name: Run AnTT specification proofs & negative mutation check
-        run: python3 scripts/check_antt_specs.py
+        run: ANTT="$PWD/build/antt/release/antt" python3 scripts/check_antt_specs.py
 
   linux-verification:
     name: Rattle libraries, kernels and vectors (Linux x86-64)

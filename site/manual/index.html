@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>1. Getting Started | rattle-tls</title>
-  <meta name="description" content="Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.">
+  <meta name="description" content="Install the library, check application policy and explore the blocking and asynchronous APIs.">
   <meta property="og:title" content="1. Getting Started | rattle-tls">
-  <meta property="og:description" content="Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.">
+  <meta property="og:description" content="Install the library, check application policy and explore the blocking and asynchronous APIs.">
   <meta property="og:image" content="https://danieljohnmorris.github.io/rattle-tls/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="../styles.css">
@@ -60,11 +60,12 @@
     <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-expanded="false">Manual chapters</button>
     <article class="prose">
       <h1>1. Getting Started</h1>
-      <p class="lead">Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.</p>
+      <p class="lead">Install the library, check application policy and explore the blocking and asynchronous APIs.</p>
       
 <h2 id="installing-rattle-tls">Installing rattle_tls</h2>
-<p>All twelve crates in <code>rattle-tls</code> are published and server-verified on <a href="https://maraca.dev">maraca.dev</a>:</p>
-<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">maraca</span> add rattle_tls</code></pre></div>
+<p>All twelve packages are on <a href="https://maraca.dev">maraca.dev</a> at 0.5.0:</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">maraca</span> add rattle_tls@0.5.0</code></pre></div>
+<p><strong>Installation is not permission to run.</strong> Maraca 0.1.3 default policy refuses calls such as <code>connect_with_config</code> before compilation (E2001). The examples below illustrate the APIs. Keep policy intact and check the <a href="https://github.com/danieljohnmorris/rattle-tls#registry-compatibility">published versus source matrix</a>. An empty audit call list is inconclusive.</p>
 <p>Manifests for Shed (<code>Shed.toml</code> / <code>Rattle.toml</code>), Bazel (<code>MODULE.bazel</code> / <code>BUILD.bazel</code>), <code>rattlebell.json</code>, and <code>snekpm.toml</code> are also maintained at the repository root.</p>
 
 <h2 id="synchronous-https-client-no-async-runtime">Synchronous HTTPS client (no async runtime)</h2>

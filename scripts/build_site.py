@@ -1092,12 +1092,13 @@ def build_manual_pages() -> dict[str, str]:
     pages["manual/index.html"] = render_manual_page(
         "manual/index.html",
         "1. Getting Started",
-        "Install rattle_tls and make your first verified TLS 1.3 connection using either the blocking sync API or rattle-async.",
+        "Install the library, check application policy and explore the blocking and asynchronous APIs.",
         "manual",
         f"""
 <h2>Installing rattle_tls</h2>
-<p>All twelve crates in <code>rattle-tls</code> are published and server-verified on <a href="https://maraca.dev">maraca.dev</a>:</p>
-{code_block("maraca add rattle_tls", lang="sh")}
+<p>All twelve packages are on <a href="https://maraca.dev">maraca.dev</a> at 0.5.0:</p>
+{code_block("maraca add rattle_tls@0.5.0", lang="sh")}
+<p><strong>Installation is not permission to run.</strong> Maraca 0.1.3 default policy refuses calls such as <code>connect_with_config</code> before compilation (E2001). The examples below illustrate the APIs. Keep policy intact and check the <a href="https://github.com/danieljohnmorris/rattle-tls#registry-compatibility">published versus source matrix</a>. An empty audit call list is inconclusive.</p>
 <p>Manifests for Shed (<code>Shed.toml</code> / <code>Rattle.toml</code>), Bazel (<code>MODULE.bazel</code> / <code>BUILD.bazel</code>), <code>rattlebell.json</code>, and <code>snekpm.toml</code> are also maintained at the repository root.</p>
 
 <h2>Synchronous HTTPS client (no async runtime)</h2>
@@ -1329,7 +1330,7 @@ let cfg = ClientConfig::new("internal.service")?
 </div>
 
 <h2>Reproducing the checks</h2>
-<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For an independent runtime check using the published seeds, see the <a href="{MLKEM_GUIDE}">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
+<p>Start with the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md">Linux setup and proof commands</a>. For the published refusal and the separate source runtime check, see the <a href="{MLKEM_GUIDE}">ML-KEM consumer</a>. The maintainer commands below use the separate macOS compiler fork and local transport build.</p>
 {code_block("""python3 scripts/ci_check.py
 python3 scripts/prove.py --suite all --target arm64-macos --negative
 python3 scripts/prove.py --suite all --target aarch64-linux

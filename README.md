@@ -49,7 +49,21 @@ To verify an ECDSA or RSA signature without the TLS stack, use [rattle_tls_sig](
 
 To parse certificates or verify a server or client chain with your own roots, use [rattle_tls_x509](docs/x509.md). The [offline example](examples/x509/src/main.rt) checks a P-384 chain and DNS name. It needs neither TLS nor `rattle_async`. Maraca's default `used_functional` policy refuses the example; the guide explains why.
 
-Add `rattle_tls` from [maraca.dev](https://maraca.dev):
+## Registry compatibility
+
+Installation is separate from permission to run. With Maraca 0.1.3, public Rattle 0.1.0 and default `used_functional`, these are the results for **specific calls**, not whole-package certifications. Source means this checkout, not a published update.
+
+| Direct call | Published 0.5.0 | Source |
+| --- | --- | --- |
+| `core::select_alpn_protocol` | Runs | Runs |
+| `crypto::sha256`, the three [hybrid operations](examples/hybrid_share/README.md) | E2001 | Run |
+| `sig::ecdsa_p384_verify`, `x509::decode_pem_blocks` | E2001 | E2001 |
+| `aes::aes128_gcm_seal`, `kdf::make_record_nonce`, `p256::p256_generator` | E2001 | E2001 |
+| `wire::decode_certificate_request`, `record::alpn_name`, `handshake::run_client_handshake`, `rattle_tls::connect_with_config` | E2001 | E2001 |
+
+Names before `::` abbreviate `rattle_tls_<crate>` except for the facade `rattle_tls`. E2001 stops execution before compilation. Keep policy intact. Run `maraca audit --frozen --json` after adding your calls and check that the functions appear in `called_fns`. An empty inventory is inconclusive, especially for methods.
+
+Add `rattle_tls` from [maraca.dev](https://maraca.dev). The following snippets illustrate the API; installation alone does not establish that the examples will run under default policy.
 
 ```sh
 maraca add rattle_tls
