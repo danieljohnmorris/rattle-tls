@@ -1,4 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+-- Portions Copyright 2026 Anthropic PBC. From Rattle's Numbers/Integers/Wide.antt:
+-- byte_below retained, big_below renamed to big-mod and rotation adapted to 32 bits.
+-- For this and the rattle-web material see ../NOTICE.
 --
 -- Lemmas on the SHA-256 spec (specs/Lib.antt) and on 32-bit words, used by the answers in Lib.antt.
 from Prim.Native.Nat use bit_or, suc, zero

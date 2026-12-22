@@ -26,6 +26,9 @@ We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide]
 [Claims Table](docs/claims.md) |
 [Security Policy](SECURITY.md)
 
+[Production SHA-256 verification](docs/proofs.md#production-sha-256) checks the
+actual library against a functional model. [Reproduce it on Linux](CONTRIBUTING.md#production-sha-256).
+
 # Approach
 
 `rattle-tls` aims to make safe TLS 1.3 defaults require no configuration, and to refuse obsolete protocol versions and unverified connections unless the caller explicitly opts out.

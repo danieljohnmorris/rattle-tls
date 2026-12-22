@@ -2,6 +2,10 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## Unreleased
+
+- Nicolas Claverie's production SHA-256 contracts and AnTT proof, checked on Linux with eleven negative controls. See [proof scope](docs/proofs.md#production-sha-256).
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

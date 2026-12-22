@@ -1,29 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Proved build of `crates/crypto` with the pinned anthropics/rattle toolchain, and its negative controls.
-
-The crate's contracts (`src/sha256.rt`), spec (`specs/`) and proofs (`proofs/`) are checked by a proved
-`bazel build` of the crate inside a checkout of anthropics/rattle at `RATTLE_REV` (toolchain/pin.env).
-
-    python3 scripts/prove_crypto.py --rattle PATH/TO/anthropics-rattle/rattle [--negative]
-
-With `--negative`, each mutation below is applied to a copy of the crate, and the proved build must refuse
-it at the crate's proof check (its theorem, or a goal that its proofs leave open). No mutation touches the
-checkout.
-"""
+"""Check the production crypto library and its optional SHA-256 refusal cases."""
 
 import argparse
+import hashlib
+import json
 import os
-import shlex
-import shutil
-import subprocess
-import sys
 from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 CRATE = ROOT / "crates" / "crypto"
-PACKAGE = "rattle_tls_crypto_check"
-TARGET = f"//{PACKAGE}:rattle_tls_crypto"
+TARGET = "//crates/crypto:rattle_tls_crypto"
 
 # (label, file under crates/crypto, old text, new text): each must make the proved build fail.
 MUTATIONS = [
@@ -41,83 +34,168 @@ MUTATIONS = [
 ]
 
 
-def pinned_rev() -> str:
-    for line in (ROOT / "toolchain" / "pin.env").read_text(encoding="utf-8").splitlines():
-        if line.startswith("RATTLE_REV="):
-            return line.split("=", 1)[1].strip()
-    raise SystemExit("error: RATTLE_REV missing from toolchain/pin.env")
+# The declaration containing the AnTT error, not its (unstable) line number.
+OBLIGATIONS = {
+    "sha256-round-constant": "sha256_compress-loop-r-preserved",
+    "sha256-initial-hash": "sha256-loop-off-init",
+    "sha256-bsig0-rotation": "sha256_compress-loop-r-preserved",
+    "sha256-ssig0-shift": "sha256_compress-loop-wi-preserved",
+    "sha256-ch-not": "sha256_compress-loop-r-preserved",
+    "sha256-schedule-tap": "sha256_compress-loop-wi-preserved",
+    "sha256-length-field-offset": "sha256-loop-k-init",
+    "sha256-padding-marker": "sha256-loop-k-init",
+    "sha256-length-bits": "sha256-returns",
+    "sha256-final-add": "sha256_compress-returns",
+    "sha256-digest-byte-order": "sha256-loop-j-preserved",
+}
 
 
-def check_pin(rattle: Path) -> None:
-    rev = subprocess.run(["git", "-C", str(rattle), "rev-parse", "HEAD"], capture_output=True, text=True)
-    want = pinned_rev()
-    if rev.returncode != 0:
-        print(f"[prove-crypto] note: {rattle} is not a git checkout; cannot confirm it is {want}", flush=True)
-    elif rev.stdout.strip() != want:
-        raise SystemExit(f"error: {rattle} is at {rev.stdout.strip()}, toolchain/pin.env pins {want}")
+def rejected(status: int, output: str, name: str, declarations: list[str]) -> bool:
+    if status != 1:
+        return False
+    errors = [line.strip() for line in output.splitlines() if line.lstrip().startswith("ERROR:")]
+    action = f"Checking the theorem of {TARGET} failed: (Exit 1):"
+    if len(errors) != 2 or action not in errors[0] or errors[1] != "ERROR: Build did NOT complete successfully":
+        return False
+    diagnostics = [line.strip() for line in output.splitlines() if line.lstrip().startswith("error:")]
+    locations = re.findall(r"^\s*--> crates/crypto/proofs/Lib\.antt:(\d+):\d+$", output, re.M)
+    count = len(diagnostics)
+    if not count or len(locations) != count or not re.search(rf"^found {count} errors?$", output, re.M):
+        return False
+    for diagnostic, line in zip(diagnostics, locations):
+        mismatch = (diagnostic.startswith("error: computed as far as they go, the two types ")
+                    and "(expected)" in diagnostic and "(found)" in diagnostic)
+        if not (mismatch or diagnostic.endswith("`grind` found no proof.")):
+            return False
+        row = int(line)
+        if not 1 <= row <= len(declarations) or declarations[row - 1] != OBLIGATIONS[name]:
+            return False
+    return True
 
 
-def stage(rattle: Path, mutation=None) -> None:
-    dest = rattle / PACKAGE
-    if dest.exists():
-        shutil.rmtree(dest)
-    for part in ("src", "specs", "proofs"):
-        shutil.copytree(CRATE / part, dest / part)
-    # Inside the rattle module itself, `@rattle//` is spelled `//`.
-    build_file = (CRATE / "BUILD.bazel").read_text(encoding="utf-8").replace("@rattle//", "//")
-    (dest / "BUILD.bazel").write_text(build_file, encoding="utf-8")
-    if mutation:
-        _, rel, old, new = mutation
-        path = dest / rel
-        text = path.read_text(encoding="utf-8")
-        assert text.count(old) == 1, f"mutation target must occur once: {mutation[0]}"
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+def proof_declarations(text: str) -> list[str]:
+    result = []
+    current = ""
+    for line in text.splitlines():
+        if line.startswith("pub "):
+            current = line.split()[1].removeprefix("sha256-")
+        result.append(current)
+    return result
 
 
-def build(rattle: Path, bazel: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([*bazel, "build", TARGET], cwd=rattle, capture_output=True, text=True)
+def digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--rattle", type=Path, default=Path(os.environ.get("RATTLE_DIR", ROOT / ".rattle" / "rattle")),
-                    help="the rattle/ folder of an anthropics/rattle checkout at RATTLE_REV")
-    ap.add_argument("--bazel", default=os.environ.get("BAZEL", "bazel"), help="bazel command, with startup options")
-    ap.add_argument("--negative", action="store_true")
-    args = ap.parse_args()
-    rattle = args.rattle.resolve()
-    bazel = shlex.split(args.bazel)
-    check_pin(rattle)
-    try:
-        stage(rattle)
-        res = build(rattle, bazel)
-        if res.returncode != 0:
-            print(res.stdout + res.stderr, file=sys.stderr)
-            print("[prove-crypto] FAIL: proved build of rattle_tls_crypto failed", file=sys.stderr)
-            return 1
-        print("[prove-crypto] PASS: proved build of rattle_tls_crypto", flush=True)
-        if args.negative:
-            failed = 0
-            for mutation in MUTATIONS:
-                stage(rattle, mutation)
-                res = build(rattle, bazel)
-                out = res.stdout + res.stderr
-                if res.returncode != 0 and (f"Checking the theorem of {TARGET}" in out or "goals that" in out):
-                    print(f"[prove-crypto] PASS: mutation `{mutation[0]}` refused by the proof check", flush=True)
-                elif res.returncode != 0:
-                    print(f"[prove-crypto] FAIL: mutation `{mutation[0]}` failed outside the proof check", file=sys.stderr)
-                    print(out, file=sys.stderr)
-                    failed += 1
-                else:
-                    print(f"[prove-crypto] FAIL: mutation `{mutation[0]}` was accepted", file=sys.stderr)
-                    failed += 1
-            if failed:
-                return 1
-            print(f"[prove-crypto] PASS: all {len(MUTATIONS)}/{len(MUTATIONS)} negative mutations refused")
-        return 0
-    finally:
-        shutil.rmtree(rattle / PACKAGE, ignore_errors=True)
+def check_pin(rattle: Path, bazel: Path) -> None:
+    pins = dict(line.split("=", 1) for line in (ROOT / "toolchain/pin.env").read_text().splitlines()
+                if line and not line.startswith("#"))
+    git = ["git", "-C", rattle]
+    rev = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True, timeout=30).strip()
+    if rev != pins["RATTLE_REV"]:
+        raise SystemExit(f"Expected Rattle {pins['RATTLE_REV']}, found {rev}")
+    subprocess.run([*git, "diff", "--exit-code", "--stat", "HEAD", "--", ".."], check=True, timeout=30)
+    print(f"Rattle source {rev}", flush=True)
+    for path, key in [(bazel, "BAZEL_SHA"), (rattle / "build/rattle", "RATTLE_BINARY_SHA")]:
+        if not os.access(path, os.X_OK) or not path.is_file() or digest(path) != pins[key]:
+            raise SystemExit(f"Missing, non-executable or wrong SHA-256: {path}")
+        print(f"{key}={pins[key]}", flush=True)
+
+
+def mutate(source: str, mutation: tuple[str, str, str, str]) -> str:
+    name, _, old, new = mutation
+    if source.count(old) != 1 or old == new:
+        raise SystemExit(f"{name}: expected one live mutation site")
+    return source.replace(old, new, 1)
+
+
+def build(work: Path, bazel: Path, timeout: int) -> tuple[int, str]:
+    cmd = [bazel, "--batch", "--ignore_all_rc_files", f"--output_base={work.parent}/output",
+           "build", "--define=checked=off", "--jobs=4", "--color=no", "--noshow_progress",
+           "--aspects=//:proof_policy.bzl%require_full_proof", TARGET]
+    with subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, start_new_session=True) as proc:
+        try:
+            output, _ = proc.communicate(timeout=timeout)
+        except BaseException:
+            # Batch mode keeps the server in this invocation's process group.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+        return proc.returncode, output
+
+
+def require_proof(work: Path) -> None:
+    for step in ("theorem", "typing"):
+        artifact = work / "bazel-bin/crates/crypto" / f"rattle_tls_crypto.{step}"
+        if not artifact.is_file() or not artifact.stat().st_size:
+            raise SystemExit(f"Missing or empty proof output: {artifact}")
+        print(f"{step}: {artifact.stat().st_size} bytes", flush=True)
+
+
+def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
+    work.mkdir()
+    (work / "MODULE.bazel").write_text(
+        'bazel_dep(name = "rattle")\n'
+        f'local_path_override(module_name = "rattle", path = {json.dumps(str(rattle))})\n'
+    )
+    (work / "BUILD.bazel").touch()
+    shutil.copyfile(ROOT / "scripts/proof_policy.bzl", work / "proof_policy.bzl")
+    package = work / "crates/crypto"
+    shutil.copytree(CRATE, package)
+    path = package / "src/sha256.rt"
+    source = path.read_text()
+
+    def positive(label: str) -> None:
+        print(f"{label}: {TARGET} sha256.rt={digest(path)}", flush=True)
+        status, output = build(work, bazel, 2100)
+        print(output, flush=True)
+        if status:
+            raise SystemExit(f"{label}: proof build failed ({status})")
+        require_proof(work)
+
+    positive("baseline")
+    if not negative:
+        return
+    declarations = proof_declarations((package / "proofs/Lib.antt").read_text())
+    if len(MUTATIONS) != 11 or {m[0] for m in MUTATIONS} != OBLIGATIONS.keys():
+        raise SystemExit("Incomplete SHA-256 control set")
+    for mutation in MUTATIONS:
+        name, rel, _, _ = mutation
+        if package / rel != path:
+            raise SystemExit(f"Unexpected mutation file: {rel}")
+        path.write_text(mutate(source, mutation))
+        print(f"{name}: sha256.rt={digest(path)}", flush=True)
+        start = time.monotonic()
+        status, output = build(work, bazel, 300)
+        if not rejected(status, output, name, declarations):
+            print(output, flush=True)
+            raise SystemExit(f"{name}: expected a specific theorem rejection, got exit {status}")
+        print(f"{name}: refused in {OBLIGATIONS[name]} ({time.monotonic() - start:.1f}s)", flush=True)
+    path.write_text(source)
+    positive("restored")
+    print(f"Verified {len(MUTATIONS)} refusals and restored production proof")
+
+
+def terminate(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rattle", type=Path, default=os.environ.get("RATTLE_DIR", ROOT / ".rattle/rattle"))
+    parser.add_argument("--bazel", type=Path, default=os.environ.get("BAZEL", ROOT / "build/downloads/bazel"))
+    parser.add_argument("--negative", action="store_true")
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, terminate)
+    rattle, bazel = args.rattle.resolve(), args.bazel.resolve()
+    check_pin(rattle, bazel)
+    with tempfile.TemporaryDirectory(prefix="rattle-sha256-") as tmp:
+        verify(Path(tmp) / "workspace", rattle, bazel, args.negative)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

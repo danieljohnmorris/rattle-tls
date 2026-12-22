@@ -3,7 +3,7 @@
 -- SHA-256 as a function on lists of bytes, as FIPS 180-4 states it (sections 4.1.2, 4.2.2, 5.1.1,
 -- 5.3.3, 6.2). Words are naturals below 2^32, bytes naturals below 256. Adapted from the spec of
 -- github.com/hikashop-nicolas/rattle-web (MIT), with the message schedule W(t) written over t as
--- in 6.2.2 step 1, to follow this crate's code.
+-- in 6.2.2 step 1, to follow this crate's code. See ../NOTICE for the MIT notice.
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
