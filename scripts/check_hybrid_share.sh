@@ -13,7 +13,13 @@ check_pin(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
 ' "$rattle" "$bazel"
 tmp=$(realpath "${TMPDIR:-/tmp}")
 work=$(mktemp -d -p "$tmp")
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+    # Bazel seals tree artifacts, including the theorem and typing caches.
+    # Only change directories we own; never follow external repository links.
+    find -P "$work" -type d ! -perm -u+w -exec chmod u+w {} +
+    rm -rf "$work"
+}
+trap cleanup EXIT
 export TMPDIR="$work"
 cd "$work"
 mkdir app
