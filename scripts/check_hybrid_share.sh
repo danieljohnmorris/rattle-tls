@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise unpacked candidate seeds as separate Bazel modules, not monorepo paths.
 set -euo pipefail
+unset CDPATH
 root=$(cd "$(dirname "$0")/.." && pwd)
 rattle=$(realpath "${RATTLE_DIR:-"$root/.rattle/rattle"}")
 bazel=$(realpath "${BAZEL:-"$root/build/downloads/bazel"}")

@@ -72,7 +72,13 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/setup_linux.sh
-      - run: bash scripts/check_hybrid_share.sh
+      - name: Verify standalone seeds and workspace isolation
+        run: |
+          mkdir -p build/isolation/{app,consumer,tmp}
+          CDPATH="$PWD/build/isolation" TMPDIR=build/isolation/tmp \
+            BAZEL=build/downloads/bazel RATTLE_DIR=.rattle/rattle \
+            bash scripts/check_hybrid_share.sh
+          rmdir build/isolation/{app,consumer,tmp}
 
   antt-proofs:
     name: Official AnTT Proof Check (anthropics/rattle)
