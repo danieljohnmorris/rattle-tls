@@ -6,7 +6,7 @@ kind = "lib"
 description = "Canonical DER ECDSA P-256/P-384 and RSA-PKCS#1/PSS signature verification in Rattle."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-tls"
-keywords = ["tls", "tls13", "antt", "verified", "constant-time"]
+keywords = ["ecdsa", "p256", "p384", "rsa", "signature", "verification"]
 
 [toolchain]
 rattle = "0.1.0"
