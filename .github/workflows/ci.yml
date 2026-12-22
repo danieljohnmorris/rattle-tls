@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Include stacked contributions targeting an open feature branch.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -106,6 +106,8 @@ jobs:
             python3 scripts/build.py --upstream --layers crypto --target x86_64-linux "tests/$test.rt" -o "build/$test"
             "build/$test"
           done
+      - name: Run the standalone signature example and offline verification cases
+        run: python3 scripts/test_seed.py sig
       - name: Check production contracts, kernel verdicts and negative controls
         run: python3 scripts/verify_linux.py
       - name: Run the candidate ML-KEM seeds as isolated modules (not a proof)

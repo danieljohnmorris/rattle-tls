@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Exercise candidate sources in separate Bazel modules, not the monorepo."""
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def stage_seed(work: Path, name: str, version: str) -> None:
+    source = ROOT / 'crates' / name
+    manifest = tomllib.loads((source / 'Seed.toml').read_text())
+    seed = manifest['seed']
+    expected = {} if name == 'crypto' else {'rattle_tls_crypto': f'^{version}'}
+    if (seed['name'] != f'rattle_tls_{name}' or seed['kind'] != 'lib'
+            or seed['version'] != version or manifest['dependencies'] != expected):
+        raise ValueError(f'Unexpected {name} seed identity or dependencies: expected {version}, {expected}')
+    dest = work / name
+    shutil.copytree(source, dest)
+    (dest / 'MODULE.bazel').write_text(
+        f'module(name = "rattle_tls_{name}")\nbazel_dep(name = "rattle")\n'
+        + ''.join(f'bazel_dep(name = "{dep}")\n' for dep in manifest['dependencies'])
+    )
+
+
+def run(work: Path, name: str, fixtures: Path | None) -> None:
+    app = work / 'app'
+    app.mkdir()
+    version = tomllib.loads((ROOT / 'Seed.toml').read_text())['seed']['version']
+    for seed in ('crypto', name):
+        stage_seed(work, seed, version)
+    # Only the seed under test is visible to the consumer. Crypto is transitive.
+    (app / 'MODULE.bazel').write_text(
+        'bazel_dep(name = "rattle")\n'
+        f'bazel_dep(name = "rattle_tls_{name}")\n'
+        f'local_path_override(module_name = "rattle", path = "{ROOT}/.rattle/rattle")\n'
+        f'local_path_override(module_name = "rattle_tls_{name}", path = "../{name}")\n'
+        'local_path_override(module_name = "rattle_tls_crypto", path = "../crypto")\n'
+    )
+    programs = {f'{name}_demo': ROOT / 'examples' / name / 'src/main.rt'}
+    if name == 'sig':
+        programs['test_sig'] = ROOT / 'tests/test_sig.rt'
+        (app / 'tests/fixtures').mkdir(parents=True)
+        vectors = (ROOT / 'tests/fixtures/signatures.txt').read_bytes()
+        if hashlib.sha256(vectors).hexdigest() != '2482b4fc47b9945a4903e1877c73bf0093f51859129e6b0620d7bcf04c70ca37':
+            raise ValueError('Signature fixture changed. Check its provenance and reference results.')
+        (app / 'tests/fixtures/signatures.txt').write_bytes(vectors)
+    for target, source in programs.items():
+        package = app / target
+        (package / 'src').mkdir(parents=True)
+        shutil.copyfile(source, package / 'src/main.rt')
+        (package / 'BUILD.bazel').write_text(
+            'load("@rattle//bazel:rules.bzl", "rattle_binary")\n'
+            f'rattle_binary(name = "{target}", proved = False, '  # Runtime checks only.
+            f'deps = ["@rattle//library/std", "@rattle_tls_{name}//:rattle_tls_{name}"])\n'
+        )
+    subprocess.run([ROOT / 'build/downloads/bazel', '--batch', '--ignore_all_rc_files',
+                    f'--output_base={work}/output', 'build', '--jobs=4',
+                    *(f'//{target}:{target}' for target in programs)], cwd=app, check=True)
+    for target in programs:
+        subprocess.run([app / 'bazel-bin' / target / target], cwd=fixtures or app, check=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('name', choices=['sig', 'mlkem'])
+    parser.add_argument('--fixtures', type=Path)
+    args = parser.parse_args()
+    if (args.name == 'mlkem') != (args.fixtures is not None):
+        parser.error('Only mlkem needs --fixtures. Run bash scripts/test_mlkem.sh.')
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as temp:
+        run(Path(temp), args.name, args.fixtures)
