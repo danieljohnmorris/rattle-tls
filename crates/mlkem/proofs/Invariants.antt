@@ -1,0 +1,20 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌≤◌, ◌%◌
+from Rattle.rattle_tls_mlkem.crate.given use kem-encode_12-given, kem-mlkem768_keygen-given
+
+-- Each pair contributes exactly three bytes, preserving the original prefix length.
+abbrev pub kem-encode_12 {𝓁} : kem-encode_12-given {𝓁, _}
+kem-encode_12 = record {
+  loop-i = λ now. (now.i ≤ 256) × (now.i % 2 ≡ 0)
+      × (2 * length now.out.old ≡ 2 * length now.args.out.old + 3 * now.i);
+}
+
+-- The public key starts with three 384-byte encodings before the 32-byte seed.
+abbrev pub kem-mlkem768_keygen {𝓁} : kem-mlkem768_keygen-given {𝓁, _}
+kem-mlkem768_keygen = record {
+  loop-i = λ now. (now.i ≤ 3) × (length now.ek ≡ 384 * now.i);
+}

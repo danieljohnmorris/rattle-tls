@@ -63,6 +63,17 @@ jobs:
           free -h
           /usr/bin/time -v python3 scripts/prove_crypto.py --negative
 
+  standalone-mlkem:
+    name: Standalone ML-KEM library proofs and hybrid exchange
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/setup_linux.sh
+      - run: bash scripts/check_hybrid_share.sh
+
   antt-proofs:
     name: Official AnTT Proof Check (anthropics/rattle)
     needs: manifests-and-budgets
