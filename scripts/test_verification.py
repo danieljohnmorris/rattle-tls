@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from check_antt_specs import rejected_alert
 from prove import mutations, rejected_goal
+from site_kit import parse_crate_apis
 from test_seed import check_profiles, compatible, stage_certificates, stage_seed
 from verify_linux import libraries, require_proof
 
@@ -72,6 +73,15 @@ class VerificationTests(unittest.TestCase):
         for incomplete in (names[1:], names[1:] + [names[-1]]):
             with self.assertRaisesRegex(ValueError, 'profiles'):
                 check_profiles(root, ''.join(f'Checked profile: {n}\n' for n in incomplete))
+
+    def test_api_paths_distinguish_module_helpers_from_reexports(self):
+        root = Path(__file__).resolve().parents[1]
+        [api] = parse_crate_apis(root, [('x509', 'rattle_tls_x509')])
+        names = {item['name'] for item in api['items']}
+        self.assertIn('der::tlv_bytes', names)
+        self.assertIn('der::tlv_raw', names)
+        self.assertIn('read_tlv', names)
+        self.assertIn('RootCertStore::verify_chain', names)
 
     def test_focused_build_excludes_unrelated_crates(self):
         self.assertEqual(libraries('crypto'), ['crypto'])

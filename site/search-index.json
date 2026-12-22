@@ -1996,16 +1996,16 @@
   },
   {
     "kind": "api",
-    "title": "rattle_tls_x509::tlv_bytes",
+    "title": "rattle_tls_x509::der::tlv_bytes",
     "meta": "fn in crates/x509/src/der.rt",
-    "href": "api.html#rattle-tls-x509-tlv-bytes",
+    "href": "api.html#rattle-tls-x509-der-tlv-bytes",
     "text": "pub fn tlv_bytes<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
   },
   {
     "kind": "api",
-    "title": "rattle_tls_x509::tlv_raw",
+    "title": "rattle_tls_x509::der::tlv_raw",
     "meta": "fn in crates/x509/src/der.rt",
-    "href": "api.html#rattle-tls-x509-tlv-raw",
+    "href": "api.html#rattle-tls-x509-der-tlv-raw",
     "text": "pub fn tlv_raw<'a>(data: &'a [u8], t: DerTlv) -> &'a [u8] "
   },
   {
