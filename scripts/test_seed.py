@@ -32,6 +32,8 @@ def stage_seed(work: Path, name: str, version: str) -> None:
     if seed['name'] != f'rattle_tls_{name}' or seed['kind'] != 'lib' or seed['version'] != version:
         raise ValueError(f'Expected rattle_tls_{name} library at {version}')
     deps = manifest['dependencies']
+    if not isinstance(deps, dict):
+        raise ValueError(f'Expected a [dependencies] table for {name}')
     if name == 'crypto':
         if deps:
             raise ValueError(f'Unexpected crypto dependencies: {deps}')
