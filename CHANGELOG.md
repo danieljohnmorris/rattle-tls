@@ -4,6 +4,8 @@ All notable changes to `rattle-tls` are documented in this file.
 
 ## Unreleased
 
+- Fixed Bazel dependency labels for `wire`, `kdf`, `p256`, `record`, `handshake` and the `rattle_tls` facade when built as separate seed modules. This does not add functional contracts or change Maraca application policy.
+
 - Made `rattle_tls_x509` usable as a separate Bazel module. Added a [standalone certificate guide](docs/x509.md), a P-384 server example and offline server and client checks against public certificates.
 - Added a [standalone P-384 example](docs/sig.md) and offline ECDSA and RSA verification cases. CI now builds the signature seed outside the monorepo as well as inside it.
 - Added Linux contract checks, standalone kernel verdicts and offline crypto tests to CI, including SHA-256 padding and long-message vectors.
