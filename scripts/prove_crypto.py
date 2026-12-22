@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check the production crypto library and its optional SHA-256 refusal cases."""
+"""Check the production crypto library and its SHA-256 and X25519 refusal cases."""
 
 import argparse
 import hashlib
@@ -31,6 +31,11 @@ MUTATIONS = [
     ("sha256-length-bits", "src/sha256.rt", "(data.len() as u64).wrapping_mul(8)", "(data.len() as u64).wrapping_mul(7)"),
     ("sha256-final-add", "src/sha256.rt", "st[7] = st[7].wrapping_add(h);", "st[7] = st[7].wrapping_add(g);"),
     ("sha256-digest-byte-order", "src/sha256.rt", "out[o] = b[0]; out[o + 1] = b[1];", "out[o] = b[1]; out[o + 1] = b[0];"),
+    ("x25519-base", "src/curve25519.rt", "base[0] = 9;", "base[0] = 8;"),
+    ("x25519-ladder", "src/curve25519.rt", "fe_from_u64(121_665)", "fe_from_u64(121_664)"),
+    ("x25519-scan", "src/curve25519.rt", "acc |= x[i];", "acc |= x[i] & 127;"),
+    ("x25519-reject", "src/curve25519.rt", "if ct_is_zero_32(&shared)", "if !ct_is_zero_32(&shared)"),
+    ("x25519-value", "src/curve25519.rt", "else { Some(shared) }", "else { Some(*scalar) }"),
 ]
 
 
@@ -47,6 +52,11 @@ OBLIGATIONS = {
     "sha256-length-bits": "sha256-returns",
     "sha256-final-add": "sha256_compress-returns",
     "sha256-digest-byte-order": "sha256-loop-j-preserved",
+    "x25519-base": "curve25519-x25519_public_key-returns",
+    "x25519-ladder": "curve25519-x25519-loop-t-preserved",
+    "x25519-scan": "curve25519-ct_is_zero_32-loop-i-preserved",
+    "x25519-reject": "curve25519-x25519_checked-returns",
+    "x25519-value": "curve25519-x25519_checked-returns",
 }
 
 
@@ -63,7 +73,8 @@ def rejected(status: int, output: str, name: str, declarations: list[str]) -> bo
         return False
     for block in diagnostics:
         diagnostic, _, details = block.partition("\n")
-        location = re.match(r"\s*--> crates/crypto/proofs/Lib\.antt:(\d+):\d+\n", details)
+        module = "Curve" if name.startswith("x25519-") else "Lib"
+        location = re.match(rf"\s*--> crates/crypto/proofs/{module}\.antt:(\d+):\d+\n", details)
         if not location or "`grind` stopped" in block:
             return False
         mismatch = (diagnostic.startswith("computed as far as they go, the two types ")
@@ -72,7 +83,18 @@ def rejected(status: int, output: str, name: str, declarations: list[str]) -> bo
         focused = (name == "sha256-length-bits" and "under `only`" in diagnostic
                    and details.count("`grind` found no proof.") == 1
                    and "k.wrapping_mul-bits.result ≡ 8 * n % 2 ^ 64" in details)
-        if not (mismatch or focused or diagnostic.endswith("`grind` found no proof.")):
+        if module == "Curve":
+            if name == "x25519-base":
+                expected = mismatch and "`9` (expected)" in diagnostic and "`8` (found)" in diagnostic
+            elif name in {"x25519-scan", "x25519-ladder"}:
+                target = "aggregate k.args.x.now" if name == "x25519-scan" else "ladder (set"
+                expected = "`cc`: the equations do not join" in details and f"to `{target}" in details
+            else:
+                expected = ("`grind_qf` finds no proof" in diagnostic
+                            and "checked k.args.scalar.now k.args.u_bytes.now" in details)
+        else:
+            expected = mismatch or focused or diagnostic.endswith("`grind` found no proof.")
+        if not expected:
             return False
         row = int(location[1])
         if not 1 <= row <= len(declarations) or declarations[row - 1] != OBLIGATIONS[name]:
@@ -164,11 +186,11 @@ def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
     shutil.copyfile(ROOT / "scripts/proof_policy.bzl", work / "proof_policy.bzl")
     package = work / "crates/crypto"
     shutil.copytree(CRATE, package)
-    path = package / "src/sha256.rt"
-    source = path.read_text()
+    modules = {"sha256": "Lib", "curve25519": "Curve"}
 
     def positive(label: str) -> None:
-        print(f"{label}: {TARGET} sha256.rt={digest(path)}", flush=True)
+        hashes = " ".join(f"{key}.rt={digest(package / 'src' / (key + '.rt'))}" for key in modules)
+        print(f"{label}: {TARGET} {hashes}", flush=True)
         status, output = build(work, bazel, 2100)
         print(output, flush=True)
         if status:
@@ -178,22 +200,28 @@ def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
     positive("baseline")
     if not negative:
         return
-    declarations = proof_declarations((package / "proofs/Lib.antt").read_text())
-    if len(MUTATIONS) != 11 or {m[0] for m in MUTATIONS} != OBLIGATIONS.keys():
-        raise SystemExit("Incomplete SHA-256 control set")
+    declarations = {f"src/{key}.rt": proof_declarations((package / f"proofs/{module}.antt").read_text())
+                    for key, module in modules.items()}
+    if (len(MUTATIONS) != 16 or sum(m[1] == "src/sha256.rt" for m in MUTATIONS) != 11
+            or {m[0] for m in MUTATIONS} != OBLIGATIONS.keys()):
+        raise SystemExit("Incomplete SHA-256 or X25519 control set")
     for mutation in MUTATIONS:
         name, rel, _, _ = mutation
-        if package / rel != path:
+        if rel not in declarations:
             raise SystemExit(f"Unexpected mutation file: {rel}")
+        path = package / rel
+        source = path.read_text()
         path.write_text(mutate(source, mutation))
-        print(f"{name}: sha256.rt={digest(path)}", flush=True)
+        print(f"{name}: {path.name}={digest(path)}", flush=True)
         start = time.monotonic()
-        status, output = build(work, bazel, 300)
-        if not rejected(status, output, name, declarations):
+        try:
+            status, output = build(work, bazel, 300)
+        finally:
+            path.write_text(source)
+        if not rejected(status, output, name, declarations[rel]):
             print(output, flush=True)
             raise SystemExit(f"{name}: expected a specific theorem rejection, got exit {status}")
         print(f"{name}: refused in {OBLIGATIONS[name]} ({time.monotonic() - start:.1f}s)", flush=True)
-    path.write_text(source)
     positive("restored")
     print(f"Verified {len(MUTATIONS)} refusals and restored production proof")
 

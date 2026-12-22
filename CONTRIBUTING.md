@@ -39,7 +39,8 @@ checked `rattle/build/rattle` executable.
 The driver uses a new temporary workspace and output base, ignores Bazel RC files
 and shares local actions only within this run. It checks the production library,
 changes one implementation expression at a time, requires the corresponding proof
-diagnostic eleven times, then rechecks the original. Omitting `--negative` only
+diagnostic for eleven SHA-256 and five [X25519](docs/proofs.md#production-x25519)
+changes, then rechecks the original. Omitting `--negative` only
 checks the positive build. A timeout, crash or unexpected diagnostic is a failure.
 Keep specifications in the crate's `specs/`, proofs and invariants in `proofs/`,
 and add targeted refusal cases with each new functional claim. See [scope](docs/proofs.md#production-sha-256).

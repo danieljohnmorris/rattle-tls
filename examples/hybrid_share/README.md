@@ -41,7 +41,22 @@ source ML-KEM seed and the registry crypto dependency, not a new registry releas
 The application audit checks the hybrid API. Running `maraca verify` inside
 the ML-KEM seed itself checks a different boundary: the calls to
 `x25519_public_key` and `x25519_checked` in crypto 0.5.0 lack functional
-postconditions. This blocks the default publication preflight.
+postconditions. This checkout includes both [provider contracts](../../docs/proofs.md#production-x25519).
+The ML-KEM release must require a crypto release containing those contracts.
+To verify the pair locally without changing either checkout or the registry:
+
+```sh
+repo="$PWD"
+pair=$(mktemp -d)
+cp -R "$repo/crates/crypto" "$repo/crates/mlkem" "$pair/"
+cd "$pair/mlkem"
+sed 's|^rattle_tls_crypto = .*|rattle_tls_crypto = { path = "../crypto" }|' Seed.toml > Seed.local
+mv Seed.local Seed.toml
+maraca verify --json
+cd "$repo"
+```
+
+To test the application boundary against the registry crypto dependency:
 
 ```sh
 repo="$PWD"

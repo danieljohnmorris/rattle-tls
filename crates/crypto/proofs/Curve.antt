@@ -1,0 +1,255 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Curve {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rattle_tls_crypto.crate.needs {𝓁} as needs
+from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use elem-get
+from Rattle.rattle_tls_crypto.specs.Curve use carry, add, sub, mul, squares, square, pow22523, inverse,
+    decode, encode, swap, aggregate, at, step, digit, ladder, clamp, coordinate, x25519
+from RattleGenerated.Prelude use List, length, [], ◌∷◌, ℕ, ◌≡◌, refl, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌++◌, bit_and, bit_or, bit_xor
+from Prim.Native.Nat use suc
+from std.Path use ap, sym, ◌∙◌
+from native.List use elements, lengths, set, set-set, get_or, take, drop
+from std.List use append_assoc
+
+-- A field value has exactly five limbs. Expose its spine so the fixed-index
+-- updates in the carry chain reduce without any hypotheses about limb values.
+five : (xs : List ℕ) → length xs ≡ 5 → xs ≡ [ at xs 0, at xs 1, at xs 2, at xs 3, at xs 4 ]
+five [] h = absurd (omega only (h))
+five (_ ∷ []) h = absurd (omega only (h))
+five (_ ∷ _ ∷ []) h = absurd (omega only (h))
+five (_ ∷ _ ∷ _ ∷ []) h = absurd (omega only (h))
+five (_ ∷ _ ∷ _ ∷ _ ∷ []) h = absurd (omega only (h))
+five (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ []) _ = refl
+five (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) h = absurd (omega only (h))
+
+pub curve25519-fe_carry-returns : needs.curve25519-fe_carry-returns-goal
+unfolding carry
+curve25519-fe_carry-returns k =
+    grind (five k.args.f.l k.ranges.f-l-length, k.ranges.f-l-length, elements, lengths, elem-get k.args.f.l 0 _ k.element-f-l.is, k.c.is,
+      elem-get _ 1 _ k.element-f-l-2.is, k.wrapping_add-l.ensures.value,
+      elem-get _ 1 _ k.element-f-l-3.is, k.c-2.is, elem-get _ 2 _ k.element-f-l-4.is,
+      k.wrapping_add-l-2.ensures.value, elem-get _ 2 _ k.element-f-l-5.is, k.c-3.is,
+      elem-get _ 3 _ k.element-f-l-6.is, k.wrapping_add-l-3.ensures.value,
+      elem-get _ 3 _ k.element-f-l-7.is, k.c-4.is, elem-get _ 4 _ k.element-f-l-8.is,
+      k.wrapping_add-l-4.ensures.value, elem-get _ 4 _ k.element-f-l-9.is, k.c-5.is,
+      elem-get _ 0 _ k.element-f-l-10.is, k.wrapping_mul.ensures.value,
+      k.wrapping_add-l-5.ensures.value, elem-get _ 0 _ k.element-f-l-11.is, k.c-6.is,
+      elem-get _ 1 _ k.element-f-l-12.is, k.wrapping_add-l-6.ensures.value)
+
+pub curve25519-fe_add-returns : needs.curve25519-fe_add-returns-goal
+unfolding add
+curve25519-fe_add-returns k =
+    cc (elem-get k.args.a.l 0 _ k.element-a-l.is, elem-get k.args.b.l 0 _ k.element-b-l.is, k.wrapping_add.ensures.value,
+      elem-get k.args.a.l 1 _ k.element-a-l-2.is, elem-get k.args.b.l 1 _ k.element-b-l-2.is,
+      k.wrapping_add-2.ensures.value, elem-get k.args.a.l 2 _ k.element-a-l-3.is,
+      elem-get k.args.b.l 2 _ k.element-b-l-3.is, k.wrapping_add-3.ensures.value,
+      elem-get k.args.a.l 3 _ k.element-a-l-4.is, elem-get k.args.b.l 3 _ k.element-b-l-4.is,
+      k.wrapping_add-4.ensures.value, elem-get k.args.a.l 4 _ k.element-a-l-5.is,
+      elem-get k.args.b.l 4 _ k.element-b-l-5.is, k.wrapping_add-5.ensures.value, k.fe_carry.ensures.value)
+
+pub curve25519-fe_sub-returns : needs.curve25519-fe_sub-returns-goal
+unfolding sub
+curve25519-fe_sub-returns k =
+    cc (elem-get k.args.a.l 0 _ k.element-a-l.is, k.wrapping_add.ensures.value, elem-get k.args.b.l 0 _ k.element-b-l.is,
+      k.wrapping_sub.ensures.value, elem-get k.args.a.l 1 _ k.element-a-l-2.is,
+      k.wrapping_add-2.ensures.value, elem-get k.args.b.l 1 _ k.element-b-l-2.is,
+      k.wrapping_sub-2.ensures.value, elem-get k.args.a.l 2 _ k.element-a-l-3.is,
+      k.wrapping_add-3.ensures.value, elem-get k.args.b.l 2 _ k.element-b-l-3.is,
+      k.wrapping_sub-3.ensures.value, elem-get k.args.a.l 3 _ k.element-a-l-4.is,
+      k.wrapping_add-4.ensures.value, elem-get k.args.b.l 3 _ k.element-b-l-4.is,
+      k.wrapping_sub-4.ensures.value, elem-get k.args.a.l 4 _ k.element-a-l-5.is,
+      k.wrapping_add-5.ensures.value, elem-get k.args.b.l 4 _ k.element-b-l-5.is,
+      k.wrapping_sub-5.ensures.value, k.fe_carry.ensures.value)
+
+pub curve25519-fe_mul-returns : needs.curve25519-fe_mul-returns-goal
+unfolding mul
+curve25519-fe_mul-returns k =
+    cc (elem-get k.args.a.l 0 _ k.element-a-l.is, k.a0.is, elem-get k.args.a.l 1 _ k.element-a-l-2.is, k.a1.is,
+      elem-get k.args.a.l 2 _ k.element-a-l-3.is, k.a2.is, elem-get k.args.a.l 3 _ k.element-a-l-4.is, k.a3.is,
+      elem-get k.args.a.l 4 _ k.element-a-l-5.is, k.a4.is, elem-get k.args.b.l 0 _ k.element-b-l.is, k.b0.is,
+      elem-get k.args.b.l 1 _ k.element-b-l-2.is, k.b1.is, elem-get k.args.b.l 2 _ k.element-b-l-3.is, k.b2.is,
+      elem-get k.args.b.l 3 _ k.element-b-l-4.is, k.b3.is, elem-get k.args.b.l 4 _ k.element-b-l-5.is, k.b4.is,
+      k.wrapping_mul-b1_19.ensures.value, k.wrapping_mul-b2_19.ensures.value,
+      k.wrapping_mul-b3_19.ensures.value, k.wrapping_mul-b4_19.ensures.value,
+      k.wrapping_mul.ensures.value, k.wrapping_mul-2.ensures.value, k.wrapping_add.ensures.value,
+      k.wrapping_mul-3.ensures.value, k.wrapping_add-2.ensures.value,
+      k.wrapping_mul-4.ensures.value, k.wrapping_add-3.ensures.value,
+      k.wrapping_mul-5.ensures.value, k.wrapping_add-t0.ensures.value,
+      k.wrapping_mul-6.ensures.value, k.wrapping_mul-7.ensures.value,
+      k.wrapping_add-4.ensures.value, k.wrapping_mul-8.ensures.value,
+      k.wrapping_add-5.ensures.value, k.wrapping_mul-9.ensures.value,
+      k.wrapping_add-6.ensures.value, k.wrapping_mul-10.ensures.value,
+      k.wrapping_add-t1.ensures.value, k.wrapping_mul-11.ensures.value,
+      k.wrapping_mul-12.ensures.value, k.wrapping_add-7.ensures.value,
+      k.wrapping_mul-13.ensures.value, k.wrapping_add-8.ensures.value,
+      k.wrapping_mul-14.ensures.value, k.wrapping_add-9.ensures.value,
+      k.wrapping_mul-15.ensures.value, k.wrapping_add-t2.ensures.value,
+      k.wrapping_mul-16.ensures.value, k.wrapping_mul-17.ensures.value,
+      k.wrapping_add-10.ensures.value, k.wrapping_mul-18.ensures.value,
+      k.wrapping_add-11.ensures.value, k.wrapping_mul-19.ensures.value,
+      k.wrapping_add-12.ensures.value, k.wrapping_mul-20.ensures.value,
+      k.wrapping_add-t3.ensures.value, k.wrapping_mul-21.ensures.value,
+      k.wrapping_mul-22.ensures.value, k.wrapping_add-13.ensures.value,
+      k.wrapping_mul-23.ensures.value, k.wrapping_add-14.ensures.value,
+      k.wrapping_mul-24.ensures.value, k.wrapping_add-15.ensures.value,
+      k.wrapping_mul-25.ensures.value, k.wrapping_add-t4.ensures.value, k.m.is,
+      k.wrapping_add-t1-2.ensures.value, k.t0.is, k.wrapping_add-t2-2.ensures.value, k.t1.is,
+      k.wrapping_add-t3-2.ensures.value, k.t2.is, k.wrapping_add-t4-2.ensures.value, k.t3.is,
+      k.wrapping_mul-26.ensures.value, k.wrapping_add-t0-2.ensures.value, k.t4.is,
+      k.wrapping_add-t1-3.ensures.value, k.t0-2.is)
+
+pub curve25519-fe_pow22523-returns : needs.curve25519-fe_pow22523-returns-goal
+unfolding pow22523
+curve25519-fe_pow22523-returns k =
+    cc (k.fe_sq-z2.ensures.value, k.fe_pow2k.ensures.value, k.fe_mul-z9.ensures.value,
+      k.fe_mul-z11.ensures.value, k.fe_sq.ensures.value, k.fe_mul-z2_5_0.ensures.value,
+      k.fe_pow2k-2.ensures.value, k.fe_mul-z2_10_0.ensures.value, k.fe_pow2k-3.ensures.value,
+      k.fe_mul-z2_20_0.ensures.value, k.fe_pow2k-4.ensures.value, k.fe_mul-z2_40_0.ensures.value,
+      k.fe_pow2k-5.ensures.value, k.fe_mul-z2_50_0.ensures.value, k.fe_pow2k-6.ensures.value,
+      k.fe_mul-z2_100_0.ensures.value, k.fe_pow2k-7.ensures.value, k.fe_mul-z2_200_0.ensures.value,
+      k.fe_pow2k-8.ensures.value, k.fe_mul-z2_250_0.ensures.value, k.fe_pow2k-9.ensures.value,
+      k.fe_mul.ensures.value)
+
+pub curve25519-fe_inv-returns : needs.curve25519-fe_inv-returns-goal
+unfolding inverse
+curve25519-fe_inv-returns k =
+    cc (k.fe_sq.ensures.value, k.fe_mul-z3.ensures.value, k.fe_pow22523.ensures.value,
+      k.fe_pow2k.ensures.value, k.fe_mul.ensures.value)
+
+pub curve25519-fe_from_bytes-returns : needs.curve25519-fe_from_bytes-returns-goal
+unfolding decode
+curve25519-fe_from_bytes-returns k =
+    cc (elem-get k.args.b.now 0 _ k.element-b.is, elem-get k.args.b.now 1 _ k.element-b-2.is, elem-get k.args.b.now 2 _ k.element-b-3.is,
+      elem-get k.args.b.now 3 _ k.element-b-4.is, elem-get k.args.b.now 4 _ k.element-b-5.is,
+      elem-get k.args.b.now 5 _ k.element-b-6.is, elem-get k.args.b.now 6 _ k.element-b-7.is,
+      elem-get k.args.b.now 7 _ k.element-b-8.is, k.from_le_bytes-w0.ensures.value.0,
+      elem-get k.args.b.now 8 _ k.element-b-9.is, elem-get k.args.b.now 9 _ k.element-b-10.is,
+      elem-get k.args.b.now 10 _ k.element-b-11.is, elem-get k.args.b.now 11 _ k.element-b-12.is,
+      elem-get k.args.b.now 12 _ k.element-b-13.is, elem-get k.args.b.now 13 _ k.element-b-14.is,
+      elem-get k.args.b.now 14 _ k.element-b-15.is, elem-get k.args.b.now 15 _ k.element-b-16.is,
+      k.from_le_bytes-w1.ensures.value.0, elem-get k.args.b.now 16 _ k.element-b-17.is,
+      elem-get k.args.b.now 17 _ k.element-b-18.is, elem-get k.args.b.now 18 _ k.element-b-19.is,
+      elem-get k.args.b.now 19 _ k.element-b-20.is, elem-get k.args.b.now 20 _ k.element-b-21.is,
+      elem-get k.args.b.now 21 _ k.element-b-22.is, elem-get k.args.b.now 22 _ k.element-b-23.is,
+      elem-get k.args.b.now 23 _ k.element-b-24.is, k.from_le_bytes-w2.ensures.value.0,
+      elem-get k.args.b.now 24 _ k.element-b-25.is, elem-get k.args.b.now 25 _ k.element-b-26.is,
+      elem-get k.args.b.now 26 _ k.element-b-27.is, elem-get k.args.b.now 27 _ k.element-b-28.is,
+      elem-get k.args.b.now 28 _ k.element-b-29.is, elem-get k.args.b.now 29 _ k.element-b-30.is,
+      elem-get k.args.b.now 30 _ k.element-b-31.is, elem-get k.args.b.now 31 _ k.element-b-32.is,
+      k.from_le_bytes-w3.ensures.value.0)
+
+pub curve25519-fe_to_bytes-returns : needs.curve25519-fe_to_bytes-returns-goal
+unfolding encode
+curve25519-fe_to_bytes-returns k =
+    grind (k.fe_carry-t.range-l-length, elements, lengths, append_assoc, k.fe_carry.ensures.value,
+      k.fe_carry-t.ensures.value, elem-get k.fe_carry-t.result.l 0 _ k.element-t-l.is, k.wrapping_add.ensures.value,
+      k.q.is, elem-get k.fe_carry-t.result.l 1 _ k.element-t-l-2.is, k.wrapping_add-2.ensures.value, k.q-2.is,
+      elem-get k.fe_carry-t.result.l 2 _ k.element-t-l-3.is, k.wrapping_add-3.ensures.value, k.q-3.is,
+      elem-get k.fe_carry-t.result.l 3 _ k.element-t-l-4.is, k.wrapping_add-4.ensures.value, k.q-4.is,
+      elem-get k.fe_carry-t.result.l 4 _ k.element-t-l-5.is, k.wrapping_add-5.ensures.value, k.q-5.is,
+      k.wrapping_mul.ensures.value, k.wrapping_add-l.ensures.value,
+      elem-get _ 0 _ k.element-t-l-6.is, k.c.is, elem-get _ 1 _ k.element-t-l-7.is,
+      k.wrapping_add-l-2.ensures.value, elem-get _ 1 _ k.element-t-l-8.is, k.c-2.is,
+      elem-get _ 2 _ k.element-t-l-9.is, k.wrapping_add-l-3.ensures.value,
+      elem-get _ 2 _ k.element-t-l-10.is, k.c-3.is, elem-get _ 3 _ k.element-t-l-11.is,
+      k.wrapping_add-l-4.ensures.value, elem-get _ 3 _ k.element-t-l-12.is, k.c-4.is,
+      elem-get _ 4 _ k.element-t-l-13.is, k.wrapping_add-l-5.ensures.value,
+      elem-get _ 4 _ k.element-t-l-14.is, elem-get _ 0 _ k.element-t-l-15.is,
+      elem-get _ 1 _ k.element-t-l-16.is, k.w0.is, elem-get _ 2 _ k.element-t-l-17.is, k.w1.is,
+      elem-get _ 3 _ k.element-t-l-18.is, k.w2.is, elem-get _ 4 _ k.element-t-l-19.is, k.w3.is,
+      k.index.ensures.value.1, k.to_le_bytes.ensures.value, k.copy_from_slice.ensures.value,
+      k.index-2.ensures.value.1, k.to_le_bytes-2.ensures.value, k.copy_from_slice-2.ensures.value,
+      k.index-3.ensures.value.1, k.to_le_bytes-3.ensures.value, k.copy_from_slice-3.ensures.value,
+      k.index-4.ensures.value.1, k.to_le_bytes-4.ensures.value, k.copy_from_slice-4.ensures.value)
+
+pub curve25519-fe_pow2k-loop-i-init : needs.curve25519-fe_pow2k-loop-i-init-goal
+unfolding squares
+curve25519-fe_pow2k-loop-i-init k =
+    (omega, refl)
+
+pub curve25519-fe_pow2k-loop-i-preserved : needs.curve25519-fe_pow2k-loop-i-preserved-goal
+unfolding squares
+curve25519-fe_pow2k-loop-i-preserved k =
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i =
+      grind (k.loop-i-test.is, k.saturating_add-i.ensures.value, k.target-width, k.ranges.k) in
+    (omega only (next, k.loop-i-test.is), rw next (k.fe_sq-a.ensures.value ∙ ap square k.loop-i.invariant.1))
+
+pub curve25519-fe_cswap-loop-i-init : needs.curve25519-fe_cswap-loop-i-init-goal
+unfolding swap
+curve25519-fe_cswap-loop-i-init k =
+    (omega, refl)
+
+pub curve25519-fe_cswap-loop-i-preserved : needs.curve25519-fe_cswap-loop-i-preserved-goal
+unfolding swap
+curve25519-fe_cswap-loop-i-preserved k =
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i =
+      grind (k.loop-i-test.is, k.saturating_add-i.ensures.value, k.target-width, k.ranges.a-l-length) in
+    (omega only (next, k.loop-i-test.is), rw next (grind (k.loop-i.invariant.1, k.wrapping_sub-mask.ensures.value, k.d.is,
+        elem-get k.loop-i.a-l k.loop-i.i _ k.element-a-l.is, elem-get k.loop-i.b-l k.loop-i.i _ k.element-b-l.is)))
+
+pub curve25519-ct_is_zero_32-loop-i-init : needs.curve25519-ct_is_zero_32-loop-i-init-goal
+unfolding aggregate
+curve25519-ct_is_zero_32-loop-i-init k =
+    (omega, refl)
+
+pub curve25519-ct_is_zero_32-loop-i-preserved : needs.curve25519-ct_is_zero_32-loop-i-preserved-goal
+unfolding aggregate
+curve25519-ct_is_zero_32-loop-i-preserved k =
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i =
+      grind (k.loop-i-test.is, k.saturating_add-i.ensures.value, k.target-width, k.ranges.x-length) in
+    (omega only (next, k.loop-i-test.is), rw next (cc (k.acc.is, k.loop-i.invariant.1, elem-get _ _ _ k.element-x.is)))
+
+pub curve25519-x25519-loop-t-init : needs.curve25519-x25519-loop-t-init-goal
+unfolding ladder
+curve25519-x25519-loop-t-init k =
+    (omega, refl)
+
+pub curve25519-x25519-loop-t-preserved : needs.curve25519-x25519-loop-t-preserved-goal
+unfolding ladder step
+curve25519-x25519-loop-t-preserved k =
+    let key = set (set (set k.args.scalar.now 0 (bit_and k.element-k.value 248)) 31
+        (bit_and k.element-k-2.value 127)) 31 (bit_or k.element-k-3.value 64) in
+    let u = k.fe_from_bytes-x_1.result.l in
+    let inv = k.loop-t.invariant in
+    let n = 255 - k.loop-t.t in
+    let next : 255 - k.t.result ≡ suc n = omega only (k.t.is, inv.0, k.loop-t-test.is) in
+    let t : k.t.result ≡ 254 - n = omega only (k.t.is, inv.0, k.loop-t-test.is) in
+    let shift : k.t.result % 8 % 8 ≡ k.t.result % 8 = omega in
+    let bit : k.kt.result ≡ digit key (254 - n) =
+      cc (t, shift, k.kt.is, k.wrapping_shr.ensures.value, k.idx.is, elem-get key k.idx.result _ k.element-k-4.is) in
+    (omega only (k.t.is, inv.0), rw next (cc (inv.1, bit, k.swap.is, k.fe_from_u64-a24.ensures.value,
+      k.fe_cswap.ensures.value, k.fe_cswap-2.ensures.value, k.fe_add-a.ensures.value,
+      k.fe_sq-aa.ensures.value, k.fe_sub-b.ensures.value, k.fe_sq-bb.ensures.value,
+      k.fe_sub-e.ensures.value, k.fe_add-c.ensures.value, k.fe_sub-d.ensures.value,
+      k.fe_mul-da.ensures.value, k.fe_mul-cb.ensures.value, k.fe_add.ensures.value,
+      k.fe_sq-x_3.ensures.value, k.fe_sub.ensures.value, k.fe_sq.ensures.value,
+      k.fe_mul-z_3.ensures.value, k.fe_mul-x_2.ensures.value, k.fe_mul.ensures.value,
+      k.fe_add-2.ensures.value, k.fe_mul-z_2.ensures.value)))
+
+pub curve25519-x25519-returns : needs.curve25519-x25519-returns-goal
+unfolding x25519
+curve25519-x25519-returns k =
+    let key = set (set (set k.args.scalar.now 0 (bit_and k.element-k.value 248)) 31
+        (bit_and k.element-k-2.value 127)) 31 (bit_or k.element-k-3.value 64) in
+    let u = k.fe_from_bytes-x_1.result.l in
+    let inv = k.loop-t.invariant in
+    let done : 255 - k.loop-t.t ≡ 255 = omega only (k.loop-t-test.is) in
+    let first = elem-get k.args.scalar.now 0 _ k.element-k.is in
+    let head = set k.args.scalar.now 0 (bit_and k.element-k.value 248) in
+    let last = elem-get head 31 _ k.element-k-2.is in
+    let masked = elem-get (set head 31 (bit_and k.element-k-2.value 127)) 31 _ k.element-k-3.is in
+    let clamped : key ≡ clamp k.args.scalar.now =
+      grind (first, last, masked, elements, lengths, k.ranges.scalar-length, set-set) in
+    let point : u ≡ coordinate k.args.u_bytes.now =
+      cc (k.fe_from_bytes-x_1.ensures.value, elem-get k.args.u_bytes.now 31 _ k.element-ub.is) in
+    cc (done, clamped, point, inv.1, k.fe_cswap-3.ensures.value, k.fe_cswap-4.ensures.value,
+        k.fe_inv.ensures.value, k.fe_mul-2.ensures.value, k.fe_to_bytes.ensures.value)
+
+pub curve25519-x25519_public_key-returns : needs.curve25519-x25519_public_key-returns-goal
+unfolding native.List.replicate
+curve25519-x25519_public_key-returns k =
+    k.x25519.ensures.value
+
+pub curve25519-x25519_checked-returns : needs.curve25519-x25519_checked-returns-goal
+curve25519-x25519_checked-returns k = grind_qf
+

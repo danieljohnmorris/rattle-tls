@@ -21,6 +21,12 @@ class ProofTests(unittest.TestCase):
         self.assertEqual(item['signature'], 'pub fn sha256(data: &[u8]) -> [u8; 32]')
         self.assertEqual(item['contracts'], ['ensures { result ≡ specs.sha256 data.now }'])
         self.assertIn('#[total]', item['attrs'])
+        functions = {i['name'].split('::')[-1]: i for i in crate['items'] if i['kind'] == 'fn'}
+        for name, result in [('x25519_public_key', 'public_key secret.now'),
+                             ('x25519_checked', 'checked scalar.now u_bytes.now'),
+                             ('ct_is_zero_32', 'is_zero x.now')]:
+            self.assertEqual(functions[name]['contracts'], [f'ensures {{ result ≡ specs.curve.{result} }}'])
+            self.assertNotIn('ensures', functions[name]['signature'])
 
     def test_only_relevant_theorem_failures_count(self):
         report = (
@@ -62,30 +68,25 @@ class ProofTests(unittest.TestCase):
         self.assertFalse(proof.rejected(1, limited, 'sha256-length-bits', ['sha256-returns']))
 
     def test_controls_are_independent_and_recovery_is_required(self):
-        source = (proof.CRATE / 'src/sha256.rt').read_text()
-        expected = [source, *(source.replace(old, new) for _, _, old, new in proof.MUTATIONS), source]
-        declarations = proof.proof_declarations((proof.CRATE / 'proofs/Lib.antt').read_text())
+        files = {m[1] for m in proof.MUTATIONS}
+        source = {rel: (proof.CRATE / rel).read_text() for rel in files}
+        expected = [source, *({**source, rel: source[rel].replace(old, new)}
+                              for _, rel, old, new in proof.MUTATIONS), source]
 
         for failure in (None, 'accepted', 'unrelated', 'restore'):
             observed = []
 
             def build(work, bazel, timeout):
                 index = len(observed)
-                observed.append((work / 'crates/crypto/src/sha256.rt').read_text())
-                if index == 0 or index == 12:
+                observed.append({rel: (work / 'crates/crypto' / rel).read_text() for rel in files})
+                if index == 0 or index == len(expected) - 1:
                     return (1 if index and failure == 'restore' else 0), ''
                 if failure == 'accepted':
                     return 0, ''
                 if failure == 'unrelated':
                     return 1, 'missing compiler'
                 name = proof.MUTATIONS[index - 1][0]
-                row = declarations.index(proof.OBLIGATIONS[name]) + 1
-                return 1, (
-                    f"ERROR: Checking the theorem of {proof.TARGET} failed: (Exit 1): rattle failed\n"
-                    "error: `grind` found no proof.\n"
-                    f" --> crates/crypto/proofs/Lib.antt:{row}:1\nfound 1 error\n"
-                    "ERROR: Build did NOT complete successfully\n"
-                )
+                return 1, self.refusal(name)
 
             with (self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp,
                   patch.object(proof, 'build', build), patch.object(proof, 'require_proof'),
@@ -97,6 +98,37 @@ class ProofTests(unittest.TestCase):
                 else:
                     proof.verify(root / 'work', root, root / 'bazel', True)
                     self.assertEqual(observed, expected)
+
+    def refusal(self, name):
+        module = 'Curve' if name.startswith('x25519-') else 'Lib'
+        declarations = proof.proof_declarations((proof.CRATE / f'proofs/{module}.antt').read_text())
+        row = declarations.index(proof.OBLIGATIONS[name]) + 1
+        diagnostic = '`grind` found no proof.'
+        details = ''
+        if name == 'x25519-base':
+            diagnostic = 'computed as far as they go, the two types differ: `9` (expected) and `8` (found)'
+        elif name in {'x25519-scan', 'x25519-ladder'}:
+            diagnostic = 'list the missing equation'
+            target = 'aggregate k.args.x.now' if name == 'x25519-scan' else 'ladder (set'
+            details = f'`cc`: the equations do not join `actual` to `{target} …`\n'
+        elif name in {'x25519-reject', 'x25519-value'}:
+            diagnostic = '`grind_qf` finds no proof, but the goal may hold'
+            details = 'checked k.args.scalar.now k.args.u_bytes.now\n'
+        return (
+            f"ERROR: Checking the theorem of {proof.TARGET} failed: (Exit 1): rattle failed\n"
+            f"error: {diagnostic}\n --> crates/crypto/proofs/{module}.antt:{row}:1\n"
+            f"{details}found 1 error\nERROR: Build did NOT complete successfully\n"
+        )
+
+    def test_curve_controls_require_matching_proof_and_goal(self):
+        declarations = proof.proof_declarations((proof.CRATE / 'proofs/Curve.antt').read_text())
+        for name in ('x25519-base', 'x25519-scan', 'x25519-ladder', 'x25519-reject', 'x25519-value'):
+            report = self.refusal(name)
+            self.assertTrue(proof.rejected(1, report, name, declarations))
+            for other in (report.replace('Curve.antt', 'Lib.antt'),
+                          report.replace('`9`', '`10`').replace('to `', 'to `other-').replace('checked ', 'other '),
+                          report + '\nerror: syntax error\n'):
+                self.assertFalse(proof.rejected(1, other, name, declarations))
 
     def test_missing_or_ambiguous_control(self):
         mutation = proof.MUTATIONS[0]

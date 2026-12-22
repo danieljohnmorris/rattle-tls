@@ -13,9 +13,11 @@ pub struct Fe { pub l: [u64; 5] }
 pub const FE_ZERO: Fe = Fe { l: [0, 0, 0, 0, 0] };
 pub const FE_ONE: Fe = Fe { l: [1, 0, 0, 0, 0] };
 
-pub fn fe_from_u64(v: u64) -> Fe { Fe { l: [v & M51, v >> 51, 0, 0, 0] } }
+pub fn fe_from_u64(v: u64) -> Fe ensures { result.l ≡ specs.curve.small v } {
+    Fe { l: [v & M51, v >> 51, 0, 0, 0] }
+}
 
-pub fn fe_carry(mut f: Fe) -> Fe {
+pub fn fe_carry(mut f: Fe) -> Fe ensures { result.l ≡ specs.curve.carry f.l } {
     let mut c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] = f.l[1].wrapping_add(c);
     c = f.l[1] >> 51; f.l[1] &= M51; f.l[2] = f.l[2].wrapping_add(c);
     c = f.l[2] >> 51; f.l[2] &= M51; f.l[3] = f.l[3].wrapping_add(c);
@@ -25,14 +27,14 @@ pub fn fe_carry(mut f: Fe) -> Fe {
     f
 }
 
-pub fn fe_add(a: Fe, b: Fe) -> Fe {
+pub fn fe_add(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.add a.l b.l } {
     fe_carry(Fe { l: [
         a.l[0].wrapping_add(b.l[0]), a.l[1].wrapping_add(b.l[1]), a.l[2].wrapping_add(b.l[2]),
         a.l[3].wrapping_add(b.l[3]), a.l[4].wrapping_add(b.l[4]),
     ] })
 }
 
-pub fn fe_sub(a: Fe, b: Fe) -> Fe {
+pub fn fe_sub(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.sub a.l b.l } {
     // Add 4*p before subtracting so every limb stays strictly non-negative!
     let p0: u64 = 0x001f_ffff_ffff_ffb4; // 4 * (2^51 - 19)
     let p1: u64 = 0x001f_ffff_ffff_fffc; // 4 * (2^51 - 1)
@@ -45,7 +47,7 @@ pub fn fe_sub(a: Fe, b: Fe) -> Fe {
 
 pub fn fe_neg(a: Fe) -> Fe { fe_sub(FE_ZERO, a) }
 
-pub fn fe_mul(a: Fe, b: Fe) -> Fe {
+pub fn fe_mul(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.mul a.l b.l } {
     let a0 = a.l[0] as u128; let a1 = a.l[1] as u128; let a2 = a.l[2] as u128; let a3 = a.l[3] as u128; let a4 = a.l[4] as u128;
     let b0 = b.l[0] as u128; let b1 = b.l[1] as u128; let b2 = b.l[2] as u128; let b3 = b.l[3] as u128; let b4 = b.l[4] as u128;
     let b1_19 = b1.wrapping_mul(19); let b2_19 = b2.wrapping_mul(19); let b3_19 = b3.wrapping_mul(19); let b4_19 = b4.wrapping_mul(19);
@@ -64,16 +66,18 @@ pub fn fe_mul(a: Fe, b: Fe) -> Fe {
     Fe { l: [t0 as u64, (t1 & 0xffff_ffff_ffff_ffff) as u64, t2 as u64, t3 as u64, t4 as u64] }
 }
 
-pub fn fe_sq(a: Fe) -> Fe { fe_mul(a, a) }
+pub fn fe_sq(a: Fe) -> Fe ensures { result.l ≡ specs.curve.square a.l } { fe_mul(a, a) }
 
-#[partial] pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe {
+#[partial]
+pub fn fe_pow2k(mut a: Fe, k: usize) -> Fe ensures { result.l ≡ specs.curve.squares a.l k } {
     let mut i: usize = 0;
     while i < k { a = fe_sq(a); i = i.saturating_add(1); }
     a
 }
 
 /// Compute `z^(2^252 - 3)` — shared core for both `fe_inv` and Ed25519 square root!
-#[partial] pub fn fe_pow22523(z: Fe) -> Fe {
+#[partial]
+pub fn fe_pow22523(z: Fe) -> Fe ensures { result.l ≡ specs.curve.pow22523 z.l } {
     let z2 = fe_sq(z);
     let z9 = fe_mul(fe_pow2k(z2, 2), z);
     let z11 = fe_mul(z9, z2);
@@ -89,12 +93,13 @@ pub fn fe_sq(a: Fe) -> Fe { fe_mul(a, a) }
 }
 
 /// Multiplicative inverse `z^(p - 2) mod p` (`p - 2 = 2^255 - 21 = 8 * (2^252 - 3) + 3`).
-#[partial] pub fn fe_inv(z: Fe) -> Fe {
+#[partial]
+pub fn fe_inv(z: Fe) -> Fe ensures { result.l ≡ specs.curve.inverse z.l } {
     let z3 = fe_mul(fe_sq(z), z);
     fe_mul(fe_pow2k(fe_pow22523(z), 3), z3)
 }
 
-pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
+pub fn fe_from_bytes(b: &[u8; 32]) -> Fe ensures { result.l ≡ specs.curve.decode b.now } {
     let w0 = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
     let w1 = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
     let w2 = u64::from_le_bytes([b[16], b[17], b[18], b[19], b[20], b[21], b[22], b[23]]);
@@ -108,7 +113,8 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
     ] }
 }
 
-#[partial] pub fn fe_to_bytes(f: Fe) -> [u8; 32] {
+#[partial]
+pub fn fe_to_bytes(f: Fe) -> [u8; 32] ensures { result ≡ specs.curve.encode f.l } {
     let mut t = fe_carry(fe_carry(f));
     let mut q = t.l[0].wrapping_add(19) >> 51;
     q = t.l[1].wrapping_add(q) >> 51;
@@ -126,20 +132,17 @@ pub fn fe_from_bytes(b: &[u8; 32]) -> Fe {
     let w1 = (t.l[1] >> 13) | (t.l[2] << 38);
     let w2 = (t.l[2] >> 26) | (t.l[3] << 25);
     let w3 = (t.l[3] >> 39) | (t.l[4] << 12);
-    let b0 = w0.to_le_bytes(); let b1 = w1.to_le_bytes();
-    let b2 = w2.to_le_bytes(); let b3 = w3.to_le_bytes();
     let mut out = [0u8; 32];
-    let mut i: usize = 0;
-    while i < 8 {
-        out[i] = b0[i]; out[8usize.saturating_add(i)] = b1[i];
-        out[16usize.saturating_add(i)] = b2[i]; out[24usize.saturating_add(i)] = b3[i];
-        i = i.saturating_add(1);
-    }
+    out[..8].copy_from_slice(&w0.to_le_bytes());
+    out[8..16].copy_from_slice(&w1.to_le_bytes());
+    out[16..24].copy_from_slice(&w2.to_le_bytes());
+    out[24..].copy_from_slice(&w3.to_le_bytes());
     out
 }
 
 #[partial]
-pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64) {
+pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64)
+    ensures { (a.new.l, b.new.l) ≡ specs.curve.swap a.old.l b.old.l swap 5 } {
     let mask = 0u64.wrapping_sub(swap & 1);
     let mut i: usize = 0;
     while i < 5 {
@@ -164,7 +167,7 @@ pub fn fe_cselect(a: Fe, b: Fe, sel: u64) -> Fe {
 
 /// Constant-time check for all-zero 32-byte value (RFC 7748 §6.1 / RFC 8446 §7.4.2).
 #[partial]
-pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
+pub fn ct_is_zero_32(x: &[u8; 32]) -> bool ensures { result ≡ specs.curve.is_zero x.now } {
     let mut acc: u8 = 0;
     let mut i: usize = 0;
     while i < 32 {
@@ -175,7 +178,9 @@ pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
 }
 
 /// RFC 7748 §5 X25519 scalar multiplication `k * u`.
-#[partial] pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32] {
+#[partial]
+pub fn x25519(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ specs.curve.x25519 scalar.now u_bytes.now } {
     let mut k = *scalar;
     k[0] &= 248; k[31] &= 127; k[31] |= 64;
     let mut ub = *u_bytes;
@@ -185,10 +190,11 @@ pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
     let mut x_3 = x_1; let mut z_3 = FE_ONE;
     let a24 = fe_from_u64(121_665);
     let mut swap: u64 = 0;
-    let mut t: i32 = 254;
-    while t >= 0 {
-        let idx = (t >> 3) as usize;
-        let kt = if idx < 32 { ((k[idx].wrapping_shr((t & 7) as u32)) & 1) as u64 } else { 0 };
+    let mut t: usize = 255;
+    while t > 0 {
+        t = t - 1;
+        let idx = t >> 3;
+        let kt = (k[idx].wrapping_shr((t % 8) as u32) & 1) as u64;
         swap ^= kt;
         fe_cswap(&mut x_2, &mut x_3, swap);
         fe_cswap(&mut z_2, &mut z_3, swap);
@@ -206,7 +212,6 @@ pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
         z_3 = fe_mul(x_1, fe_sq(fe_sub(da, cb)));
         x_2 = fe_mul(aa, bb);
         z_2 = fe_mul(e, fe_add(aa, fe_mul(a24, e)));
-        t = t.wrapping_sub(1);
     }
     fe_cswap(&mut x_2, &mut x_3, swap);
     fe_cswap(&mut z_2, &mut z_3, swap);
@@ -214,7 +219,8 @@ pub fn ct_is_zero_32(x: &[u8; 32]) -> bool {
 }
 
 #[partial]
-pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
+pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ specs.curve.public_key secret.now } {
     let mut base = [0u8; 32];
     base[0] = 9;
     x25519(secret, &base)
@@ -222,7 +228,8 @@ pub fn x25519_public_key(secret: &[u8; 32]) -> [u8; 32] {
 
 /// RFC 7748 §6.1 / RFC 8446 §7.4.2 X25519 ECDH rejecting low-order all-zero shared secrets.
 #[partial]
-pub fn x25519_checked(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> Option<[u8; 32]> {
+pub fn x25519_checked(scalar: &[u8; 32], u_bytes: &[u8; 32]) -> Option<[u8; 32]>
+    ensures { result ≡ specs.curve.checked scalar.now u_bytes.now } {
     let shared = x25519(scalar, u_bytes);
     if ct_is_zero_32(&shared) { None } else { Some(shared) }
 }

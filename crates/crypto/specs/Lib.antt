@@ -4,6 +4,8 @@
 -- 5.3.3, 6.2). Words are naturals below 2^32, bytes naturals below 256. Adapted from the spec of
 -- github.com/hikashop-nicolas/rattle-web (MIT), with the message schedule W(t) written over t as
 -- in 6.2.2 step 1, to follow this crate's code. See ../NOTICE for the MIT notice.
+pub mod Curve
+pub use Rattle.rattle_tls_crypto.specs.Curve as curve
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌

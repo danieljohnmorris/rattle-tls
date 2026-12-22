@@ -7,6 +7,30 @@ from Rattle.rattle_tls_crypto.crate.given use sha256-sha256_compress-given, sha2
 from Rattle.rattle_tls_crypto.specs use be32, sched, rounds, s8, blocks, H0, digest
 from RattleGenerated.Prelude use cond, ltb, eqb
 from native.List use get_or
+from Rattle.rattle_tls_crypto.crate.given use curve25519-fe_pow2k-given, curve25519-fe_cswap-given,
+    curve25519-ct_is_zero_32-given, curve25519-x25519-given
+from Rattle.rattle_tls_crypto.specs.Curve use squares, swap, aggregate, ladder
+
+abbrev pub curve25519-fe_pow2k {𝓁} : curve25519-fe_pow2k-given {𝓁, _}
+curve25519-fe_pow2k = record {
+  loop-i = λ now. (now.i ≤ now.k) × (now.a.l ≡ squares now.args.a.l now.i);
+}
+
+abbrev pub curve25519-fe_cswap {𝓁} : curve25519-fe_cswap-given {𝓁, _}
+curve25519-fe_cswap = record {
+  loop-i = λ now. (now.i ≤ 5) × ((now.a.old.l, now.b.old.l) ≡ swap now.args.a.old.l now.args.b.old.l now.swap now.i);
+}
+
+abbrev pub curve25519-ct_is_zero_32 {𝓁} : curve25519-ct_is_zero_32-given {𝓁, _}
+curve25519-ct_is_zero_32 = record {
+  loop-i = λ now. (now.i ≤ 32) × (now.acc ≡ aggregate now.x.now now.i);
+}
+
+abbrev pub curve25519-x25519 {𝓁} : curve25519-x25519-given {𝓁, _}
+curve25519-x25519 = record {
+  loop-t = λ now. (now.t ≤ 255)
+      × ((now.x_2.l, now.z_2.l, now.x_3.l, now.z_3.l, now.swap) ≡ ladder now.k now.x_1.l (255 - now.t));
+}
 
 abbrev pub sha256-sha256_compress {𝓁} : sha256-sha256_compress-given {𝓁, _}
 sha256-sha256_compress = record {
