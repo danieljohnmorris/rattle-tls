@@ -3,13 +3,36 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from check_antt_specs import rejected_alert
 from prove import mutations, rejected_goal
+from test_seed import compatible, stage_seed
 from verify_linux import libraries, require_proof
 
 
 class VerificationTests(unittest.TestCase):
+    def test_crypto_caret_allows_a_patch_without_raising_the_floor(self):
+        self.assertTrue(compatible('^0.5.0', '0.5.1'))
+        self.assertFalse(compatible('^0.5.2', '0.5.1'))
+        self.assertFalse(compatible('^0.4.0', '0.5.1'))
+        self.assertFalse(compatible('^0.0.1', '0.0.2'))
+        self.assertFalse(compatible('^0.5.bad', '0.5.1'))
+
+    def test_crypto_rejects_non_table_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('test_seed.ROOT', Path(tmp)):
+            crypto = Path(tmp) / 'crates/crypto'
+            crypto.mkdir(parents=True)
+            for invalid in ('[]', '""'):
+                with self.subTest(dependencies=invalid):
+                    (crypto / 'Seed.toml').write_text(
+                        f'dependencies = {invalid}\n[seed]\nname = "rattle_tls_crypto"\n'
+                        'kind = "lib"\nversion = "0.5.0"\n'
+                    )
+                    with tempfile.TemporaryDirectory() as work:
+                        with self.assertRaisesRegex(ValueError, 'dependencies'):
+                            stage_seed(Path(work), 'crypto', '0.5.0')
+
     def test_focused_build_excludes_unrelated_crates(self):
         self.assertEqual(libraries('crypto'), ['crypto'])
         self.assertCountEqual(libraries('sig'), ['crypto', 'sig'])

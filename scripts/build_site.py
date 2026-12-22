@@ -22,6 +22,7 @@ from site_kit import (
 
 ROOT = Path(__file__).resolve().parent.parent
 MLKEM_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/mlkem.md"
+SIG_GUIDE = "https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/sig.md"
 SITE = ROOT / "site"
 
 CRATE_ORDER = [
@@ -1194,7 +1195,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
         "features",
         f"""
 <h2>Cryptographic and protocol support</h2>
-<p>For key exchange without the TLS stack, see the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>. It uses the public ML-KEM and crypto seeds.</p>
+<p>To use a single package without the TLS stack, see <a href="{SIG_GUIDE}">ECDSA and RSA signature verification</a> or the <a href="{MLKEM_GUIDE}">standalone ML-KEM example</a>.</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th>Category</th><th>Supported in v0.5.0</th></tr></thead>

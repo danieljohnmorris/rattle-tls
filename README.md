@@ -38,6 +38,8 @@ We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide]
 
 # Examples
 
+To verify an ECDSA or RSA signature without the TLS stack, use [rattle_tls_sig](docs/sig.md). The [P-384 example](examples/sig/src/main.rt) takes a public key, the original message and a DER signature.
+
 Add `rattle_tls` from [maraca.dev](https://maraca.dev):
 
 ```sh
