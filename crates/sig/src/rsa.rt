@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Pure-Rattle RFC 8017 RSA-PKCS#1 v1.5 and RSA-PSS signature verification (SHA-256 & SHA-384)
-//! supporting 2048-bit and 4096-bit RSA moduli using CIOS Montgomery exponentiation.
+//! tested with 2048-, 3072- and 4096-bit RSA moduli.
 
 use crate::bigint::{BigUint, MontCtx};
 use rattle_tls_crypto::{ct_eq, sha256, sha384};
 
-pub const RSA_MIN_MODULUS_BYTES: usize = 128; // >= 1024-bit
-pub const RSA_MAX_MODULUS_BYTES: usize = 512; // <= 4096-bit
+/// Lower byte bound after stripping leading zeros. Apply key-strength policy separately.
+pub const RSA_MIN_MODULUS_BYTES: usize = 128;
+/// Upper byte bound after stripping leading zeros.
+pub const RSA_MAX_MODULUS_BYTES: usize = 512;
 
 const DIGEST_INFO_SHA256: [u8; 19] = [
     0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20,
@@ -159,14 +161,14 @@ fn rsa_pss_verify_core(n_be: &[u8], e_be: &[u8], m_hash: &[u8], sig: &[u8], use_
     }
 }
 
-/// Verify RFC 8017 RSASSA-PSS with SHA-256 (`rsa_pss_rsae_sha256 = 0x0804`, `salt_len = 32`).
+/// Verify RSASSA-PSS (`0x0804`) over `msg` with SHA-256, MGF1-SHA-256 and a 32-byte salt.
 #[partial]
 pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     let h = sha256(msg);
     rsa_pss_verify_core(n_be, e_be, &h, sig, false)
 }
 
-/// Verify RFC 8017 RSASSA-PSS with SHA-384 (`rsa_pss_rsae_sha384 = 0x0805`, `salt_len = 48`).
+/// Verify RSASSA-PSS (`0x0805`) over `msg` with SHA-384, MGF1-SHA-384 and a 48-byte salt.
 #[partial]
 pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     let h = sha384(msg);

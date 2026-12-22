@@ -14,6 +14,8 @@ The first three rows describe standalone kernels. Each has its own copy of the l
 | Adversarial code review | Multi-round red-team review (`DeepSeek-V4.1-Flash-1214-Uncensored`), all confirmed findings fixed and regression-tested | **AI-assisted review (no independent human cryptographic audit)** | [docs/security-audit-deepseek.md](security-audit-deepseek.md) |
 | OS CSPRNG (`getrandom`), OS trust stores, kernel sockets, Rattle codegen, CPU microarchitecture | Soundness of OS randomness, system root CAs, compiler backend, and CPU cache/power behavior | **Assumed (TCB)** | Outside AnTT and disassembly check scope |
 
+[Signature verification](sig.md) is runtime-tested against selected NIST and Wycheproof cases in `tests/test_sig.rt`. The production `sig` check has no postcondition relating its Boolean results to the ECDSA or RSA standards.
+
 ## Reproducing the verification gates
 
 For Linux CI, follow the [contributor instructions](../CONTRIBUTING.md). The commands below use the macOS fork and prebuilt maintainer binaries.

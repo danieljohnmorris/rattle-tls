@@ -6,7 +6,7 @@ Start with the [Linux setup](../CONTRIBUTING.md#first-build-on-linux). There are
 - `python3 scripts/verify_linux.py --library core` checks the production crate, including the contracts in `src/fsm.rt` and `src/laws_adv.rt`. Use `x509` for `src/laws.rt`. The `crypto` and `sig` builds check the obligations declared today. A `#[partial]` hash function with no digest postcondition has no functional equivalence proof.
 - `python3 scripts/verify_linux.py` checks all four libraries, then proves and runs the three standalone kernels below on x86-64 Linux. The kernels contain their own `#![total]` functions. Their verdicts do not cover the production transport.
 
-The [claims table](claims.md) lists runtime evidence separately. In particular, `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers.
+The [claims table](claims.md) lists runtime evidence separately. `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers. For [signature verification](sig.md), `python3 scripts/verify_linux.py --library sig` checks `crypto` and `sig`. All eight signature verifiers are `#[partial]`. Their contracts don't specify which signatures must pass. The offline vectors and the Go and OpenSSL comparisons test those results.
 
 ## AnTT verification kernels
 

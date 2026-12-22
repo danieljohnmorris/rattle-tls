@@ -3343,35 +3343,42 @@
     "title": "rattle_tls_sig::ecdsa_p256_verify_hash",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p256-verify-hash",
-    "text": "pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool Verify an ECDSA P-256 signature over a precomputed 32-byte SHA-256 digest."
+    "text": "pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool Verify a DER signature with a 65-byte uncompressed P-256 point and an existing SHA-256 digest. No rehashing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p256_verify",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p256-verify",
-    "text": "pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-256 (`ecdsa_secp256r1_sha256`, `0x0403`) DER signature over `msg`."
+    "text": "pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify a DER signature over `msg` with a 65-byte uncompressed P-256 point. Hashes `msg` with SHA-256 (`0x0403`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p384_verify_hash",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p384-verify-hash",
-    "text": "pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool Verify an ECDSA P-384 signature over a precomputed 48-byte SHA-384 digest."
+    "text": "pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool Verify a DER signature with a 97-byte uncompressed P-384 point and an existing SHA-384 digest. No rehashing."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::ecdsa_p384_verify",
     "meta": "fn in crates/sig/src/ecdsa.rt",
     "href": "api.html#rattle-tls-sig-ecdsa-p384-verify",
-    "text": "pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify an ECDSA P-384 (`ecdsa_secp384r1_sha384`, `0x0503`) DER signature over `msg`."
+    "text": "pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool Verify a DER signature over `msg` with a 97-byte uncompressed P-384 point. Hashes `msg` with SHA-384 (`0x0503`)."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::RSA_MIN_MODULUS_BYTES",
     "meta": "const in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-min-modulus-bytes",
-    "text": "pub const RSA_MIN_MODULUS_BYTES: usize = 128; // >= 1024-bit pub const RSA_MAX_MODULUS_BYTES: usize = 512; // <= 4096-bit const DIGEST_INFO_SHA256: [u8; 19] = [ 0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20, ]; "
+    "text": "pub const RSA_MIN_MODULUS_BYTES: usize = 128; Lower byte bound after stripping leading zeros. Apply key-strength policy separately."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_sig::RSA_MAX_MODULUS_BYTES",
+    "meta": "const in crates/sig/src/rsa.rt",
+    "href": "api.html#rattle-tls-sig-rsa-max-modulus-bytes",
+    "text": "pub const RSA_MAX_MODULUS_BYTES: usize = 512; Upper byte bound after stripping leading zeros."
   },
   {
     "kind": "api",
@@ -3392,13 +3399,13 @@
     "title": "rattle_tls_sig::rsa_pss_sha256_verify",
     "meta": "fn in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-pss-sha256-verify",
-    "text": "pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-256 (`rsa_pss_rsae_sha256 = 0x0804`, `salt_len = 32`)."
+    "text": "pub fn rsa_pss_sha256_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RSASSA-PSS (`0x0804`) over `msg` with SHA-256, MGF1-SHA-256 and a 32-byte salt."
   },
   {
     "kind": "api",
     "title": "rattle_tls_sig::rsa_pss_sha384_verify",
     "meta": "fn in crates/sig/src/rsa.rt",
     "href": "api.html#rattle-tls-sig-rsa-pss-sha384-verify",
-    "text": "pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RFC 8017 RSASSA-PSS with SHA-384 (`rsa_pss_rsae_sha384 = 0x0805`, `salt_len = 48`)."
+    "text": "pub fn rsa_pss_sha384_verify(n_be: &[u8], e_be: &[u8], msg: &[u8], sig: &[u8]) -> bool Verify RSASSA-PSS (`0x0805`) over `msg` with SHA-384, MGF1-SHA-384 and a 48-byte salt."
   }
 ]

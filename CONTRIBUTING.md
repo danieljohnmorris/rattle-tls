@@ -1,6 +1,6 @@
 # Contributing to rattle-tls
 
-For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the Linux checks. To use ML-KEM without building TLS, see the [standalone consumer](docs/mlkem.md).
+For a change to one crate, start with its tests and proofs. You don't need a registry token or the async runtime for the Linux checks. To use a single package, see [signature verification](docs/sig.md) or [ML-KEM](docs/mlkem.md).
 
 ## First build on Linux
 
@@ -27,7 +27,8 @@ The first command below checks the production libraries `core`, `crypto`, `sig` 
 python3 scripts/verify_linux.py
 python3 scripts/build.py --upstream --target x86_64-linux --layers crypto tests/test_wycheproof_kats.rt -o build/kats
 build/kats
-# For the standalone candidate seeds, install jq, xxd and libdigest-sha-perl.
+python3 scripts/test_seed.py sig
+# ML-KEM also needs jq, xxd and libdigest-sha-perl.
 bash scripts/test_mlkem.sh
 ```
 
