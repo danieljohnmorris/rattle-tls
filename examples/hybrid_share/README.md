@@ -48,6 +48,9 @@ To verify the pair locally without changing either checkout or the registry:
 ```sh
 (
   set -eu
+  unset CDPATH
+  TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+  export TMPDIR
   pair=$(mktemp -d)
   trap 'rm -rf "$pair"' EXIT
   cp -R crates/crypto crates/mlkem "$pair/"
