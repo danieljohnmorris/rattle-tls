@@ -77,7 +77,7 @@
 </ul>
 
 <h2 id="constant-time-discipline-and-scope-limits">Constant-time discipline and scope limits</h2>
-<p>Core symmetric and elliptic-curve primitives avoid lookup tables and secret-dependent branches (algebraic bit-sliced AES S-box, branchless GF(2^8)/GF(2^128) multiplication, constant-time X25519 ladder, branchless Ed25519 scalar multiplication, complete Renes-Costello-Batina P-256 addition, and branchless ML-KEM-768 implicit rejection). <code>scripts/check_ct_asm.py</code> inspects compiled ARM64 disassembly for all 14 primitives across both macOS and Linux.</p>
+<p><code>scripts/check_ct_asm.py</code> checks conditional branch patterns and counts recognized fixed-loop branches in 14 selected helpers in ARM64 probe binaries on macOS and Linux. It does not track secret data flow or prove constant-time execution of an algorithm.</p>
 
 <div class="callout"><p><strong>Honest boundary:</strong> Disassembly inspection catches compiler-introduced branches, but it is not a formal hardware timing proof against CPU microarchitectural side channels, nor is it a substitute for an independent third-party human cryptographic audit.</p></div>
 

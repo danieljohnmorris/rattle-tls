@@ -190,7 +190,7 @@ found 1 error
       <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode-tab="cli">CLI tools</button>
     </div>
     <div class="mode-panel is-active" data-mode-panel="sync">
-      <p class="mode-caption">Zero async runtime needed. Works natively on macOS and Linux with built-in OS root loading and DNS.</p>
+      <p class="mode-caption">No async runtime needed. Maraca 0.1.3 lists no calls for these methods with 0.5.0. An empty audit does not verify them.</p>
       <div class="code-wrap"><div class="code-bar"><span class="code-file">sync_client.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_tls::sync::<span class="tok-type">TlsStream</span>;
 
 <span class="tok-kw">let</span> <span class="tok-type">Ok</span>(<span class="tok-kw">mut</span> tls) = <span class="tok-type">TlsStream</span>::<span class="tok-fn">connect</span>(<span class="tok-string">&quot;api.github.com&quot;</span>, <span class="tok-number">443</span>) <span class="tok-kw">else</span> {
@@ -202,7 +202,7 @@ tls.<span class="tok-fn">write_all</span>(req)?;
 <span class="tok-kw">let</span> _ = tls.<span class="tok-fn">read_to_end</span>(&amp;<span class="tok-kw">mut</span> body);</code></pre></div>
     </div>
     <div class="mode-panel" data-mode-panel="async">
-      <p class="mode-caption">Wraps any <code>rattle_async_core::AsyncRead + AsyncWrite</code> stream including <code>AsyncTcpStream</code> and <code>SimTcpStream</code>.</p>
+      <p class="mode-caption">API illustration only. Add <code>rattle_async</code> for <code>run_local</code> first. Maraca 0.1.3 still refuses <code>connect_stream</code> in 0.5.0 under default policy.</p>
       <div class="code-wrap"><div class="code-bar"><span class="code-file">async_client.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_async::run_local;
 <span class="tok-kw">use</span> rattle_tls::connect_stream;
 
@@ -217,7 +217,7 @@ tls.<span class="tok-fn">write_all</span>(req)?;
 });</code></pre></div>
     </div>
     <div class="mode-panel" data-mode-panel="cli">
-      <p class="mode-caption">Compiled client and server binaries shipped in <code>examples/tls_client</code> and <code>examples/tls_server</code>.</p>
+      <p class="mode-caption">Build the client and server from <code>examples/tls_client</code> and <code>examples/tls_server</code> before running these commands.</p>
       <div class="code-wrap"><div class="code-bar"><span class="code-file">terminal</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-comment"># Connect to a public HTTPS endpoint and inspect negotiated cipher, group, and ALPN</span>
 <span class="tok-fn">./build/tls_client-arm64-macos</span> example.com 443 <span class="tok-attr">--path</span> /
 <span class="tok-comment"># connected (async): cipher=TLS_AES_128_GCM_SHA256 group=X25519MLKEM768 alpn=http/1.1</span>
@@ -232,12 +232,12 @@ tls.<span class="tok-fn">write_all</span>(req)?;
     <p class="section-lead">Every assurance claim is scoped explicitly rather than bundled into a vague security slogan. <a href="manual/claims.html">Read the full Claims Table &rarr;</a></p>
     <div class="assurance-list">
       <div class="assurance-item">
-        <h3>Proved in AnTT</h3>
+        <h3>Proved in standalone AnTT kernels</h3>
         <p>Handshake state machines, zero plaintext before <code>Finished</code>, 64-bit AEAD nonce non-wrap, at-most-once HRR, mTLS gating, PSK constraints, ALPN/cipher offer intersection, and X.509 wildcard and CA rules.</p>
       </div>
       <div class="assurance-item">
         <h3>Checked in ARM64 disassembly</h3>
-        <p>14 branchless cryptographic primitives (<code>AES-GCM</code>, <code>X25519</code>, <code>Ed25519</code>, <code>P-256</code>, <code>ML-KEM-768</code> implicit rejection) checked for zero secret-dependent branches across <code>arm64-macos</code> and <code>aarch64-linux</code>.</p>
+        <p>Branch patterns and limits on the number of recognized fixed-loop branches in 14 selected helpers on macOS and Linux. This does not prove constant-time execution.</p>
       </div>
       <div class="assurance-item">
         <h3>Tested live and offline</h3>
