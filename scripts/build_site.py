@@ -1045,7 +1045,7 @@ let _ = run_local(|h| async move {
       {sync_code}
     </div>
     <div class="mode-panel" data-mode-panel="async">
-      <p class="mode-caption">API illustration only. Add <code>rattle_async</code> for <code>run_local</code>. Maraca 0.1.3 still refuses <code>connect_stream</code> in 0.5.0 under default policy. See <a href="manual/index.html">setup and limitations</a>.</p>
+      <p class="mode-caption">API illustration only. Add <code>rattle_async</code> for <code>run_local</code> first. Maraca 0.1.3 still refuses <code>connect_stream</code> in 0.5.0 under default policy.</p>
       {async_code}
     </div>
     <div class="mode-panel" data-mode-panel="cli">
