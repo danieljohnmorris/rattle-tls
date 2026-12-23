@@ -67,8 +67,10 @@ before the original library is checked again.
 The table records the earlier three-target baseline, not a verdict for
 every later revision. The current standalone client model also requires
 closure for unexpected events in states 0 through 4. The additional
-`unexpected-client-event-kept-open` control brings the suite to 20
-(9 core, 5 X.509, 6 advanced). This is not a proof of the live handshake.
+`unexpected-client-event-kept-open` control keeps only a repeated ClientHello
+open in state 4, the last covered state. This brings the suite to 20
+(9 core, 5 X.509, 6 advanced). Both drivers check the required control names,
+not just totals. This is not a proof of the live handshake.
 Use the CI result for the exact revision and target under consideration.
 
 | Kernel | Target file | Properties proved | Verdicts | Negative mutations |

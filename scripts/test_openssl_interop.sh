@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Daniel Morris
 # SPDX-License-Identifier: Apache-2.0
-# Comprehensive live TLS 1.3 OpenSSL 4.1.0 wire interoperability matrix (11 scenarios):
+# TLS 1.3 OpenSSL loopback interoperability matrix (13 scenario groups):
 #   1. 0x1301 AES-128-GCM + ALPN h2 (rattle client <-> openssl s_server, CA verified)
 #   2. 0x1301 AES-128-GCM + ALPN h2 (openssl s_client <-> rattle server)
 #   3. 0x1302 AES-256-GCM-SHA384    (rattle client <-> openssl s_server, CA verified)
@@ -13,7 +13,9 @@
 #   9. Mutual TLS (mTLS) client     (rattle mTLS client <-> openssl s_server -Verify 1)
 #  10. Mutual TLS (mTLS) server     (openssl s_client -cert/-key <-> rattle server_p256 + CA)
 #  11. 1-RTT PSK session resumption (rattle client 2x <-> openssl s_server) + Fail-closed check
+#  12–13. X25519MLKEM768 client and server.
 set -euo pipefail
+peer_version=$(openssl version)
 
 BIN="${1:-/Users/dan/code/rattle-tls/build/tls_interop-arm64-macos}"
 TMP="$(mktemp -d /tmp/rattle-tls-interop.XXXXXX)"
@@ -55,14 +57,14 @@ openssl req -new -key "$TMP/cli.key" -subj "/CN=rattle-client" -out "$TMP/cli.cs
 openssl x509 -req -in "$TMP/cli.csr" -CA "$TMP/ca.pem" -CAkey "$TMP/ca.key" -CAcreateserial \
   -out "$TMP/cli.pem" -days 30 -extfile "$TMP/cli.ext" 2>/dev/null
 
-echo "=== [1/11] 0x1301 AES-128-GCM + ALPN h2 (rattle client <-> openssl s_server, CA verified) ==="
+echo "=== [1/13] 0x1301 AES-128-GCM + ALPN h2 (rattle client <-> openssl s_server, CA verified) ==="
 openssl s_server -accept 19443 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256 -alpn h2,http/1.1 -www -naccept 1 >"$TMP/s1.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
 "$BIN" client 19443 aes128 "$TMP/ca.pem" h2
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "=== [2/11] 0x1301 AES-128-GCM + ALPN h2 (openssl s_client <-> rattle server) ==="
+echo "=== [2/13] 0x1301 AES-128-GCM + ALPN h2 (openssl s_client <-> rattle server) ==="
 "$BIN" server 19444 aes128 h2 >"$TMP/r2.log" 2>&1 &
 SRV_PID=$!; sleep 0.35
 OUT2="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
@@ -73,14 +75,14 @@ cat "$TMP/r2.log"
 grep -q "ALPN protocol: h2" <<<"$OUT2"
 grep -q "RATTLE-TLS13-OPENSSL-INTEROP-OK" <<<"$OUT2"
 
-echo "=== [3/11] 0x1302 AES-256-GCM-SHA384 (rattle client <-> openssl s_server, CA verified) ==="
+echo "=== [3/13] 0x1302 AES-256-GCM-SHA384 (rattle client <-> openssl s_server, CA verified) ==="
 openssl s_server -accept 19445 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -tls1_3 -ciphersuites TLS_AES_256_GCM_SHA384 -www -naccept 1 >"$TMP/s3.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
 "$BIN" client 19445 aes256 "$TMP/ca.pem"
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "=== [4/11] 0x1302 AES-256-GCM-SHA384 (openssl s_client <-> rattle server) ==="
+echo "=== [4/13] 0x1302 AES-256-GCM-SHA384 (openssl s_client <-> rattle server) ==="
 "$BIN" server 19446 aes256 >"$TMP/r4.log" 2>&1 &
 SRV_PID=$!; sleep 0.35
 OUT4="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
@@ -91,14 +93,14 @@ cat "$TMP/r4.log"
 grep -q "TLS_AES_256_GCM_SHA384" <<<"$OUT4"
 grep -q "RATTLE-TLS13-OPENSSL-INTEROP-OK" <<<"$OUT4"
 
-echo "=== [5/11] 0x1303 ChaCha20-Poly1305 (rattle client <-> openssl s_server, CA verified) ==="
+echo "=== [5/13] 0x1303 ChaCha20-Poly1305 (rattle client <-> openssl s_server, CA verified) ==="
 openssl s_server -accept 19447 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -tls1_3 -ciphersuites TLS_CHACHA20_POLY1305_SHA256 -www -naccept 1 >"$TMP/s5.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
 "$BIN" client 19447 chacha20 "$TMP/ca.pem"
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "=== [6/11] 0x1303 ChaCha20-Poly1305 (openssl s_client <-> rattle server) ==="
+echo "=== [6/13] 0x1303 ChaCha20-Poly1305 (openssl s_client <-> rattle server) ==="
 "$BIN" server 19448 chacha20 >"$TMP/r6.log" 2>&1 &
 SRV_PID=$!; sleep 0.35
 OUT6="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
@@ -108,14 +110,14 @@ wait "$SRV_PID" || true; SRV_PID=""
 cat "$TMP/r6.log"
 grep -q "RATTLE-TLS13-OPENSSL-INTEROP-OK" <<<"$OUT6"
 
-echo "=== [7/11] HelloRetryRequest + P-256 ECDHE 0x0017 (rattle client <-> openssl -groups P-256) ==="
+echo "=== [7/13] HelloRetryRequest + P-256 ECDHE 0x0017 (rattle client <-> openssl -groups P-256) ==="
 openssl s_server -accept 19449 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -tls1_3 -groups P-256 -ciphersuites TLS_AES_128_GCM_SHA256 -www -naccept 1 >"$TMP/s7.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
 "$BIN" client 19449 aes128 "$TMP/ca.pem" hrr
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "=== [8/11] Server-side ECDSA P-256 PEM (openssl s_client -CAfile ca.pem <-> rattle server_p256) ==="
+echo "=== [8/13] Server-side ECDSA P-256 PEM (openssl s_client -CAfile ca.pem <-> rattle server_p256) ==="
 "$BIN" server_p256 19450 "$TMP/srv.pem" "$TMP/srv.key" >"$TMP/r8.log" 2>&1 &
 SRV_PID=$!; sleep 0.35
 OUT8="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
@@ -125,14 +127,14 @@ wait "$SRV_PID" || true; SRV_PID=""
 cat "$TMP/r8.log"
 grep -q "RATTLE-TLS13-P256-OK" <<<"$OUT8"
 
-echo "=== [9/11] Mutual TLS client (rattle mTLS client <-> openssl s_server -Verify 1) ==="
+echo "=== [9/13] Mutual TLS client (rattle mTLS client <-> openssl s_server -Verify 1) ==="
 openssl s_server -accept 19451 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -CAfile "$TMP/ca.pem" -Verify 1 -tls1_3 -www -naccept 1 >"$TMP/s9.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
 "$BIN" mtls_client 19451 "$TMP/ca.pem" "$TMP/cli.pem" "$TMP/cli.key"
 wait "$SRV_PID" || true; SRV_PID=""
 
-echo "=== [10/11] Mutual TLS server (openssl s_client -cert/-key <-> rattle server_p256 + CA) ==="
+echo "=== [10/13] Mutual TLS server (openssl s_client -cert/-key <-> rattle server_p256 + CA) ==="
 "$BIN" server_p256 19452 "$TMP/srv.pem" "$TMP/srv.key" "$TMP/ca.pem" >"$TMP/r10.log" 2>&1 &
 SRV_PID=$!; sleep 0.35
 OUT10="$(printf 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n' | \
@@ -142,7 +144,7 @@ wait "$SRV_PID" || true; SRV_PID=""
 cat "$TMP/r10.log"
 grep -q "RATTLE-TLS13-P256-OK" <<<"$OUT10"
 
-echo "=== [11/11] 1-RTT PSK session resumption + Fail-closed untrusted rejection ==="
+echo "=== [11/13] 1-RTT PSK session resumption + Fail-closed untrusted rejection ==="
 openssl s_server -accept 19453 -cert "$TMP/srv.pem" -key "$TMP/srv.key" \
   -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256 -www -naccept 2 >"$TMP/s11.log" 2>&1 &
 SRV_PID=$!; sleep 0.4
@@ -173,4 +175,4 @@ cat "$TMP/r13.log"
 grep -q "X25519MLKEM768" <<<"$OUT13"
 grep -q "RATTLE-TLS13-P256-OK" <<<"$OUT13"
 
-echo "PASS: live 13/13 OpenSSL 4.1.0 TLS 1.3 matrix (0x1301 + 0x1302 + 0x1303 + ALPN h2 + HRR P-256 + ECDSA P-256 server + mTLS both ways + 1-RTT PSK + fail-closed + bidirectional X25519MLKEM768 PQ)!"
+echo "PASS: live 13/13 $peer_version TLS 1.3 matrix (0x1301 + 0x1302 + 0x1303 + ALPN h2 + HRR P-256 + ECDSA P-256 server + mTLS both ways + 1-RTT PSK + fail-closed + bidirectional X25519MLKEM768 PQ)!"
