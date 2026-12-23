@@ -5,7 +5,7 @@
 //!
 //! Proves 8 RFC 8446 / RFC 7301 TLS 1.3 security invariants:
 //!   1. Zero application plaintext before `HandshakeComplete` (`can_exchange_app_data`).
-//!   2. Strict legal client & server handshake transitions (cannot skip EE/Cert/CV/Finished).
+//!   2. Selected client & server handshake transitions; unexpected pre-Finished client events close.
 //!   3. Strict TLS 1.3 anti-downgrade (`0x0304` only; rejects TLS 1.2 `0x0303`).
 //!   4. Monotonic 64-bit record sequence numbers preventing AEAD nonce reuse (wrapping forbidden).
 //!   5. RFC 8446 §5.1–5.2 record length bounds (`plaintext <= 16384`, `ciphertext <= 16640`).
@@ -70,6 +70,8 @@ pub fn client_fsm_step(state: u8, event: u8) -> u8
     ensures alert_closes { (event ≡ 7) → (result ≡ 7) }
     ensures closed_terminal { (state ≡ 7) → (result ≡ 7) }
     ensures no_skip_to_connected { (state < 5) → ¬ (result ≡ 6) }
+    // States 0..4 and their sole expected event share the same numeric encoding.
+    ensures unexpected_event_closes { (state < 5) × (¬ (event ≡ state)) → (result ≡ 7) }
     ensures fin_connects { (state ≡ 5) × (event ≡ 5) → (result ≡ 6) }
 {
     if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }
@@ -172,6 +174,8 @@ fn main() -> u8 {
     s = client_fsm_step(s, EV_RECV_CERT);
     s = client_fsm_step(s, EV_RECV_CV);
     let b_pre = can_exchange_app_data(ROLE_CLIENT, s);
+    let unexpected_cert = client_fsm_step(C_WAIT_EE, EV_RECV_CERT);
+    let unexpected_fin = client_fsm_step(C_WAIT_CV, EV_RECV_FIN);
     s = client_fsm_step(s, EV_RECV_FIN);
     let b_ok = can_exchange_app_data(ROLE_CLIENT, s);
     let s_al = client_fsm_step(s, EV_FATAL_ALERT);
@@ -187,6 +191,7 @@ fn main() -> u8 {
     let alpn_h2 = select_alpn_protocol(3, 2);
     let alpn_no = select_alpn_protocol(1, 2);
     if b0 == 0 && b_pre == 0 && b_ok == 1 && s_al == C_CLOSED
+        && unexpected_cert == C_CLOSED && unexpected_fin == C_CLOSED
         && v13 == 1 && v12 == 0 && ok1 == 1 && ns1 == 1 && okw == 0
         && l_ok == 1 && l_ov == 0 && fa == S_CLOSED
         && cs_aes == CIPHER_AES_128_GCM_SHA256 && cs_none == 0

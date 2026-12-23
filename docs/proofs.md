@@ -64,6 +64,15 @@ before the original library is checked again.
 
 ## AnTT verification kernels
 
+The table records the earlier three-target baseline, not a verdict for
+every later revision. The current standalone client model also requires
+closure for unexpected events in states 0 through 4. The additional
+`unexpected-client-event-kept-open` control keeps only a repeated ClientHello
+open in state 4, the last covered state. This brings the suite to 20
+(9 core, 5 X.509, 6 advanced). Both drivers check the required control names,
+not just totals. This is not a proof of the live handshake.
+Use the CI result for the exact revision and target under consideration.
+
 | Kernel | Target file | Properties proved | Verdicts | Negative mutations |
 | :--- | :--- | :--- | :---: | :---: |
 | `core` | `crates/core/tests/verify_tls_core.rt` | selected client and server transitions, zero plaintext before `Finished`, 64-bit AEAD nonce-wrap rejection, `<= 16,384` plaintext / `<= 16,640` ciphertext bounds, TLS 1.2 downgrade rejection, fatal alert teardown, RFC 7301 ALPN and cipher offer intersection | 3/3 | 8/8 rejected |
@@ -107,7 +116,7 @@ AnTT proves functional safety invariants, not hardware timing side-channel freed
 Set `RATTLE_ROOT` as described in [CONTRIBUTING.md](../CONTRIBUTING.md#reproduce-ci). These commands use the fork, not the upstream Linux CLI. The disassembly probe needs the maintainer's full build environment.
 
 ```sh
-# Run all 3 AnTT kernels and all 19 negative mutations across all 3 targets
+# Run all 3 AnTT kernels and all 20 negative mutations across all 3 targets
 python3 scripts/prove.py --suite all --target arm64-macos --negative
 python3 scripts/prove.py --suite all --target aarch64-linux --negative
 python3 scripts/prove.py --suite all --target x86_64-linux --negative
