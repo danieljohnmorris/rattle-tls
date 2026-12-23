@@ -9,7 +9,7 @@ The first three rows describe standalone kernels. Each has its own copy of the l
 | `x509` kernel | Chain depth `>= 1` and bounded; validity window `not_before <= now <= not_after`; non-CA intermediate rejection; RFC 6125 TLD wildcard rejection; `KeyUpdate` sequence reset to `0` | **Proved for the kernel** | `crates/x509/tests/verify_x509.rt` (`0 axioms`, `0 holes`, 3 targets, 5 non-dead negative mutations) |
 | `crates/wire/src/wire_ext.rt` | `is_hrr_random` does not panic | **Compiler annotation** | `#[never_panics]` on that function, not the whole parser |
 | `crates/mlkem/src/kem.rt` | Key generation output lengths and rejection of wrong-length inputs, on return | **Partial correctness** | [Production contracts and example](../examples/hybrid_share/README.md); not totality, panic freedom or FIPS 203 equivalence |
-| `crates/aes`, `crypto`, `p256`, `mlkem` secret primitives | Zero secret-dependent conditional branches across 14 core primitives (`xtime`, `gf256_mul`, `gf128_mul`, `aes_sbox`, `fe_cswap`, `fe_cselect`, `ct_sub_mod_l`, `ed_cselect`, `p256_ct_select`, `p256_ct_is_zero`, `p256_ct_eq`, `p256_pt_cselect`, `p256_complete_add`, `mlkem_ct_select_32`) | **Checked in ARM64 disassembly** | `scripts/check_ct_asm.py` on `arm64-macos` and `aarch64-linux` (not a hardware or microarchitectural timing proof) |
+| `crates/aes`, `crypto`, `p256`, `mlkem` | Conditional branch patterns and loop limits for [14 selected helpers](proofs.md#disassembly-constant-time-verification) | **ARM64 disassembly heuristic** | `scripts/check_ct_asm.py` on `arm64-macos` and `aarch64-linux`. No secret-flow or timing proof. |
 | `crates/crypto/src/sha256.rt` | `sha256` terminates and returns `specs.sha256 data.now` for every Rattle byte slice. The FIPS 180-4 correspondence is for fewer than 2^61 bytes. | **Production library theorem and typing**, not a linked binary verdict | [Specification, assumptions and eleven controls](proofs.md#production-sha-256) |
 | `crates/crypto/src/curve25519.rt` | X25519 agrees with the fixed-width model on return, including public-key derivation and checked exchange. | **Production partial correctness**, not field equivalence or totality | [Model and five controls](proofs.md#production-x25519) |
 | Cryptographic correctness | Byte-for-byte agreement with SHA-256 vectors, NIST SP 800-38D (AES-128/256-GCM), FIPS 202 (SHA3/SHAKE), FIPS 203 (ML-KEM-768 vs OpenSSL 4.1.0), RFC 7748 (X25519), RFC 8032 (Ed25519), RFC 8448 (TLS 1.3), and Wycheproof edge cases | **Tested** | `tests/test_crypto_vectors.rt` + `tests/test_wycheproof_kats.rt` + `tests/test_pq_and_sync.rt` |
@@ -23,14 +23,18 @@ The first three rows describe standalone kernels. Each has its own copy of the l
 
 ## Reproducing the verification gates
 
-For Linux CI, follow the [contributor instructions](../CONTRIBUTING.md). The commands below use the macOS fork and prebuilt maintainer binaries.
+On x86-64 Linux, use a [clean checkout](../CONTRIBUTING.md#production-sha-256) for the production SHA-256 and X25519 checks:
+
+```sh
+bash scripts/setup_linux.sh
+python3 scripts/prove_crypto.py --rattle .rattle/rattle --negative
+```
+
+On Apple Silicon, use the [maintainer fork](proofs.md#maintainer-checks-on-apple-silicon) and prebuilt probe and interop binaries. The Linux targets below are cross-target checks run from macOS.
 
 ```sh
 python3 scripts/ci_check.py
 python3 scripts/prove.py --suite all --target arm64-macos --negative
-# Separately on x86-64 Linux, in a clean checkout:
-bash scripts/setup_linux.sh
-python3 scripts/prove_crypto.py --negative
 python3 scripts/prove.py --suite all --target aarch64-linux
 python3 scripts/prove.py --suite all --target x86_64-linux
 python3 scripts/check_ct_asm.py build/ct_asm_probe-arm64-macos

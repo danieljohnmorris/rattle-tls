@@ -100,7 +100,9 @@ Each control edits one named function in a temporary copy. The check requires an
 
 ## Disassembly constant-time verification
 
-AnTT proves functional safety invariants, not hardware timing side-channel freedom. To check compiled machine code for secret-dependent branches, `scripts/check_ct_asm.py` disassembles `-O3` binaries for both `arm64-macos` (`otool -tV`) and `aarch64-linux` (`objdump -d`) and checks 14 cryptographic primitives (`xtime`, `gf256_mul`, `gf128_mul`, `aes_sbox`, `fe_cswap`, `fe_cselect`, `ct_sub_mod_l`, `ed_cselect`, `p256_ct_select`, `p256_ct_is_zero`, `p256_ct_eq`, `p256_pt_cselect`, `p256_complete_add`, `mlkem_ct_select_32`) for zero secret-dependent conditional branches.
+`scripts/check_ct_asm.py` inspects the probe binary you supply for `arm64-macos` (`otool -tV`) or `aarch64-linux` (`llvm-objdump -d` or `objdump -d`). It looks for 14 helpers: `xtime`, `gf256_mul`, `gf128_mul`, `aes_sbox`, `fe_cswap`, `fe_cselect`, `ct_sub_mod_l`, `ed_cselect`, `p256_ct_select`, `p256_ct_is_zero`, `p256_ct_eq`, `p256_pt_cselect`, `p256_complete_add` and `mlkem_ct_select_32`.
+
+The checker classifies conditional branches by instruction patterns and limits the number of fixed-loop branches. It does not track which values depend on secrets. A pass applies to those patterns in that binary, not to a whole algorithm, another compiler build or hardware timing. AnTT functional proofs do not establish constant-time execution either.
 
 ## Maintainer checks on Apple Silicon
 
