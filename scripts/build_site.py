@@ -1064,7 +1064,7 @@ let _ = run_local(|h| async move {
       </div>
       <div class="assurance-item">
         <h3>Checked in ARM64 disassembly</h3>
-        <p>Branch patterns and loop limits in 14 selected helpers on macOS and Linux. This does not prove constant-time execution.</p>
+        <p>Branch patterns and limits on the number of recognized fixed-loop branches in 14 selected helpers on macOS and Linux. This does not prove constant-time execution.</p>
       </div>
       <div class="assurance-item">
         <h3>Tested live and offline</h3>
@@ -1261,7 +1261,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
 </ul>
 
 <h2>Constant-time discipline and scope limits</h2>
-<p><code>scripts/check_ct_asm.py</code> checks conditional branch patterns and loop counts in 14 selected helpers in ARM64 probe binaries on macOS and Linux. It does not track secret data flow or prove constant-time execution of an algorithm.</p>
+<p><code>scripts/check_ct_asm.py</code> checks conditional branch patterns and counts recognized fixed-loop branches in 14 selected helpers in ARM64 probe binaries on macOS and Linux. It does not track secret data flow or prove constant-time execution of an algorithm.</p>
 
 <div class="callout"><p><strong>Honest boundary:</strong> Disassembly inspection catches compiler-introduced branches, but it is not a formal hardware timing proof against CPU microarchitectural side channels, nor is it a substitute for an independent third-party human cryptographic audit.</p></div>
 """,
@@ -1325,7 +1325,7 @@ let cfg = ClientConfig::new("internal.service")?
       <tr><td><code>crates/crypto</code></td><td>SHA-256 terminates and equals its model. FIPS 180-4 covers messages shorter than 2<sup>61</sup> bytes.</td><td><strong>Production library proof</strong></td><td><code>scripts/prove_crypto.py --negative</code> checks eleven refusals and restoration</td></tr>
       <tr><td><code>crates/crypto</code></td><td>X25519 returns the modeled bytes. Public keys use base 9. Checked exchange rejects all-zero results and preserves other results.</td><td><strong>Partial correctness</strong> against a fixed-width model, not field equivalence or termination</td><td>Five additional proof refusals; RFC 7748 runtime vectors</td></tr>
       <tr><td><code>crates/mlkem</code></td><td>Key generation output lengths and rejection of wrong-length inputs on return</td><td><strong>Partial correctness</strong>, not totality, panic freedom or FIPS 203 equivalence</td><td><code>scripts/check_hybrid_share.sh</code> checks library proofs, consumer policy and runtime exchange separately</td></tr>
-      <tr><td>14 secret-handling helpers</td><td>Branch patterns and loop limits, not a secret-flow or timing proof</td><td><strong>ARM64 disassembly heuristic</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
+      <tr><td>14 secret-handling helpers</td><td>Branch patterns and limits on the number of recognized fixed-loop branches, not a secret-flow or timing proof</td><td><strong>ARM64 disassembly heuristic</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
       <tr><td>Wire interoperability</td><td>13/13 OpenSSL 4.1.0 scenarios + live public HTTPS (async &amp; sync)</td><td><strong>Tested</strong></td><td><code>scripts/test_openssl_interop.sh</code> + <code>tests/test_pq_and_sync.rt --live</code></td></tr>
       <tr><td>Adversarial code review</td><td>Multi-round review (<code>DeepSeek-V4.1-Flash-1214-Uncensored</code>)</td><td><strong>AI-assisted (not human-audited)</strong></td><td><a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/security-audit-deepseek.md">Audit report</a></td></tr>
       <tr><td>OS CSPRNG, OS roots, sockets, compiler, CPU</td><td>Randomness quality, CA store integrity, kernel networking, codegen, microarchitecture</td><td><strong>Assumed (TCB)</strong></td><td>Outside AnTT and disassembly scope</td></tr>
