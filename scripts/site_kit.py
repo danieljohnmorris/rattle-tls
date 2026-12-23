@@ -262,6 +262,12 @@ def parse_crate_apis(repo_root: Path, crate_order: list[tuple[str, str]]) -> lis
                             break
 
                     sig = " ".join(sig_lines)
+                    if kind == "fn":
+                        inline = re.match(r"^([^{}]+?)\s+((?:ensures|requires)\s+\{[^{}]*\})", sig)
+                        if inline:
+                            sig = inline.group(1)
+                            contracts.insert(0, inline.group(2))
+                        contracts = [re.sub(r"\}\s+\{$", "}", clause) for clause in contracts]
                     if "{" in sig and kind in ("fn", "struct", "enum", "trait"):
                         sig = sig.split("{", 1)[0].strip()
                     sig = re.sub(r"\s+", " ", sig)

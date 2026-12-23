@@ -39,6 +39,29 @@ cryptographic security guarantee, or a proof of HMAC, HKDF, AES, GHASH, ChaCha20
 Poly1305, ML-KEM or TLS. Standalone `specs/` checks, runtime vectors and OpenSSL
 interoperability test different things.
 
+## Production X25519
+
+The production contracts in `crates/crypto/src/curve25519.rt` specify returned
+**values**, not just lengths. For two 32-byte inputs, `x25519` returns the
+bytes computed by `crates/crypto/specs/Curve.antt`. The model uses the provider's
+five limbs, wrapping word operations, scalar clamp, coordinate mask, 255 ladder
+steps, inversion chain and little-endian serialization.
+
+- `x25519_public_key` uses the coordinate `09` followed by 31 zero bytes.
+- `ct_is_zero_32` compares the bitwise OR of all 32 bytes with zero.
+- `x25519_checked` returns `None` for an all-zero result and `Some` of the
+  unchanged shared bytes otherwise.
+
+These are `#[partial]` contracts: they describe a normal return, not termination.
+The model does not independently prove that the limb arithmetic implements the
+mathematical field in RFC 7748. The RFC vectors and interoperability runs test
+that correspondence on specific inputs. No compiled-code timing claim follows.
+
+The [production driver](../CONTRIBUTING.md#production-sha-256) also changes
+the basepoint, ladder constant, zero-test mask, rejection branch and returned
+secret separately. Each change must fail at the corresponding proof declaration
+before the original library is checked again.
+
 ## AnTT verification kernels
 
 | Kernel | Target file | Properties proved | Verdicts | Negative mutations |

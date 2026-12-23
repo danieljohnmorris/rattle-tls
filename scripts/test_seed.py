@@ -56,6 +56,21 @@ def stage_seed(work: Path, name: str, version: str) -> None:
     )
 
 
+def check_provider(audit: dict, crypto: Path) -> None:
+    """Require both key-generation and both checked-exchange calls in the paired seed."""
+    if (audit['seed_name'] != 'rattle_tls_mlkem' or audit['policy_level'] != 'used_functional'
+            or audit['passed'] is not True or audit['violations'] != []):
+        raise ValueError(f'Expected a clean ML-KEM used_functional audit: {audit}')
+    dep, = audit['dependencies']
+    if dep['name'] != 'rattle_tls_crypto' or Path(dep['source_dir']).resolve() != crypto.resolve():
+        raise ValueError(f'Expected the unpacked crypto provider at {crypto}')
+    calls = dep['called_fns']
+    sites = {(c['file'], c['line']) for c in calls}
+    if (len(sites) != 4 or any(c['functionally_verified'] is not True or c['file'] != 'src/kem.rt' for c in calls)
+            or sorted(c['fn_name'] for c in calls) != ['x25519_checked'] * 2 + ['x25519_public_key'] * 2):
+        raise ValueError(f'Expected four verified X25519 provider calls: {calls}')
+
+
 def stage_certificates(app: Path) -> None:
     """Pin both names and contents, including the set of profiles, before running consumers."""
     folder = Path('tests/fixtures/x509')

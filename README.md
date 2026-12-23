@@ -27,7 +27,9 @@ We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide]
 [Security Policy](SECURITY.md)
 
 [Production SHA-256 verification](docs/proofs.md#production-sha-256) checks the
-actual library against a functional model. [Reproduce it on Linux](CONTRIBUTING.md#production-sha-256).
+actual library against a functional model. [X25519 verification](docs/proofs.md#production-x25519)
+checks returned bytes against a fixed-width model, without a termination or
+field-equivalence claim. [Reproduce both on Linux](CONTRIBUTING.md#production-sha-256).
 
 # Approach
 
@@ -56,7 +58,7 @@ Installation is separate from permission to run. With Maraca 0.1.3, public Rattl
 | Direct call | Published 0.5.0 | Source |
 | --- | --- | --- |
 | `core::select_alpn_protocol` | Runs | Runs |
-| `crypto::sha256`, the three [hybrid operations](examples/hybrid_share/README.md) | E2001 | Run |
+| `crypto::sha256`, `crypto::x25519_public_key`, `crypto::x25519_checked`, the three [hybrid operations](examples/hybrid_share/README.md) | E2001 | Run |
 | `sig::ecdsa_p384_verify`, `x509::decode_pem_blocks` | E2001 | E2001 |
 | `aes::aes128_gcm_seal`, `kdf::make_record_nonce`, `p256::p256_generator` | E2001 | E2001 |
 | `wire::decode_certificate_request`, `record::alpn_name`, `handshake::run_client_handshake`, `rattle_tls::connect_with_config` | E2001 | E2001 |

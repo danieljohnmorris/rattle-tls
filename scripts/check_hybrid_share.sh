@@ -66,6 +66,24 @@ done
     curl -fsSL --retry 3 https://github.com/apenugon/maraca/releases/download/v0.1.3/maraca-x86_64-linux -o maraca
     echo 'bb183c424e71abe965bb3f9aec5c9445ce75634806489e6baaf16ed70a379e91  maraca' | sha256sum -c -
     chmod +x maraca
+    # Audit the seed's own calls separately. Keep the application and Bazel
+    # manifests unchanged, including the published dependency requirement.
+    cp -R mlkem provider
+    (
+        cd provider
+        sed -i 's|^rattle_tls_crypto = .*|rattle_tls_crypto = { path = "../crypto" }|' Seed.toml
+        grep -Fx 'rattle_tls_crypto = { path = "../crypto" }' Seed.toml
+        ../maraca lock
+        ../maraca audit --frozen --json > audit.json || { cat audit.json; exit 1; }
+        PYTHONPATH="$root/scripts" python3 - <<'PY'
+import json
+from pathlib import Path
+from test_seed import check_provider
+
+check_provider(json.loads(Path("audit.json").read_text())["policy_audit"], Path("../crypto"))
+print("Maraca used_functional: four verified X25519 provider calls")
+PY
+    )
     ./maraca new consumer
     cd consumer
     cp ../app/src/main.rt src/

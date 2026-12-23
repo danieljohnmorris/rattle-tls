@@ -35,7 +35,7 @@ jobs:
           python3 scripts/test_verification.py
 
   sha256-functional:
-    name: Production SHA-256 theorem and 11 refusals
+    name: Production SHA-256 and X25519 proofs and 16 refusals
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:

@@ -1,0 +1,174 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A value model of this provider, not a proof of the field representation.
+-- Words wrap at their Rattle widths. Field elements are low limb first.
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use List, ℕ, Bool, Option, Some, None, cond, eqb, ltb, bit_and, bit_or, bit_xor,
+    ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌, [], ◌++◌, take, drop
+from native.List use get_or, set, replicate
+from Rattle.core.specs.Numbers.Bits use of_little_endian, little_endian
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at a i = get_or a i 0
+
+abbrev pub low : ℕ → ℕ
+low x = bit_and x 2251799813685247
+
+abbrev pub plus : ℕ → ℕ → ℕ
+plus x y = (x + y) % 2 ^ 64
+
+abbrev pub minus : ℕ → ℕ → ℕ
+minus x y = (x + 2 ^ 64 - y) % 2 ^ 64
+
+abbrev pub small : ℕ → List ℕ
+small v = [ low v, v / 2 ^ 51, 0, 0, 0 ]
+
+unfoldable pub carry : List ℕ → List ℕ
+carry f =
+    let a = at f 0 in
+    let b = plus (at f 1) (a / 2 ^ 51) in
+    let c = plus (at f 2) (b / 2 ^ 51) in
+    let d = plus (at f 3) (c / 2 ^ 51) in
+    let e = plus (at f 4) (d / 2 ^ 51) in
+    let r = plus (low a) (((e / 2 ^ 51) * 19) % 2 ^ 64) in
+    [ low r, plus (low b) (r / 2 ^ 51), low c, low d, low e ]
+
+unfoldable pub add : List ℕ → List ℕ → List ℕ
+add a b =
+    let limb : ℕ → ℕ = λ i. plus (at a i) (at b i) in
+    carry [ limb 0, limb 1, limb 2, limb 3, limb 4 ]
+
+unfoldable pub sub : List ℕ → List ℕ → List ℕ
+sub a b =
+    let limb : ℕ → ℕ → ℕ = λ i p. minus (plus (at a i) p) (at b i) in
+    let high = 4 * (2 ^ 51 - 1) in
+    carry [ limb 0 (4 * (2 ^ 51 - 19)), limb 1 high, limb 2 high, limb 3 high, limb 4 high ]
+
+abbrev pub sum : ℕ → ℕ → ℕ
+sum x y = (x + y) % 2 ^ 128
+
+abbrev pub product : ℕ → ℕ → ℕ
+product x y = (x * y) % 2 ^ 128
+
+-- Radix-51 convolution. A product beyond limb four wraps back with factor 19.
+abbrev pub column : List ℕ → List ℕ → ℕ → ℕ
+column a b i =
+    let term : ℕ → ℕ = λ j. product (at a j) (cond (ltb i j)
+        (product (at b (i + 5 - j)) 19) (at b (i - j))) in
+    sum (sum (sum (sum (term 0) (term 1)) (term 2)) (term 3)) (term 4)
+
+unfoldable pub mul : List ℕ → List ℕ → List ℕ
+mul a b =
+    let u = column a b 0 in
+    let v = sum (column a b 1) (u / 2 ^ 51) in
+    let w = sum (column a b 2) (v / 2 ^ 51) in
+    let x = sum (column a b 3) (w / 2 ^ 51) in
+    let y = sum (column a b 4) (x / 2 ^ 51) in
+    let r = sum (low u) (product (y / 2 ^ 51) 19) in
+    [ low r, bit_and (sum (low v) (r / 2 ^ 51)) (2 ^ 64 - 1), low w, low x, low y ]
+
+abbrev pub square : List ℕ → List ℕ
+square a = mul a a
+
+unfoldable pub squares : List ℕ → ℕ → List ℕ
+squares a zero = a
+squares a (suc n) = square (squares a n)
+
+unfoldable pub pow22523 : List ℕ → List ℕ
+pow22523 z =
+    let z2 = square z in
+    let z9 = mul (squares z2 2) z in
+    let p5 = mul (square (mul z9 z2)) z9 in
+    let p10 = mul (squares p5 5) p5 in
+    let p20 = mul (squares p10 10) p10 in
+    let p40 = mul (squares p20 20) p20 in
+    let p50 = mul (squares p40 10) p10 in
+    let p100 = mul (squares p50 50) p50 in
+    let p200 = mul (squares p100 100) p100 in
+    let p250 = mul (squares p200 50) p50 in
+    mul (squares p250 2) z
+
+unfoldable pub inverse : List ℕ → List ℕ
+inverse z = mul (squares (pow22523 z) 3) (mul (square z) z)
+
+abbrev pub shift : ℕ → ℕ → ℕ
+shift n k = (n * 2 ^ k) % 2 ^ 64
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word b i = of_little_endian [ at b i, at b (i + 1), at b (i + 2), at b (i + 3),
+    at b (i + 4), at b (i + 5), at b (i + 6), at b (i + 7) ]
+
+unfoldable pub decode : List ℕ → List ℕ
+decode b =
+    let u = word b 0 in let v = word b 8 in let w = word b 16 in let x = word b 24 in
+    [ low u, low (bit_or (u / 2 ^ 51) (shift v 13)), low (bit_or (v / 2 ^ 38) (shift w 26)),
+      low (bit_or (w / 2 ^ 25) (shift x 39)), low (x / 2 ^ 12) ]
+
+-- Reduce once and pack four little-endian 64-bit words.
+unfoldable pub encode : List ℕ → List ℕ
+encode f =
+    let t = carry (carry f) in
+    let next : ℕ → ℕ → ℕ = λ i q. plus (at t i) q / 2 ^ 51 in
+    let q = next 4 (next 3 (next 2 (next 1 (next 0 19)))) in
+    let a = plus (at t 0) ((19 * q) % 2 ^ 64) in
+    let b = plus (at t 1) (a / 2 ^ 51) in
+    let c = plus (at t 2) (b / 2 ^ 51) in
+    let d = plus (at t 3) (c / 2 ^ 51) in
+    let e = plus (at t 4) (d / 2 ^ 51) in
+    little_endian 8 (bit_or (low a) (shift (low b) 51)) ++
+    little_endian 8 (bit_or (low b / 2 ^ 13) (shift (low c) 38)) ++
+    little_endian 8 (bit_or (low c / 2 ^ 26) (shift (low d) 25)) ++
+    little_endian 8 (bit_or (low d / 2 ^ 39) (shift (low e) 12))
+
+-- Swap the first n limbs with exactly the selector mask used by this provider.
+unfoldable pub swap : List ℕ → List ℕ → ℕ → ℕ → List ℕ × List ℕ
+swap a b s zero = (a, b)
+swap a b s (suc n) =
+    let p = swap a b s n in
+    let x = at p.0 n in let y = at p.1 n in
+    let m = bit_and (bit_xor x y) (minus 0 (bit_and s 1)) in
+    (set p.0 n (bit_xor x m), set p.1 n (bit_xor y m))
+
+abbrev pub State : Type 0
+State = List ℕ × List ℕ × List ℕ × List ℕ × ℕ
+
+abbrev pub clamp : List ℕ → List ℕ
+clamp s = set (set s 0 (bit_and (at s 0) 248)) 31 (bit_or (bit_and (at s 31) 127) 64)
+
+abbrev pub coordinate : List ℕ → List ℕ
+coordinate u = decode (set u 31 (bit_and (at u 31) 127))
+
+abbrev pub digit : List ℕ → ℕ → ℕ
+digit k t = bit_and (at k (t / 8) / 2 ^ (t % 8)) 1
+
+-- RFC 7748 §5 ladder order, with the field operations above as its parameters.
+unfoldable pub step : List ℕ → ℕ → State → State
+step u bit p =
+    let s = bit_xor p.4 bit in
+    let x = swap p.0 p.2 s 5 in let z = swap p.1 p.3 s 5 in
+    let a = add x.0 z.0 in let aa = square a in
+    let b = sub x.0 z.0 in let bb = square b in let e = sub aa bb in
+    let da = mul (sub x.1 z.1) a in let cb = mul (add x.1 z.1) b in
+    (mul aa bb, mul e (add aa (mul (small 121665) e)), square (add da cb), mul u (square (sub da cb)), bit)
+
+unfoldable pub ladder : List ℕ → List ℕ → ℕ → State
+ladder k u zero = (small 1, small 0, u, small 1, 0)
+ladder k u (suc n) = step u (digit k (254 - n)) (ladder k u n)
+
+unfoldable pub x25519 : List ℕ → List ℕ → List ℕ
+x25519 scalar u =
+    let p = ladder (clamp scalar) (coordinate u) 255 in
+    let x = swap p.0 p.2 p.4 5 in let z = swap p.1 p.3 p.4 5 in
+    encode (mul x.0 (inverse z.0))
+
+abbrev pub public_key : List ℕ → List ℕ
+public_key secret = x25519 secret (9 ∷ replicate 31 0)
+
+unfoldable pub aggregate : List ℕ → ℕ → ℕ
+aggregate x zero = 0
+aggregate x (suc n) = bit_or (aggregate x n) (at x n)
+
+abbrev pub is_zero : List ℕ → Bool
+is_zero x = eqb (aggregate x 32) 0
+
+abbrev pub checked : List ℕ → List ℕ → Option (List ℕ)
+checked scalar u = let shared = x25519 scalar u in cond (is_zero shared) None (Some shared)

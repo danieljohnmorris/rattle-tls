@@ -21,7 +21,7 @@ For a TLS server, negotiate `GROUP_X25519MLKEM768` (`0x11ec`), pass the client's
 
 ## Reproduce the consumer check
 
-For Maraca 0.1.3, see the [hybrid example](../examples/hybrid_share/README.md). Published 0.5.0 installs but fails default policy. The source example passes. Verifying the ML-KEM seed itself also checks its calls to `x25519_checked` and `x25519_public_key` in crypto. Those calls still lack functional contracts, so a successful application audit does not mean the package can be published.
+For Maraca 0.1.3, see the [hybrid example](../examples/hybrid_share/README.md). Published 0.5.0 installs but fails default policy. The source example passes. Verifying the ML-KEM seed itself also checks its calls to `x25519_checked` and `x25519_public_key` in crypto. Their [partial contracts](proofs.md#production-x25519) are in source, not in crypto 0.5.0. Release crypto first and require that version or newer in the ML-KEM release.
 
 For the NIST ACVP example, use a [clean Linux setup](../CONTRIBUTING.md#first-build-on-linux), then run `bash scripts/test_mlkem.sh`. It downloads digest-pinned public fixtures and runs the candidate in independent Bazel modules. To prepare the same inputs for the OpenSSL commands, run from the repository root:
 

@@ -18,7 +18,7 @@ use rattle_tls_core::{
     x509_key_usage_ok,
 };
 use rattle_tls_crypto::{
-    build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal, ct_eq,
+    build_self_signed_ed25519_cert, chacha20_poly1305_open, chacha20_poly1305_seal, ct_eq, ct_is_zero_32,
     ed25519_public_key, ed25519_sign, ed25519_verify, extract_ed25519_spki_pubkey, hkdf_expand,
     hkdf_extract, sha256, sha384, x25519, x25519_checked, x25519_public_key,
 };
@@ -129,6 +129,15 @@ fn test_sha_hmac_kdf_chacha() -> bool {
 }
 
 fn test_x25519_and_low_order() -> bool {
+    let mut isolated = [0u8; 32];
+    if !ct_is_zero_32(&isolated) { return false; }
+    let mut i: usize = 0;
+    while i < 32 {
+        isolated[i] = 0x80;
+        if ct_is_zero_32(&isolated) { return false; }
+        isolated[i] = 0;
+        i = i.saturating_add(1);
+    }
     let a_priv = hex32("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
     let b_priv = hex32("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
     let shared_exp = hex32("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
