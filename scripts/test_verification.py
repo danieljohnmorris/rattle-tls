@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from check_antt_specs import find_antt, rejected_alert
-from prove import mutations, rejected_goal
+from prove import SUITES, check_inventory, mutations, rejected_goal
 from site_kit import parse_crate_apis
 from test_seed import check_profiles, check_provider, compatible, stage_certificates, stage_seed
 from verify_linux import libraries, require_proof
@@ -144,6 +144,20 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(rejected_goal(error, 'other'))
         self.assertFalse(rejected_goal(error + '\n  error: missing dependency', 'step'))
         self.assertFalse(rejected_goal('error: expected expression', 'step'))
+
+    def test_kernel_inventory_requires_distinct_refusals(self):
+        controls = SUITES['core']['mutations']
+        first = controls[0]
+        for bad in ([], controls[:-1], controls[:-1] + [first],
+                    controls[:-1] + [('different-name', *first[1:])],
+                    controls[:-1] + [(*first[:3], first[2])]):
+            with patch.dict(SUITES['core'], mutations=bad):
+                with self.assertRaisesRegex(SystemExit, 'controls for core'):
+                    check_inventory()
+        check_inventory()
+        for cfg in SUITES.values():
+            variants = list(mutations(cfg))
+            self.assertEqual(len({source for _, source, _ in variants}), len(cfg['mutations']))
 
     def test_duplicate_in_another_function(self):
         with tempfile.TemporaryDirectory() as tmp:

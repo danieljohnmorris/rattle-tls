@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Daniel Morris
 # SPDX-License-Identifier: Apache-2.0
-"""AnTT theorem + verdict driver and automated 19-mutation non-dead negative proof suite for `rattle-tls`."""
+"""AnTT theorem, verdict and refusal checks for the standalone TLS models."""
 
 import argparse
 import os
@@ -26,6 +26,7 @@ SUITES = {
             ("skip-server-finished", "client_fsm_step", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_WAIT_FIN }", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_CONNECTED }"),
             ("downgrade-tls12-accepted", "check_tls13_version", "if version == TLS_VERSION_1_3 { 1 } else { 0 }", "if version >= 0x0303 { 1 } else { 0 }"),
             ("alert-ignored", "client_fsm_step", "if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }", "if state == C_CLOSED || event == EV_FATAL_ALERT { state }"),
+            ("unexpected-client-event-kept-open", "client_fsm_step", "else { C_CLOSED }", "else { C_WAIT_SH }"),
             ("unoffered-cipher-selected", "select_cipher_suite", "if prefer_aes128 == 1 {\n        if offered_aes128 == 1", "if prefer_aes128 == 1 {\n        if offered_aes128 <= 1"),
             ("unoffered-alpn-selected", "select_alpn_protocol", "if client_mask >= 2 && server_mask >= 2 { ALPN_H2 }", "if server_mask >= 2 { ALPN_H2 }"),
         ],
@@ -56,6 +57,18 @@ SUITES = {
         ],
     },
 }
+
+
+def check_inventory():
+    """Don't let an empty or duplicated kernel suite count as refusal coverage."""
+    sizes = {"core": 9, "x509": 5, "advanced": 6}
+    if SUITES.keys() != sizes.keys():
+        raise SystemExit("Unexpected kernel suite inventory")
+    for name, expected in sizes.items():
+        controls = SUITES[name]["mutations"]
+        if (len(controls) != expected or len({c[0] for c in controls}) != expected
+                or len({c[1:] for c in controls}) != expected or any(c[2] == c[3] for c in controls)):
+            raise SystemExit(f"Incomplete or repeated controls for {name}")
 
 
 def mutations(cfg):
@@ -120,7 +133,9 @@ def main() -> None:
     ap.add_argument("-j", "--threads", type=int, default=8)
     args = ap.parse_args()
 
-    suites = ["core", "x509", "advanced"] if args.suite == "all" else [args.suite]
+    if args.negative:
+        check_inventory()
+    suites = list(SUITES) if args.suite == "all" else [args.suite]
     for s in suites:
         cfg = SUITES[s]
         src = cfg["source"]
