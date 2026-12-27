@@ -77,49 +77,69 @@ pub enum WireError {
     BadPadding,
 }
 
-fn push_u16(out: &mut Vec<u8>, v: u16) {
-    out.push((v >> 8) as u8);
-    out.push((v & 0xff) as u8);
-}
+fn push_u16(out: &mut Vec<u8>, v: u16)
+    ensures { out.new ≡ out.old ++ specs.be16 v }
+{ out.push((v >> 8) as u8); out.push((v & 0xff) as u8); }
 
-fn push_u24(out: &mut Vec<u8>, v: u32) {
-    out.push(((v >> 16) & 0xff) as u8);
-    out.push(((v >> 8) & 0xff) as u8);
-    out.push((v & 0xff) as u8);
-}
+fn push_u24(out: &mut Vec<u8>, v: u32)
+    ensures { out.new ≡ out.old ++ specs.be24 v }
+{ out.push(((v >> 16) & 0xff) as u8); out.push(((v >> 8) & 0xff) as u8); out.push((v & 0xff) as u8); }
 
-fn rd_u16(b: &[u8], off: usize) -> Result<u16, WireError> {
+fn rd_u16(b: &[u8], off: usize) -> Result<u16, WireError>
+    ensures {
+        (off + 2 ≤ length b.now → result ≡ Ok (specs.rd16 b.now off))
+        × (length b.now < off + 2 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+    }
+{
     if b.len() < 2 || off > b.len() - 2 { return Err(WireError::Truncated); }
     Ok(((b[off] as u16) << 8) | (b[off + 1] as u16))
 }
 
-fn rd_u24(b: &[u8], off: usize) -> Result<usize, WireError> {
+fn rd_u24(b: &[u8], off: usize) -> Result<usize, WireError>
+    ensures {
+        (off + 3 ≤ length b.now → result ≡ Ok (specs.rd24 b.now off))
+        × (length b.now < off + 3 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+    }
+{
     if b.len() < 3 || off > b.len() - 3 { return Err(WireError::Truncated); }
     Ok(((b[off] as usize) << 16) | ((b[off + 1] as usize) << 8) | (b[off + 2] as usize))
 }
 
 /// Frame a TLS 1.3 record header (`[type, 0x03, 0x03, len_hi, len_lo] || payload`).
-pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireError> {
+pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireError>
+    ensures exact {
+        (length payload.now ≤ 16640 → result ≡ Ok (specs.rec_frame content_type payload.now))
+        × (16640 < length payload.now → result ≡ Err Rattle.rattle_tls_core.types.RecordOverflow)
+    }
+{
     if payload.len() > (MAX_RECORD_CIPHERTEXT as usize) { return Err(WireError::RecordOverflow); }
     let clen = payload.len() as u32;
     if validate_record_lengths(0, clen) == 0 { return Err(WireError::RecordOverflow); }
     let mut out = Vec::with_capacity(payload.len().saturating_add(5));
-    out.push(content_type);
-    out.push(0x03);
-    out.push(0x03);
+    out.push(content_type); out.push(0x03); out.push(0x03);
     push_u16(&mut out, payload.len() as u16);
     out.extend_from_slice(payload);
     Ok(out)
 }
 
 /// Build the 5-byte additional authenticated data (AAD) for an RFC 8446 §5.2 encrypted record.
-pub fn build_record_aad(ciphertext_len: usize) -> Result<[u8; 5], WireError> {
+pub fn build_record_aad(ciphertext_len: usize) -> Result<[u8; 5], WireError>
+    ensures exact {
+        (ciphertext_len ≤ 16640 → result ≡ Ok (23 ∷ 3 ∷ 3 ∷ (ciphertext_len / 256) % 256 ∷ ciphertext_len % 256 ∷ []))
+        × (16640 < ciphertext_len → result ≡ Err Rattle.rattle_tls_core.types.RecordOverflow)
+    }
+{
     if ciphertext_len > (MAX_RECORD_CIPHERTEXT as usize) { return Err(WireError::RecordOverflow); }
     Ok([CT_APPLICATION_DATA, 0x03, 0x03, ((ciphertext_len >> 8) & 0xff) as u8, (ciphertext_len & 0xff) as u8])
 }
 
 /// Build TLSInnerPlaintext (`content || content_type`) with proved plaintext length check.
-pub fn build_inner_plaintext(content: &[u8], content_type: u8) -> Result<Vec<u8>, WireError> {
+pub fn build_inner_plaintext(content: &[u8], content_type: u8) -> Result<Vec<u8>, WireError>
+    ensures exact {
+        (length content.now ≤ 16384 → result ≡ Ok (content.now ++ (content_type ∷ [])))
+        × (16384 < length content.now → result ≡ Err Rattle.rattle_tls_core.types.RecordOverflow)
+    }
+{
     if content.len() > (MAX_RECORD_PLAINTEXT as usize) { return Err(WireError::RecordOverflow); }
     let mut out = Vec::with_capacity(content.len().saturating_add(1));
     out.extend_from_slice(content);
@@ -129,19 +149,25 @@ pub fn build_inner_plaintext(content: &[u8], content_type: u8) -> Result<Vec<u8>
 
 /// Strip RFC 8446 §5.4 trailing zero padding from decrypted TLSInnerPlaintext -> `(content_type, payload_len)`.
 #[partial]
-pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError> {
+pub fn strip_inner_plaintext(decrypted: &[u8]) -> Result<(u8, usize), WireError>
+    ensures exact {
+        ((ct : _) → (n : _) → result ≡ Ok (ct, n) → (n < length decrypted.now) × (ct ≡ specs.get_or decrypted.now n 0) × (ct ≢ 0) × ((j : ℕ) → n < j → j < length decrypted.now → specs.get_or decrypted.now j 0 ≡ 0))
+        × (result ≡ Err Rattle.rattle_tls_core.types.BadPadding → (j : ℕ) → j < length decrypted.now → specs.get_or decrypted.now j 0 ≡ 0)
+        × (((ct : _) × (n : _) × (result ≡ Ok (ct, n))) ⊎ (result ≡ Err Rattle.rattle_tls_core.types.BadPadding))
+    }
+{
     let mut i = decrypted.len();
     while i > 0 {
         i = i.saturating_sub(1);
-        if i < decrypted.len() && decrypted[i] != 0 {
-            return Ok((decrypted[i], i));
-        }
+        if i < decrypted.len() && decrypted[i] != 0 { return Ok((decrypted[i], i)); }
     }
     Err(WireError::BadPadding)
 }
 
 /// Wrap a handshake payload with its 4-byte `[hs_type, u24 len]` header.
-pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> {
+pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame hs_type body.now }
+{
     let mut out = Vec::with_capacity(body.len().saturating_add(4));
     out.push(hs_type);
     push_u24(&mut out, (body.len() & 0x00ff_ffff) as u32);
@@ -150,7 +176,14 @@ pub fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> {
 }
 
 /// Parse one handshake message `[hs_type, u24 len, body]` from a stream buffer -> `(hs_type, total_consumed)`.
-pub fn peek_handshake(buf: &[u8]) -> Result<Option<(u8, usize)>, WireError> {
+pub fn peek_handshake(buf: &[u8]) -> Result<Option<(u8, usize)>, WireError>
+    ensures exact {
+        (length buf.now < 4 → result ≡ Ok None)
+        × (4 ≤ length buf.now × 65536 < specs.rd24 buf.now 1 → result ≡ Err Rattle.rattle_tls_core.types.RecordOverflow)
+        × (4 ≤ length buf.now × specs.rd24 buf.now 1 ≤ 65536 × length buf.now < specs.rd24 buf.now 1 + 4 → result ≡ Ok None)
+        × (4 ≤ length buf.now × specs.rd24 buf.now 1 ≤ 65536 × specs.rd24 buf.now 1 + 4 ≤ length buf.now → result ≡ Ok (Some (specs.get_or buf.now 0 0, specs.rd24 buf.now 1 + 4)))
+    }
+{
     if buf.len() < 4 { return Ok(None); }
     let hs_type = buf[0];
     let body_len = rd_u24(buf, 1)?;
@@ -171,24 +204,25 @@ pub struct ParsedClientHello {
     pub alpn_mask: u8,
 }
 
-/// Encode an RFC 8446 `ClientHello` offering both TLS 1.3 AEAD suites (`0x1301` + `0x1303`) + `X25519`.
-pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32]) -> Vec<u8> {
-    encode_client_hello_ext(random, session_id, sni, x25519_pub, 0, true, true)
+fn wrap_hello(hs_type: u8, random: &[u8; 32], tail: &[u8]) -> Vec<u8>
+    ensures { (38 ≤ length result) × (specs.get_or result 0 0 ≡ hs_type) × (take 32 (drop 6 result) ≡ random.now) }
+{
+    let mut body = Vec::with_capacity(tail.len().saturating_add(34));
+    push_u16(&mut body, 0x0303); body.extend_from_slice(random); body.extend_from_slice(tail);
+    wrap_handshake(hs_type, body.as_slice())
 }
 
-/// Encode an RFC 8446 `ClientHello` with configurable ALPN (`bit0=http/1.1`, `bit1=h2`) and cipher suites.
+pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32]) -> Vec<u8>
+    ensures exact { (38 ≤ length result) × (specs.get_or result 0 0 ≡ 1) × (take 32 (drop 6 result) ≡ random.now) }
+{ encode_client_hello_ext(random, session_id, sni, x25519_pub, 0, true, true) }
+
 pub fn encode_client_hello_ext(
-    random: &[u8; 32],
-    session_id: &[u8],
-    sni: &str,
-    x25519_pub: &[u8; 32],
-    alpn_mask: u8,
-    offer_aes128: bool,
-    offer_chacha: bool,
-) -> Vec<u8> {
-    let mut body: Vec<u8> = Vec::with_capacity(288);
-    push_u16(&mut body, 0x0303); // legacy_version = TLS 1.2
-    body.extend_from_slice(random);
+    random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32],
+    alpn_mask: u8, offer_aes128: bool, offer_chacha: bool,
+) -> Vec<u8>
+    ensures exact { (38 ≤ length result) × (specs.get_or result 0 0 ≡ 1) × (take 32 (drop 6 result) ≡ random.now) }
+{
+    let mut body: Vec<u8> = Vec::with_capacity(256);
     let sid_len = if session_id.len() > 32 { 32 } else { session_id.len() };
     body.push(sid_len as u8);
     body.extend_from_slice(&session_id[..sid_len]);
@@ -260,12 +294,16 @@ pub fn encode_client_hello_ext(
 
     push_u16(&mut body, (exts.len() & 0xffff) as u16);
     body.extend_from_slice(exts.as_slice());
-    wrap_handshake(HS_CLIENT_HELLO, body.as_slice())
+    wrap_hello(HS_CLIENT_HELLO, random, body.as_slice())
 }
 
-/// Decode a `ClientHello` handshake body (without the 4-byte handshake header).
 #[partial]
-pub fn decode_client_hello(body: &[u8]) -> Result<ParsedClientHello, WireError> {
+pub fn decode_client_hello(body: &[u8]) -> Result<ParsedClientHello, WireError>
+    ensures exact {
+        (length body.now < 38 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × ((ch : _) → result ≡ Ok ch → (38 ≤ length body.now) × (ch.random ≡ take 32 (drop 2 body.now)) × ((ch.offered_aes128 ≡ true) ⊎ (ch.offered_chacha ≡ true)))
+    }
+{
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
@@ -375,16 +413,14 @@ pub fn decode_client_hello(body: &[u8]) -> Result<ParsedClientHello, WireError> 
 #[derive(Clone, Copy, Drop)]
 pub struct ParsedServerHello { pub random: [u8; 32], pub cipher: u16, pub x25519_pub: [u8; 32] }
 
-/// Encode an RFC 8446 `ServerHello` selecting `TLS 1.3` + `0x1303` + `X25519`.
-pub fn encode_server_hello(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32]) -> Vec<u8> {
-    encode_server_hello_cipher(random, session_id, x25519_pub, CIPHER_CHACHA20_POLY1305_SHA256)
-}
+pub fn encode_server_hello(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32]) -> Vec<u8>
+    ensures exact { (38 ≤ length result) × (specs.get_or result 0 0 ≡ 2) × (take 32 (drop 6 result) ≡ random.now) }
+{ encode_server_hello_cipher(random, session_id, x25519_pub, CIPHER_CHACHA20_POLY1305_SHA256) }
 
-/// Encode an RFC 8446 `ServerHello` selecting `TLS 1.3` + `cipher` (`0x1301` or `0x1303`) + `X25519`.
-pub fn encode_server_hello_cipher(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32], cipher: u16) -> Vec<u8> {
-    let mut body: Vec<u8> = Vec::with_capacity(128);
-    push_u16(&mut body, 0x0303);
-    body.extend_from_slice(random);
+pub fn encode_server_hello_cipher(random: &[u8; 32], session_id: &[u8], x25519_pub: &[u8; 32], cipher: u16) -> Vec<u8>
+    ensures exact { (38 ≤ length result) × (specs.get_or result 0 0 ≡ 2) × (take 32 (drop 6 result) ≡ random.now) }
+{
+    let mut body: Vec<u8> = Vec::with_capacity(96);
     let sid_len = if session_id.len() > 32 { 32 } else { session_id.len() };
     body.push(sid_len as u8);
     body.extend_from_slice(&session_id[..sid_len]);
@@ -401,12 +437,16 @@ pub fn encode_server_hello_cipher(random: &[u8; 32], session_id: &[u8], x25519_p
     exts.extend_from_slice(x25519_pub);
     push_u16(&mut body, (exts.len() & 0xffff) as u16);
     body.extend_from_slice(exts.as_slice());
-    wrap_handshake(HS_SERVER_HELLO, body.as_slice())
+    wrap_hello(HS_SERVER_HELLO, random, body.as_slice())
 }
 
-/// Decode a `ServerHello` handshake body, enforcing TLS 1.3 anti-downgrade via proved `check_tls13_version`.
 #[partial]
-pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> {
+pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError>
+    ensures exact {
+        (length body.now < 38 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × ((sh : _) → result ≡ Ok sh → (38 ≤ length body.now) × (sh.random ≡ take 32 (drop 2 body.now)) × ((sh.cipher ≡ 4867) ⊎ (sh.cipher ≡ 4865)))
+    }
+{
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
@@ -453,28 +493,32 @@ pub fn decode_server_hello(body: &[u8]) -> Result<ParsedServerHello, WireError> 
     Ok(ParsedServerHello { random, cipher, x25519_pub })
 }
 
-pub fn encode_encrypted_extensions() -> Vec<u8> { wrap_handshake(HS_ENCRYPTED_EXTENSIONS, &[0u8, 0u8]) }
+pub fn encode_encrypted_extensions() -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 8 (0 ∷ 0 ∷ []) }
+{ wrap_handshake(HS_ENCRYPTED_EXTENSIONS, &[0u8, 0u8]) }
 
-/// Encode RFC 8446 `EncryptedExtensions` carrying the selected RFC 7301 ALPN protocol (`ALPN_H2` or `ALPN_HTTP11`).
-pub fn encode_encrypted_extensions_alpn(alpn_proto: u8) -> Vec<u8> {
+pub fn encode_encrypted_extensions_alpn(alpn_proto: u8) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 8 (specs.alpn_ee_body alpn_proto) }
+{
     if alpn_proto == ALPN_NONE { return encode_encrypted_extensions(); }
     let name: &[u8] = if alpn_proto == ALPN_H2 { b"h2" } else { b"http/1.1" };
     let plist_len = (name.len().saturating_add(1) & 0xffff) as u16;
     let ext_len = plist_len.saturating_add(2);
     let total_exts = ext_len.saturating_add(4);
     let mut body: Vec<u8> = Vec::with_capacity(32);
-    push_u16(&mut body, total_exts);
-    push_u16(&mut body, EXT_ALPN);
-    push_u16(&mut body, ext_len);
-    push_u16(&mut body, plist_len);
-    body.push((name.len() & 0xff) as u8);
-    body.extend_from_slice(name);
+    push_u16(&mut body, total_exts); push_u16(&mut body, EXT_ALPN);
+    push_u16(&mut body, ext_len); push_u16(&mut body, plist_len);
+    body.push((name.len() & 0xff) as u8); body.extend_from_slice(name);
     wrap_handshake(HS_ENCRYPTED_EXTENSIONS, body.as_slice())
 }
 
-/// Decode selected ALPN protocol from an `EncryptedExtensions` body (`ALPN_NONE`, `ALPN_HTTP11`, or `ALPN_H2`).
 #[partial]
-pub fn decode_encrypted_extensions_alpn(body: &[u8]) -> Result<u8, WireError> {
+pub fn decode_encrypted_extensions_alpn(body: &[u8]) -> Result<u8, WireError>
+    ensures exact {
+        (length body.now < 2 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × ((a : _) → result ≡ Ok a → (a ≤ 2) × (2 + specs.rd16 body.now 0 ≤ length body.now))
+    }
+{
     if body.len() < 2 { return Err(WireError::Truncated); }
     let exts_len = rd_u16(body, 0)? as usize;
     let Some(end) = exts_len.checked_add(2) else { return Err(WireError::Truncated); };
@@ -502,7 +546,9 @@ pub fn decode_encrypted_extensions_alpn(body: &[u8]) -> Result<u8, WireError> {
     Ok(alpn)
 }
 
-pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
+pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8>
+    ensures exact { (4 ≤ length result) × (specs.get_or result 0 0 ≡ 11) × (length result ≡ length cert_der.now + 13) }
+{
     let entry_len = cert_der.len().saturating_add(5);
     let mut body: Vec<u8> = Vec::with_capacity(entry_len.saturating_add(4));
     body.push(0); push_u24(&mut body, (entry_len & 0x00ff_ffff) as u32);
@@ -511,16 +557,28 @@ pub fn encode_certificate(cert_der: &[u8]) -> Vec<u8> {
     wrap_handshake(HS_CERTIFICATE, body.as_slice())
 }
 #[partial]
-pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError> {
+pub fn decode_leaf_certificate(body: &[u8]) -> Result<Vec<u8>, WireError>
+    ensures exact {
+        (length body.now ≡ 0 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × ((c : _) → result ≡ Ok c → length c ≤ length body.now)
+    }
+{
     let chain = decode_certificate_chain(body)?; if chain.is_empty() { return Err(WireError::InvalidHandshake); }
     Ok(chain[0].clone())
 }
-pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8> {
+pub fn encode_certificate_verify(sig_scheme: u16, sig: &[u8]) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 15 (specs.be16 sig_scheme ++ specs.be16 (length sig.now % 65536) ++ sig.now) }
+{
     let mut body: Vec<u8> = Vec::with_capacity(sig.len().saturating_add(4));
     push_u16(&mut body, sig_scheme); push_u16(&mut body, (sig.len() & 0xffff) as u16);
     body.extend_from_slice(sig); wrap_handshake(HS_CERTIFICATE_VERIFY, body.as_slice())
 }
-pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireError> {
+pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireError>
+    ensures exact {
+        ((length body.now < 4 ⊎ length body.now < 4 + specs.rd16 body.now 2) → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × (4 ≤ length body.now × 4 + specs.rd16 body.now 2 ≤ length body.now → result ≡ Ok (specs.rd16 body.now 0, take (specs.rd16 body.now 2) (drop 4 body.now)))
+    }
+{
     if body.len() < 4 { return Err(WireError::Truncated); }
     let scheme = rd_u16(body, 0)?; let slen = rd_u16(body, 2)? as usize;
     let Some(send) = slen.checked_add(4) else { return Err(WireError::Truncated); };
@@ -528,40 +586,52 @@ pub fn decode_certificate_verify(body: &[u8]) -> Result<(u16, Vec<u8>), WireErro
     Ok((scheme, body[4..send].to_vec()))
 }
 #[partial]
-pub fn build_cert_verify_input(server: bool, transcript_hash: &[u8; 32]) -> Vec<u8> {
+pub fn build_cert_verify_input(server: bool, transcript_hash: &[u8; 32]) -> Vec<u8>
+    ensures exact { (length result ≡ 130) × (take 64 result ≡ specs.replicate 64 32) × (drop 98 result ≡ transcript_hash.now) }
+{
     let ctx: &[u8] = if server { b"TLS 1.3, server CertificateVerify" } else { b"TLS 1.3, client CertificateVerify" };
     let mut out = Vec::with_capacity(ctx.len().saturating_add(97));
     let mut i: usize = 0; while i < 64 { out.push(0x20); i = i.saturating_add(1); }
     out.extend_from_slice(ctx); out.push(0x00); out.extend_from_slice(transcript_hash); out
 }
-pub fn encode_finished(verify_data: &[u8; 32]) -> Vec<u8> { wrap_handshake(HS_FINISHED, verify_data) }
-pub fn decode_finished(body: &[u8]) -> Result<[u8; 32], WireError> {
+pub fn encode_finished(verify_data: &[u8; 32]) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 20 verify_data.now }
+{ wrap_handshake(HS_FINISHED, verify_data) }
+pub fn decode_finished(body: &[u8]) -> Result<[u8; 32], WireError>
+    ensures exact {
+        (length body.now ≡ 32 → result ≡ Ok body.now)
+        × (length body.now ≢ 32 → result ≡ Err Rattle.rattle_tls_core.types.InvalidHandshake)
+    }
+{
     if body.len() != 32 { return Err(WireError::InvalidHandshake); }
     let mut out = [0u8; 32]; out.copy_from_slice(body); Ok(out)
 }
 
-/// Encode a multi-certificate RFC 8446 `Certificate` handshake message (`leaf` + intermediates).
 #[partial]
-pub fn encode_certificate_chain(certs: &[Vec<u8>]) -> Vec<u8> {
+pub fn encode_certificate_chain(certs: &[Vec<u8>]) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 11 (0 ∷ specs.be24 (length (specs.cert_entries certs.now)) ++ specs.cert_entries certs.now) }
+{
     let mut entries: Vec<u8> = Vec::new();
     let mut i: usize = 0;
     while i < certs.len() {
         let c = certs[i].as_slice();
         push_u24(&mut entries, (c.len() & 0x00ff_ffff) as u32);
-        entries.extend_from_slice(c);
-        push_u16(&mut entries, 0); // cert extensions
+        entries.extend_from_slice(c); push_u16(&mut entries, 0);
         i = i.saturating_add(1);
     }
     let mut body: Vec<u8> = Vec::with_capacity(entries.len().saturating_add(4));
-    body.push(0); // certificate_request_context len = 0
-    push_u24(&mut body, (entries.len() & 0x00ff_ffff) as u32);
+    body.push(0); push_u24(&mut body, (entries.len() & 0x00ff_ffff) as u32);
     body.extend_from_slice(entries.as_slice());
     wrap_handshake(HS_CERTIFICATE, body.as_slice())
 }
 
-/// Extract ALL DER certificates from an RFC 8446 `Certificate` handshake body (leaf first).
 #[partial]
-pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError> {
+pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError>
+    ensures exact {
+        (length body.now ≡ 0 → result ≡ Err Rattle.rattle_tls_core.types.Truncated)
+        × ((cs : _) → result ≡ Ok cs → (1 ≤ length cs) × (length cs ≤ 16) × ((i : ℕ) → i < length cs → length (specs.get_or cs i []) ≤ length body.now))
+    }
+{
     if body.is_empty() { return Err(WireError::Truncated); }
     let ctx_len = body[0] as usize;
     let off = ctx_len.saturating_add(1);
@@ -578,9 +648,7 @@ pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError> 
         if cend > list_end || cend > body.len() { return Err(WireError::Truncated); }
         certs.push(body[cstart..cend].to_vec());
         let ext_len = rd_u16(body, cend)? as usize;
-        let Some(next_pos) = cend.checked_add(2).and_then(|x| x.checked_add(ext_len)) else {
-            return Err(WireError::Truncated);
-        };
+        let Some(next_pos) = cend.checked_add(2).and_then(|x| x.checked_add(ext_len)) else { return Err(WireError::Truncated); };
         if next_pos > list_end { return Err(WireError::Truncated); }
         pos = next_pos;
     }
@@ -588,15 +656,17 @@ pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError> 
     Ok(certs)
 }
 
-/// Encode RFC 8446 §4.6.3 `KeyUpdate` handshake message (`request_update`: 0 or 1).
-pub fn encode_key_update(request_update: u8) -> Vec<u8> {
-    wrap_handshake(HS_KEY_UPDATE, &[request_update & 1])
-}
+pub fn encode_key_update(request_update: u8) -> Vec<u8>
+    ensures exact { result ≡ specs.hs_frame 24 (bit_and request_update 1 ∷ []) }
+{ wrap_handshake(HS_KEY_UPDATE, &[request_update & 1]) }
 
-/// Decode RFC 8446 §4.6.3 `KeyUpdate` handshake body -> `request_update` (`0` or `1`).
-pub fn decode_key_update(body: &[u8]) -> Result<u8, WireError> {
-    if body.len() != 1 || body[0] > 1 { return Err(WireError::InvalidHandshake); }
-    Ok(body[0])
-}
+pub fn decode_key_update(body: &[u8]) -> Result<u8, WireError>
+    ensures exact {
+        (length body.now ≡ 1 × specs.get_or body.now 0 0 ≤ 1 → result ≡ Ok (specs.get_or body.now 0 0))
+        × ((length body.now ≢ 1 ⊎ 1 < specs.get_or body.now 0 0) → result ≡ Err Rattle.rattle_tls_core.types.InvalidHandshake)
+    }
+{ if body.len() != 1 || body[0] > 1 { return Err(WireError::InvalidHandshake); } Ok(body[0]) }
 
-pub fn encode_alert(level: u8, description: u8) -> [u8; 2] { [level, description] }
+pub fn encode_alert(level: u8, description: u8) -> [u8; 2]
+    ensures exact { result ≡ level ∷ description ∷ [] }
+{ [level, description] }

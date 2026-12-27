@@ -1,0 +1,42 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, [], length, take, ◌≡◌, ◌≤◌, ◌<◌
+from native.List use get_or, replicate
+from Rattle.rattle_tls_core.specs use cert_entries
+from Rattle.rattle_tls_core.crate.given use
+    wire-strip_inner_plaintext-given,
+    wire-decode_encrypted_extensions_alpn-given,
+    wire-build_cert_verify_input-given,
+    wire-encode_certificate_chain-given,
+    wire-decode_certificate_chain-given
+
+abbrev pub wire-strip_inner_plaintext {𝓁} : wire-strip_inner_plaintext-given {𝓁, _}
+wire-strip_inner_plaintext = record {
+    loop-i = λ now. (now.i ≤ length now.args.decrypted.now)
+        × ((j : ℕ) → now.i ≤ j → j < length now.args.decrypted.now → get_or now.args.decrypted.now j 0 ≡ 0);
+}
+
+abbrev pub wire-decode_encrypted_extensions_alpn {𝓁} : wire-decode_encrypted_extensions_alpn-given {𝓁, _}
+wire-decode_encrypted_extensions_alpn = record {
+    loop-off = λ now. now.alpn ≤ 2;
+}
+
+abbrev pub wire-build_cert_verify_input {𝓁} : wire-build_cert_verify_input-given {𝓁, _}
+wire-build_cert_verify_input = record {
+    loop-i = λ now. (now.i ≤ 64) × (now.out ≡ replicate now.i 32);
+}
+
+abbrev pub wire-encode_certificate_chain {𝓁} : wire-encode_certificate_chain-given {𝓁, _}
+wire-encode_certificate_chain = record {
+    loop-i = λ now. (now.i ≤ length now.args.certs.now) × (now.entries ≡ cert_entries (take now.i now.args.certs.now));
+}
+
+abbrev pub wire-decode_certificate_chain {𝓁} : wire-decode_certificate_chain-given {𝓁, _}
+wire-decode_certificate_chain = record {
+    loop-pos = λ now. (length now.certs ≤ 16)
+        × ((j : ℕ) → j < length now.certs → length (get_or now.certs j []) ≤ length now.args.body.now);
+}
