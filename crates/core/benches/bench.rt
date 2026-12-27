@@ -1,0 +1,44 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_core::{
+    ALPN_MASK_H2, CT_HANDSHAKE, client_fsm_step, decode_client_hello, encode_client_hello_ext,
+    encode_record, select_alpn_protocol, select_cipher_suite_v3,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let n: u64 = 1_000_000;
+    let t0 = Instant::now();
+    let mut acc: u64 = 0;
+    let mut i: u64 = 0;
+    while i < n {
+        let st = ((i ^ acc) & 7) as u8;
+        let ev = (((i >> 3) ^ acc) & 7) as u8;
+        let s = client_fsm_step(st, ev);
+        let cs = select_cipher_suite_v3((s & 1) as u8, ((s >> 1) & 1) as u8, 1, ((i ^ acc) % 3) as u8);
+        let alpn = select_alpn_protocol(((i ^ acc) & 3) as u8, (((i >> 2) ^ acc) & 3) as u8);
+        acc = acc.wrapping_add((s as u64) ^ (cs as u64) ^ (alpn as u64));
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH tls13_fsm_and_select {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let wn: u64 = 50_000;
+    let mut rnd = [7u8; 32];
+    let pk = [9u8; 32];
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < wn {
+        rnd[0] = ((j ^ acc) & 0xff) as u8;
+        let ch = encode_client_hello_ext(&rnd, b"sid", "example.com", &pk, ALPN_MASK_H2, true, true);
+        let rec = encode_record(CT_HANDSHAKE, ch.as_slice());
+        if let Ok(r) = rec { acc = acc.wrapping_add(r.len() as u64); }
+        if let Ok(p) = decode_client_hello(&ch[4..]) { acc = acc.wrapping_add((p.random[0] as u64) ^ (p.alpn_mask as u64)); }
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / wn;
+    println!("BENCH client_hello_roundtrip {}", if ns2 == 0 { 1 } else { ns2 });
+    if acc == 0xdead_beef_cafe_babe { println!("{}", acc); }
+}

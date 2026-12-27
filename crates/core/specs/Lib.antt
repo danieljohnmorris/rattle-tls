@@ -1,0 +1,42 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use List, [], ◌∷◌, ◌++◌, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, length, take, drop, cond, ltb, eqb, bit_and
+pub from native.List use get_or, replicate
+
+abbrev pub be16 : ℕ → List ℕ
+be16 v = ((v / 256) % 256) ∷ (v % 256) ∷ []
+
+abbrev pub be24 : ℕ → List ℕ
+be24 v = ((v / 65536) % 256) ∷ ((v / 256) % 256) ∷ (v % 256) ∷ []
+
+abbrev pub hs_frame : ℕ → List ℕ → List ℕ
+hs_frame t b = t ∷ be24 (length b) ++ b
+
+abbrev pub rec_frame : ℕ → List ℕ → List ℕ
+rec_frame ct p = ct ∷ 3 ∷ 3 ∷ be16 (length p) ++ p
+
+abbrev pub rd16 : List ℕ → ℕ → ℕ
+rd16 b o = get_or b o 0 * 256 + get_or b (o + 1) 0
+
+abbrev pub rd24 : List ℕ → ℕ → ℕ
+rd24 b o = get_or b o 0 * 65536 + get_or b (o + 1) 0 * 256 + get_or b (o + 2) 0
+
+abbrev pub alpn_ee_body : ℕ → List ℕ
+alpn_ee_body p =
+    cond (eqb p 0) (0 ∷ 0 ∷ [])
+    (cond (eqb p 2) (0 ∷ 9 ∷ 0 ∷ 16 ∷ 0 ∷ 5 ∷ 0 ∷ 3 ∷ 2 ∷ 104 ∷ 50 ∷ [])
+                    (0 ∷ 15 ∷ 0 ∷ 16 ∷ 0 ∷ 11 ∷ 0 ∷ 9 ∷ 8 ∷ 104 ∷ 116 ∷ 116 ∷ 112 ∷ 47 ∷ 49 ∷ 46 ∷ 49 ∷ []))
+
+abbrev pub cv_ctx_server : List ℕ
+cv_ctx_server = 84 ∷ 76 ∷ 83 ∷ 32 ∷ 49 ∷ 46 ∷ 51 ∷ 44 ∷ 32 ∷ 115 ∷ 101 ∷ 114 ∷ 118 ∷ 101 ∷ 114 ∷ 32 ∷ 67 ∷ 101 ∷ 114 ∷ 116 ∷ 105 ∷ 102 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 101 ∷ 86 ∷ 101 ∷ 114 ∷ 105 ∷ 102 ∷ 121 ∷ []
+
+abbrev pub cv_ctx_client : List ℕ
+cv_ctx_client = 84 ∷ 76 ∷ 83 ∷ 32 ∷ 49 ∷ 46 ∷ 51 ∷ 44 ∷ 32 ∷ 99 ∷ 108 ∷ 105 ∷ 101 ∷ 110 ∷ 116 ∷ 32 ∷ 67 ∷ 101 ∷ 114 ∷ 116 ∷ 105 ∷ 102 ∷ 105 ∷ 99 ∷ 97 ∷ 116 ∷ 101 ∷ 86 ∷ 101 ∷ 114 ∷ 105 ∷ 102 ∷ 121 ∷ []
+
+abbrev pub cert_entry : List ℕ → List ℕ
+cert_entry c = be24 (length c) ++ c ++ (0 ∷ 0 ∷ [])
+
+unfoldable pub cert_entries : List (List ℕ) → List ℕ
+cert_entries [] = []
+cert_entries (c ∷ cs) = cert_entry c ++ cert_entries cs

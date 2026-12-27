@@ -7,4 +7,4 @@ __pycache__/
 
 target/
 **/target/
-Seed.lock
+**/Seed.lock
