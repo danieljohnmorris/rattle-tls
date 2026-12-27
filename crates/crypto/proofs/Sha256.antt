@@ -8,7 +8,8 @@ from Prim.Native.Nat use bit_or, suc, zero
 from RattleGenerated.Prelude use
     List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, refl, ◌⊎◌, inl, inr, Some, cond, eqb, ltb
 from Rattle.rattle_tls_crypto.specs use
-    add32, ssig0, ssig1, wnext, grow, loadw, be32, sched, rounds, round, K256, S8, blocks, block, pad, digest, s8, H0, sha256
+    add32, ssig0, ssig1, wnext, grow, loadw, be32, sched, rounds, round, K256, S8, blocks, block, pad, digest, s8, H0, sha256,
+    xor_pad, hmac_sha256, hkdf_rounds
 from native.List use get_or, get_elem?, set, elements, lengths, get_or-append, get_or-append_right, get_or-set_same, get_or-set-ne
 from native.Bits use
     bit_or-mod-two-pow, bit_or_self, bit_or_comm, mul-two-pow-bit_or, bit_or-mul-two-pow, two-pow-pos,
@@ -17,6 +18,7 @@ from native.Nat use div-lt_iff_lt-mul, mod-eq_of_lt, pow-add
 from native.Bits use eq_of_test_bit-eq, test_bit-div-two-pow, test_bit-mod-two-pow
 from native.List use drop-drop, drop-take, take-append_of_le, drop-append_of_le, ext_get_or, get_or-take, get_or-drop, get_or-replicate, get_or-eq_default, replicate
 from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Traits.Clone use Appends, AreClones, Equal, all_equal, same
 from std.List use append_assoc
 from std.Path use ap, ap₂, subst, sym, ◌∙◌
 
@@ -287,4 +289,45 @@ spec-448 = refl
 pub spec-896 : sha256 (97 ∷ 98 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 98 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 99 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 100 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 101 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 102 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 103 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 104 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 105 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 106 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 107 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 108 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 109 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 116 ∷ 110 ∷ 111 ∷ 112 ∷ 113 ∷ 114 ∷ 115 ∷ 116 ∷ 117 ∷ []) ≡ (207 ∷ 91 ∷ 22 ∷ 167 ∷ 120 ∷ 175 ∷ 131 ∷ 128 ∷ 3 ∷ 108 ∷ 229 ∷ 158 ∷ 123 ∷ 4 ∷ 146 ∷ 55 ∷ 11 ∷ 36 ∷ 155 ∷ 17 ∷ 232 ∷ 240 ∷ 122 ∷ 81 ∷ 175 ∷ 172 ∷ 69 ∷ 3 ∷ 122 ∷ 254 ∷ 233 ∷ 209 ∷ [])
 unfolding native.List.replicate Rattle.rattle_tls_crypto.specs.grow Rattle.rattle_tls_crypto.specs.loadw Rattle.rattle_tls_crypto.specs.rounds Rattle.rattle_tls_crypto.specs.blocks
 spec-896 = refl
+
+pub length-xor_pad : (blk : List ℕ) (b n : ℕ) → length (xor_pad blk b n) ≡ n
+unfolding Rattle.rattle_tls_crypto.specs.xor_pad
+length-xor_pad blk b zero = refl
+length-xor_pad blk b (suc n) = grind (lengths, length-xor_pad blk b n)
+
+pub xor_pad-at : (blk : List ℕ) (b n q : ℕ) → q < n → get_or (xor_pad blk b n) q 0 ≡ bit_xor (get_or blk q 0) b
+unfolding Rattle.rattle_tls_crypto.specs.xor_pad
+xor_pad-at blk b zero q h = absurd (omega only (h))
+xor_pad-at blk b (suc n) q h =
+    let l = length-xor_pad blk b n in
+    let cases : (q < n) ⊎ (q ≡ n) = omega only (h) in
+    elim cases [
+        inl lt ↦ get_or-append (xor_pad blk b n) (bit_xor (get_or blk n 0) b ∷ []) 0 q (omega only (lt, l)) ∙ xor_pad-at blk b n q lt
+      | inr eq ↦ get_or-append_right (xor_pad blk b n) (bit_xor (get_or blk n 0) b ∷ []) 0 q (omega only (eq, l)) ∙ grind (eq, l)
+      ]
+
+pub hkdf_rounds-done : (prk info : List ℕ) (out_len k m : ℕ)
+    → out_len ≤ length (hkdf_rounds prk info out_len k).0
+    → hkdf_rounds prk info out_len (k + m) ≡ hkdf_rounds prk info out_len k
+unfolding Rattle.rattle_tls_crypto.specs.hkdf_rounds
+hkdf_rounds-done prk info out_len k zero h = ap (hkdf_rounds prk info out_len) {x = k + 0} {y = k} (omega)
+hkdf_rounds-done prk info out_len k (suc m) h =
+    let ih = hkdf_rounds-done prk info out_len k m h in
+    ap (hkdf_rounds prk info out_len) {x = k + suc m} {y = suc (k + m)} (omega)
+    ∙ grind (ih, h)
+
+pub hkdf_rounds-step : (prk info : List ℕ) (out_len k : ℕ) (out prev : List ℕ)
+    → (out, prev) ≡ hkdf_rounds prk info out_len k
+    → length out < out_len
+    → (hkdf_rounds prk info out_len (suc k)).0
+        ≡ out ++ take (cond (ltb (out_len - length out) 32) (out_len - length out) 32)
+            (hmac_sha256 prk ((prev ++ info) ++ (suc k ∷ [])))
+unfolding Rattle.rattle_tls_crypto.specs.hkdf_rounds
+hkdf_rounds-step prk info out_len k out prev eq lt = grind (eq, lt)
+
+pub clones-eq : {orig clone : List ℕ} → AreClones (Equal {A = ℕ}) orig clone → clone ≡ orig
+clones-eq {orig} {clone} h = all_equal same orig clone h
+
+pub appends-eq : {old orig new : List ℕ} → Appends (Equal {A = ℕ}) old orig new → new ≡ old ++ orig
+appends-eq {old} {orig} (clones, ac, eq) = eq ∙ ap (λ xs. old ++ xs) (all_equal same orig clones ac)
 

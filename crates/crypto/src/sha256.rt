@@ -96,7 +96,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32]
 
 /// Constant-time slice equality.
 #[partial]
-pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool ensures { result ≡ specs.ct_eq a.now b.now } {
     if a.len() != b.len() { return false; }
     let mut diff: u8 = 0; let mut i: usize = 0;
     while i < a.len() && i < b.len() { diff |= a[i] ^ b[i]; i = i.saturating_add(1); }
@@ -105,7 +105,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 
 /// RFC 2104 HMAC-SHA256.
 #[partial]
-pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] ensures { result ≡ specs.hmac_sha256 key.now msg.now } {
     let mut k_blk = [0u8; 64];
     if key.len() > 64 {
         let kh = sha256(key); let mut i: usize = 0;
@@ -127,13 +127,13 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
 
 /// RFC 5869 HKDF-Extract (SHA-256).
 #[partial]
-pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
+pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] ensures { result ≡ specs.hkdf_extract salt.now ikm.now } {
     if salt.is_empty() { let z = [0u8; 32]; hmac_sha256(&z, ikm) } else { hmac_sha256(salt, ikm) }
 }
 
 /// RFC 5869 HKDF-Expand (SHA-256).
 #[partial]
-pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> {
+pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> ensures { result ≡ specs.hkdf_expand prk.now info.now out_len } {
     let mut out = Vec::with_capacity(out_len); let mut prev: Vec<u8> = Vec::new(); let mut ctr: u8 = 1;
     while out.len() < out_len {
         let mut input = Vec::with_capacity(prev.len().saturating_add(info.len()).saturating_add(1));

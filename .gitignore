@@ -4,3 +4,7 @@ build/
 .DS_Store
 __pycache__/
 .rattle/
+
+target/
+**/target/
+Seed.lock

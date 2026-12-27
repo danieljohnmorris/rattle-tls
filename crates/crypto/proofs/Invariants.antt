@@ -3,13 +3,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use List, ℕ, length, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
-from Rattle.rattle_tls_crypto.crate.given use sha256-sha256_compress-given, sha256-sha256-given
-from Rattle.rattle_tls_crypto.specs use be32, sched, rounds, s8, blocks, H0, digest
-from RattleGenerated.Prelude use cond, ltb, eqb
+from Rattle.rattle_tls_crypto.crate.given use sha256-sha256_compress-given, sha256-sha256-given, sha256-ct_eq-given,
+    sha256-hmac_sha256-given, sha256-hkdf_expand-given, ed25519-ct_sub_mod_l-given,
+    ed25519-extract_ed25519_spki_pubkey-given, ed25519-sha512_compress-given, ed25519-sha512_core-given,
+    ed25519-sha512-given, ed25519-sha384-given
+from Rattle.rattle_tls_crypto.specs use be32, sched, rounds, s8, blocks, H0, digest, xor_diff, xor_pad, hkdf_rounds
+from Rattle.rattle_tls_crypto.specs.Ed use skip_tlvs, be64, sched64, rounds64, blocks512, digest512, digest384
+from RattleGenerated.Prelude use cond, ltb, eqb, bit_xor, Some
 from native.List use get_or
 from Rattle.rattle_tls_crypto.crate.given use curve25519-fe_pow2k-given, curve25519-fe_cswap-given,
     curve25519-ct_is_zero_32-given, curve25519-x25519-given
-from Rattle.rattle_tls_crypto.specs.Curve use squares, swap, aggregate, ladder
+from Rattle.rattle_tls_crypto.specs.Curve use squares, swap, aggregate, ladder, sub_l_loop, select5
 
 abbrev pub curve25519-fe_pow2k {𝓁} : curve25519-fe_pow2k-given {𝓁, _}
 curve25519-fe_pow2k = record {
@@ -65,4 +69,80 @@ sha256-sha256 = record {
   loop-j = λ now. (now.j ≤ 8)
       × ((x : ℕ) → x < 32 → get_or now.out x 0 ≡ cond (ltb x (4 * now.j)) (get_or (digest (s8 now.st)) x 0) 0);
   loop-j-measure = λ now. 8 - now.j;
+}
+
+abbrev pub sha256-ct_eq {𝓁} : sha256-ct_eq-given {𝓁, _}
+sha256-ct_eq = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.diff ≡ xor_diff now.a.now now.b.now now.i);
+}
+
+abbrev pub ed25519-ct_sub_mod_l {𝓁} : ed25519-ct_sub_mod_l-given {𝓁, _}
+ed25519-ct_sub_mod_l = record {
+  loop-i = λ now. (now.i ≤ 4) × ((now.d, now.borrow) ≡ sub_l_loop now.a.old now.i);
+  loop-k = λ now. (now.k ≤ 5) × (now.a.old ≡ select5 now.args.a.old now.d now.keep now.k);
+}
+
+abbrev pub sha256-hmac_sha256 {𝓁} : sha256-hmac_sha256-given {𝓁, _}
+sha256-hmac_sha256 = record {
+  loop-i = λ now. (now.i ≤ 32)
+      × ((q : ℕ) → q < 64 → get_or now.k_blk q 0 ≡ cond (ltb q now.i) (get_or now.kh q 0) 0);
+  loop-i-else-len-gt64 = λ now. (now.i ≤ length now.key.now)
+      × ((q : ℕ) → q < 64 → get_or now.k_blk q 0 ≡ cond (ltb q now.i) (get_or now.key.now q 0) 0);
+  loop-i-2 = λ now. (now.i ≤ 64) × (now.inner ≡ xor_pad now.k_blk 54 now.i);
+  loop-j = λ now. (now.j ≤ 64)
+      × ((q : ℕ) → q < 96 → get_or now.outer q 0 ≡ cond (ltb q now.j) (bit_xor (get_or now.k_blk q 0) 92) 0);
+  loop-m = λ now. (now.m ≤ 32)
+      × ((q : ℕ) → q < 96 → get_or now.outer q 0 ≡ cond (ltb q 64) (bit_xor (get_or now.k_blk q 0) 92)
+          (cond (ltb q (64 + now.m)) (get_or now.ih (q - 64) 0) 0));
+}
+
+abbrev pub sha256-hkdf_expand {𝓁} : sha256-hkdf_expand-given {𝓁, _}
+sha256-hkdf_expand = record {
+  loop-out = λ now. (1 ≤ now.ctr) × (now.ctr ≤ 255)
+      × ((now.out, now.prev) ≡ hkdf_rounds now.prk.now now.info.now now.out_len (now.ctr - 1));
+}
+
+abbrev pub ed25519-extract_ed25519_spki_pubkey {𝓁} : ed25519-extract_ed25519_spki_pubkey-given {𝓁, _}
+ed25519-extract_ed25519_spki_pubkey = record {
+  loop-skip = λ now. (now.skip ≤ 5) × (skip_tlvs now.cert_der.now now.p-initial now.tbs_end now.skip ≡ Some now.p);
+}
+
+abbrev pub ed25519-sha512_compress {𝓁} : ed25519-sha512_compress-given {𝓁, _}
+ed25519-sha512_compress = record {
+  loop-i = λ now. (now.i ≤ 16) × ((j : ℕ) → j < now.i → get_or now.w j 0 ≡ be64 now.blk.now (8 * j));
+  loop-wi = λ now. (16 ≤ now.wi) × (now.wi ≤ 80) × ((j : ℕ) → j < now.wi → get_or now.w j 0 ≡ get_or (sched64 now.blk.now) j 0);
+  loop-r = λ now. (now.r ≤ 80)
+      × ((j : ℕ) → j < 80 → get_or now.w j 0 ≡ get_or (sched64 now.blk.now) j 0)
+      × ((now.a, now.b, now.c, now.d, now.e, now.f, now.g, now.h) ≡ rounds64 (s8 now.st.old) (sched64 now.blk.now) now.r);
+}
+
+abbrev pub ed25519-sha512_core {𝓁} : ed25519-sha512_core-given {𝓁, _}
+ed25519-sha512_core = record {
+  loop-off = λ now. (now.off ≤ length now.data.now) × (now.off % 128 ≡ 0)
+      × (s8 now.st ≡ blocks512 (now.off / 128) (s8 now.args.st) now.data.now);
+  loop-i = λ now. (now.i ≤ now.rem)
+      × ((j : ℕ) → j < 256 → get_or now.pad j 0 ≡ cond (ltb j now.i) (get_or now.data.now (now.off + j) 0) 0);
+  loop-k = λ now. (now.k ≤ 8) × (now.b8 ≡ now.b16 + 8) × (now.b16 ≡ cond (ltb (length now.data.now % 128) 112) 112 240)
+      × ((j : ℕ) → j < 256 → get_or now.pad j 0 ≡ cond (ltb j (length now.data.now % 128)) (get_or now.data.now ((length now.data.now - length now.data.now % 128) + j) 0)
+          (cond (eqb j (length now.data.now % 128)) 128
+            (cond (ltb j now.b16) 0
+              (cond (ltb j (now.b16 + now.k)) (get_or now.hi (j - now.b16) 0)
+                (cond (ltb j now.b8) 0
+                  (cond (ltb j (now.b8 + now.k)) (get_or now.lo (j - now.b8) 0) 0))))));
+}
+
+abbrev pub ed25519-sha512 {𝓁} : ed25519-sha512-given {𝓁, _}
+ed25519-sha512 = record {
+  loop-j = λ now. (now.j ≤ 8)
+      × ((x : ℕ) → x < 64 → get_or now.out x 0 ≡ cond (ltb x (8 * now.j)) (get_or (digest512 (s8 now.st)) x 0) 0);
+  loop-m = λ now. (now.m ≤ 8)
+      × ((x : ℕ) → x < 64 → get_or now.out x 0 ≡ cond (ltb x (8 * now.j + now.m)) (get_or (digest512 (s8 now.st)) x 0) 0);
+}
+
+abbrev pub ed25519-sha384 {𝓁} : ed25519-sha384-given {𝓁, _}
+ed25519-sha384 = record {
+  loop-j = λ now. (now.j ≤ 6)
+      × ((x : ℕ) → x < 48 → get_or now.out x 0 ≡ cond (ltb x (8 * now.j)) (get_or (digest384 (s8 now.st)) x 0) 0);
+  loop-m = λ now. (now.m ≤ 8)
+      × ((x : ℕ) → x < 48 → get_or now.out x 0 ≡ cond (ltb x (8 * now.j + now.m)) (get_or (digest384 (s8 now.st)) x 0) 0);
 }

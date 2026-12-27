@@ -5,10 +5,12 @@
 -- github.com/hikashop-nicolas/rattle-web (MIT), with the message schedule W(t) written over t as
 -- in 6.2.2 step 1, to follow this crate's code. See ../NOTICE for the MIT notice.
 pub mod Curve
+pub mod Ed
 pub use Rattle.rattle_tls_crypto.specs.Curve as curve
+pub use Rattle.rattle_tls_crypto.specs.Ed as ed
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+    List, [], Bool, false, cond, eqb, ltb, bit_and, bit_or, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
 from Rattle.core.specs.Numbers.Bits use rotate_right, big_endian
 from native.List use get_or, replicate
 
@@ -117,3 +119,42 @@ sha256 m = digest (blocks (length (pad m) / 64) H0 (pad m))
 -- The state held in a `[u32; 8]`.
 abbrev pub s8 : List ℕ → S8
 s8 l = (get_or l 0 0, get_or l 1 0, get_or l 2 0, get_or l 3 0, get_or l 4 0, get_or l 5 0, get_or l 6 0, get_or l 7 0)
+
+unfoldable pub xor_diff : List ℕ → List ℕ → ℕ → ℕ
+xor_diff a b zero = 0
+xor_diff a b (suc n) = bit_or (xor_diff a b n) (bit_xor (get_or a n 0) (get_or b n 0))
+
+abbrev pub ct_eq : List ℕ → List ℕ → Bool
+ct_eq a b = cond (eqb (length a) (length b)) (eqb (xor_diff a b (length a)) 0) false
+
+unfoldable pub xor_pad : List ℕ → ℕ → ℕ → List ℕ
+xor_pad blk byte zero = []
+xor_pad blk byte (suc n) = xor_pad blk byte n ++ (bit_xor (get_or blk n 0) byte ∷ [])
+
+abbrev pub hmac_key_block : List ℕ → List ℕ
+hmac_key_block key =
+    let base = cond (ltb 64 (length key)) (sha256 key) key in
+    base ++ replicate (64 - length base) 0
+
+abbrev pub hmac_sha256 : List ℕ → List ℕ → List ℕ
+hmac_sha256 key msg =
+    let kb = hmac_key_block key in
+    sha256 (xor_pad kb 92 64 ++ sha256 (xor_pad kb 54 64 ++ msg))
+
+abbrev pub hkdf_extract : List ℕ → List ℕ → List ℕ
+hkdf_extract salt ikm = hmac_sha256 (cond (eqb (length salt) 0) (replicate 32 0) salt) ikm
+
+unfoldable pub hkdf_rounds : List ℕ → List ℕ → ℕ → ℕ → List ℕ × List ℕ
+hkdf_rounds prk info out_len zero = ([], [])
+hkdf_rounds prk info out_len (suc k) =
+    let st = hkdf_rounds prk info out_len k in
+    let out = st.0 in let prev = st.1 in
+    cond (ltb (length out) out_len)
+        (let t = hmac_sha256 prk ((prev ++ info) ++ (suc k ∷ [])) in
+         let need = out_len - length out in
+         let n = cond (ltb need 32) need 32 in
+         (out ++ take n t, t))
+        st
+
+abbrev pub hkdf_expand : List ℕ → List ℕ → ℕ → List ℕ
+hkdf_expand prk info out_len = (hkdf_rounds prk info out_len 255).0

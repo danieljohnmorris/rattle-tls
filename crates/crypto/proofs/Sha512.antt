@@ -1,0 +1,608 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Sha512 {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rattle_tls_crypto.crate.needs {𝓁} as needs
+from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use elem-get, set-at, length-big
+from Rattle.rattle_tls_crypto.specs use s8
+from Rattle.rattle_tls_crypto.specs.Ed use
+    add64, rotr64, ch64, maj64, bsig0_64, bsig1_64, ssig0_64, ssig1_64, S8_64, K512, H512, H384,
+    round64, be64, wnext64, grow64, loadw64, sched64, rounds64, add8_64, block512, blocks512,
+    pad512, core512, digest512, digest384, sha512, sha384
+from Prim.Native.Nat use bit_or, suc, zero
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_xor, length, take, drop, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, refl, ◌⊎◌, inl, inr, Some, cond, eqb, ltb
+from native.List use get_or, get_elem?, set, elements, lengths, get_or-append, get_or-append_right, get_or-set_same, get_or-set-ne,
+    drop-drop, drop-take, take-append_of_le, drop-append_of_le, ext_get_or, get_or-take, get_or-drop, get_or-replicate, get_or-eq_default, replicate
+from native.Bits use
+    bit_or-mod-two-pow, bit_or_self, bit_or_comm, mul-two-pow-bit_or, two-pow-pos,
+    two-pow-le-two-pow, bit_xor-two-pow-sub-one, bit_not_of_lt,
+    eq_of_test_bit-eq, test_bit-div-two-pow, test_bit-mod-two-pow, bit_and-sub-one
+from native.Nat use div-lt_iff_lt-mul, mod-eq_of_lt, pow-add
+from Rattle.core.specs.Numbers.Bits use big_endian
+from std.List use append_assoc
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+-- ---- 64-bit word lemmas
+
+not64 : (x : ℕ) → x < 2 ^ 64 → 2 ^ 64 - 1 - x ≡ bit_xor x 18446744073709551615
+not64 x h =
+    sym (bit_not_of_lt 64 x h) ∙ sym (bit_xor-two-pow-sub-one 64 x) ∙ ap (λ v. bit_xor v 18446744073709551615) (mod-eq_of_lt h)
+
+rotated64 : (n by : ℕ) → n < 2 ^ 64 → by < 64
+    → bit_or (n * 2 ^ ((64 - by) % 64) % 2 ^ 64) (n / 2 ^ by) ≡ (n * 2 ^ (64 - by) + n / 2 ^ by) % 2 ^ 64
+rotated64 n zero fits _ =
+    let same : n * 2 ^ 0 % 2 ^ 64 ≡ n = omega only fits in
+    let whole : n / 2 ^ 0 ≡ n = omega only in ap₂ bit_or same whole ∙ bit_or_self n ∙ omega only fits
+rotated64 n (suc fewer) fits short =
+    let by = suc fewer in
+    let left = 64 - by in
+    let same : left % 64 ≡ left = omega only short in
+    let all : 2 ^ left * 2 ^ by ≡ 2 ^ 64 = sym (pow-add 2 left by) ∙ ap (λ it. 2 ^ it) {y = 64} (omega only short) in
+    let top : n / 2 ^ by < 2 ^ left = (div-lt_iff_lt-mul (two-pow-pos by)).1 (subst (λ it. n < it) (sym all) fits) in
+    let small : n / 2 ^ by < 2 ^ 64 = omega only (top, two-pow-le-two-pow left 64 (omega only)) in
+    ap₂ (λ place low. bit_or (n * 2 ^ place % 2 ^ 64) low) same (sym (mod-eq_of_lt small))
+    ∙ sym (bit_or-mod-two-pow 64 (n * 2 ^ left) (n / 2 ^ by))
+    ∙ ap (λ it. it % 2 ^ 64) (mul-two-pow-bit_or left n _ top)
+
+-- ---- Schedule & rounds lemmas
+
+length-loadw64 : (n : ℕ) (b : List ℕ) → length (loadw64 n b) ≡ n
+unfolding Rattle.rattle_tls_crypto.specs.Ed.loadw64
+length-loadw64 zero b = refl
+length-loadw64 (suc n) b = grind (lengths, length-loadw64 n b)
+
+loadw64-at : (n : ℕ) (b : List ℕ) (j : ℕ) → j < n → get_or (loadw64 n b) j 0 ≡ be64 b (8 * j)
+unfolding Rattle.rattle_tls_crypto.specs.Ed.loadw64
+loadw64-at zero b j h = absurd (omega only (h))
+loadw64-at (suc n) b j h =
+    let l = length-loadw64 n b in
+    let cases : (j < n) ⊎ (j ≡ n) = omega only (h) in
+    elim cases [
+        inl lt ↦ get_or-append (loadw64 n b) (be64 b (8 * n) ∷ []) 0 j (omega only (lt, l)) ∙ loadw64-at n b j lt
+      | inr eq ↦ get_or-append_right (loadw64 n b) (be64 b (8 * n) ∷ []) 0 j (omega only (eq, l)) ∙ grind (eq, l)
+      ]
+
+length-grow64 : (n : ℕ) (ws : List ℕ) → length (grow64 n ws) ≡ length ws + n
+unfolding Rattle.rattle_tls_crypto.specs.Ed.grow64
+length-grow64 zero ws = omega
+length-grow64 (suc n) ws = grind (lengths, length-grow64 n (ws ++ (wnext64 ws ∷ [])))
+
+grow64-keep : (n : ℕ) (ws : List ℕ) (j : ℕ) → j < length ws → get_or (grow64 n ws) j 0 ≡ get_or ws j 0
+unfolding Rattle.rattle_tls_crypto.specs.Ed.grow64
+grow64-keep zero ws j h = refl
+grow64-keep (suc n) ws j h =
+    grow64-keep n (ws ++ (wnext64 ws ∷ [])) j (grind (lengths, h))
+    ∙ get_or-append ws (wnext64 ws ∷ []) 0 j h
+
+grow64-add : (a c : ℕ) (ws : List ℕ) → grow64 (c + a) ws ≡ grow64 c (grow64 a ws)
+unfolding Rattle.rattle_tls_crypto.specs.Ed.grow64
+grow64-add zero c ws = ap (λ n. grow64 n ws) {x = c + 0} {y = c} (omega)
+grow64-add (suc a) c ws = ap (λ n. grow64 n ws) {x = c + suc a} {y = suc (c + a)} (omega) ∙ grow64-add a c (ws ++ (wnext64 ws ∷ []))
+
+grow64-new : (n : ℕ) (ws : List ℕ) → get_or (grow64 (suc n) ws) (length ws) 0 ≡ wnext64 ws
+unfolding Rattle.rattle_tls_crypto.specs.Ed.grow64
+grow64-new n ws =
+    grow64-keep n (ws ++ (wnext64 ws ∷ [])) (length ws) (grind (lengths))
+    ∙ get_or-append_right ws (wnext64 ws ∷ []) 0 (length ws) (omega) ∙ grind
+
+sched64-load : (b : List ℕ) (j : ℕ) → j < 16 → get_or (sched64 b) j 0 ≡ be64 b (8 * j)
+sched64-load b j h = grow64-keep 64 (loadw64 16 b) j (grind (h, length-loadw64 16 b)) ∙ loadw64-at 16 b j h
+
+sched64-step : (b : List ℕ) (t : ℕ) → 16 ≤ t → t < 80
+    → get_or (sched64 b) t 0
+      ≡ add64 (add64 (add64 (ssig1_64 (get_or (sched64 b) (t - 2) 0)) (get_or (sched64 b) (t - 7) 0))
+          (ssig0_64 (get_or (sched64 b) (t - 15) 0))) (get_or (sched64 b) (t - 16) 0)
+sched64-step b t lo hi =
+    let p = grow64 (t - 16) (loadw64 16 b) in
+    let lp : length p ≡ t = length-grow64 (t - 16) (loadw64 16 b) ∙ grind (length-loadw64 16 b, lo) in
+    let split : sched64 b ≡ grow64 (suc (79 - t)) p =
+      ap (λ n. grow64 n (loadw64 16 b)) {x = 64} {y = suc (79 - t) + (t - 16)} (omega only (lo, hi))
+      ∙ grow64-add (t - 16) (suc (79 - t)) (loadw64 16 b) in
+    let back : (k : ℕ) → 1 ≤ k → k ≤ 16 → get_or (sched64 b) (t - k) 0 ≡ get_or p (t - k) 0 =
+      λ k a c. ap (λ l. get_or l (t - k) 0) split ∙ grow64-keep (suc (79 - t)) p (t - k) (omega only (lp, a, lo)) in
+    let top : get_or (sched64 b) t 0 ≡ wnext64 p =
+      ap (λ l. get_or l t 0) split ∙ ap (λ i. get_or (grow64 (suc (79 - t)) p) i 0) (sym lp) ∙ grow64-new (79 - t) p in
+    rw (top, back 2 (omega) (omega), back 7 (omega) (omega), back 15 (omega) (omega), back 16 (omega) (omega), lp) refl
+
+rounds64-step : (s : S8_64) (ws : List ℕ) (n : ℕ)
+    → rounds64 s ws (suc n) ≡ round64 (rounds64 s ws n) (get_or K512 n 0) (get_or ws n 0)
+unfolding Rattle.rattle_tls_crypto.specs.Ed.rounds64
+rounds64-step s ws n = refl
+
+rounds64-zero : (s : S8_64) (ws : List ℕ) → rounds64 s ws 0 ≡ s
+unfolding Rattle.rattle_tls_crypto.specs.Ed.rounds64
+rounds64-zero s ws = refl
+
+-- ---- Blocks & padding lemmas
+
+blocks512-add : (c a : ℕ) (s : S8_64) (xs : List ℕ) → blocks512 (c + a) s xs ≡ blocks512 c (blocks512 a s xs) (drop (128 * a) xs)
+unfolding Rattle.rattle_tls_crypto.specs.Ed.blocks512
+blocks512-add c zero s xs =
+    ap (λ n. blocks512 n s xs) {x = c + 0} {y = c} (omega) ∙ ap (blocks512 c s) {x = xs} {y = drop (128 * 0) xs} (grind)
+blocks512-add c (suc a) s xs =
+    ap (λ n. blocks512 n s xs) {x = c + suc a} {y = suc (c + a)} (omega)
+    ∙ blocks512-add c a (block512 s (take 128 xs)) (drop 128 xs)
+    ∙ ap (blocks512 c (blocks512 a (block512 s (take 128 xs)) (drop 128 xs))) (drop-drop (128 * a) 128 xs ∙ ap (λ n. drop n xs) {x = 128 + 128 * a} {y = 128 * suc a} (omega))
+
+blocks512-prefix : (a : ℕ) (s : S8_64) (xs ys : List ℕ) → 128 * a ≤ length xs → blocks512 a s (xs ++ ys) ≡ blocks512 a s xs
+unfolding Rattle.rattle_tls_crypto.specs.Ed.blocks512
+blocks512-prefix zero s xs ys h = refl
+blocks512-prefix (suc a) s xs ys h =
+    let t : take 128 (xs ++ ys) ≡ take 128 xs = take-append_of_le 128 xs ys (omega only (h)) in
+    let d : drop 128 (xs ++ ys) ≡ drop 128 xs ++ ys = drop-append_of_le 128 xs ys (omega only (h)) in
+    ap₂ (λ b r. blocks512 a (block512 s b) r) t d ∙ blocks512-prefix a (block512 s (take 128 xs)) (drop 128 xs) ys (grind (h, lengths))
+
+blocks512-zero : (s : S8_64) (xs : List ℕ) → blocks512 0 s xs ≡ s
+unfolding Rattle.rattle_tls_crypto.specs.Ed.blocks512
+blocks512-zero s xs = refl
+
+blocks512-one : (s : S8_64) (xs : List ℕ) → blocks512 1 s xs ≡ block512 s (take 128 xs)
+unfolding Rattle.rattle_tls_crypto.specs.Ed.blocks512
+blocks512-one s xs = refl
+
+blocks512-two : (s : S8_64) (xs : List ℕ) → blocks512 2 s xs ≡ block512 (block512 s (take 128 xs)) (take 128 (drop 128 xs))
+unfolding Rattle.rattle_tls_crypto.specs.Ed.blocks512
+blocks512-two s xs = refl
+
+same128 : (p q : List ℕ) (o1 o2 : ℕ) → o1 + 128 ≤ length p → o2 + 128 ≤ length q
+    → ((j : ℕ) → j < 128 → get_or p (o1 + j) 0 ≡ get_or q (o2 + j) 0)
+    → take 128 (drop o1 p) ≡ take 128 (drop o2 q)
+same128 p q o1 o2 lp lq h = ext_get_or 0 _ _ (grind (lp, lq, lengths)) λ j hj.
+    grind (get_or-take 128 (drop o1 p) j 0 (grind (hj, lengths)), get_or-take 128 (drop o2 q) j 0 (grind (hj, lengths)),
+      get_or-drop o1 p j 0, get_or-drop o2 q j 0, h j (grind (hj, lengths)))
+
+byte_hi : (k n : ℕ) → n / 2 ^ (8 * k + 64) % 2 ^ 8 ≡ (n / 2 ^ 64) / 2 ^ (8 * k) % 2 ^ 8
+byte_hi k n = eq_of_test_bit-eq _ _ λ i.
+    grind_qf only (test_bit-mod-two-pow 8 (n / 2 ^ (8 * k + 64)) i, test_bit-mod-two-pow 8 ((n / 2 ^ 64) / 2 ^ (8 * k)) i,
+      test_bit-div-two-pow (8 * k + 64) n i, test_bit-div-two-pow (8 * k) (n / 2 ^ 64) i, test_bit-div-two-pow 64 n (8 * k + i))
+
+byte_lo : (place n : ℕ) → place + 8 ≤ 64 → n % 2 ^ 64 / 2 ^ place % 2 ^ 8 ≡ n / 2 ^ place % 2 ^ 8
+byte_lo place n inside = eq_of_test_bit-eq _ _ λ i.
+    grind_qf only (inside, test_bit-mod-two-pow 8 (n % 2 ^ 64 / 2 ^ place) i, test_bit-mod-two-pow 8 (n / 2 ^ place) i,
+      test_bit-div-two-pow place (n % 2 ^ 64) i, test_bit-div-two-pow place n i, test_bit-mod-two-pow 64 n (place + i))
+
+big_lo : (count n : ℕ) → count ≤ 8 → big_endian count (n % 2 ^ 64) ≡ big_endian count n
+big_lo zero _ _ = refl
+big_lo (suc count) n few = ap₂ ◌∷◌ (byte_lo (8 * count) n (omega only few)) (big_lo count n (omega only few))
+
+big_hi_split : (k n : ℕ) → big_endian (k + 8) n ≡ big_endian k (n / 2 ^ 64) ++ big_endian 8 (n % 2 ^ 64)
+big_hi_split zero n = sym (big_lo 8 n (omega))
+big_hi_split (suc k) n =
+    ap (λ m. big_endian m n) {x = suc k + 8} {y = suc (k + 8)} (omega)
+    ∙ ap₂ ◌∷◌ (ap (λ p. n / 2 ^ p % 2 ^ 8) {x = 8 * (k + 8)} {y = 8 * k + 64} (omega) ∙ byte_hi k n) (big_hi_split k n)
+
+abbrev tail512 : ℕ → ℕ
+tail512 rem = cond (ltb rem 112) 112 240
+
+length-pad512 : (m : List ℕ) → length (pad512 m) ≡ length m - length m % 128 + tail512 (length m % 128) + 16
+length-pad512 m = grind (lengths, length-big 16 (8 * length m))
+
+pad512-at : (m : List ℕ) (off j : ℕ) → off ≤ length m → length m - off < 128 → off % 128 ≡ 0
+    → get_or (pad512 m) (off + j) 0
+      ≡ cond (ltb j (length m - off)) (get_or m (off + j) 0) (cond (eqb j (length m - off)) 128
+          (cond (ltb j (tail512 (length m - off))) 0
+            (cond (ltb j (tail512 (length m - off) + 8)) (get_or (big_endian 8 ((8 * length m) / 2 ^ 64)) (j - tail512 (length m - off)) 0)
+              (cond (ltb j (tail512 (length m - off) + 16)) (get_or (big_endian 8 ((8 * length m) % 2 ^ 64)) (j - (tail512 (length m - off) + 8)) 0) 0))))
+pad512-at m off j a b c =
+    let n = length m in
+    let rem = n - off in
+    let z = (239 - n % 128) % 128 in
+    let zb : n + 1 + z ≡ off + tail512 rem = grind (a, b, c) in
+    let lb = length-big 16 (8 * n) in
+    let lhi = length-big 8 ((8 * n) / 2 ^ 64) in
+    let bsp : big_endian 16 (8 * n) ≡ big_endian 8 ((8 * n) / 2 ^ 64) ++ big_endian 8 ((8 * n) % 2 ^ 64) = big_hi_split 8 (8 * n) in
+    let rest = 128 ∷ replicate z 0 in
+    let lr : length rest ≡ 1 + z = grind (lengths) in
+    let cases : (j < rem) ⊎ ((j ≡ rem) ⊎ ((rem < j × j < tail512 rem) ⊎ ((tail512 rem ≤ j × j < tail512 rem + 8) ⊎ ((tail512 rem + 8 ≤ j × j < tail512 rem + 16) ⊎ (tail512 rem + 16 ≤ j))))) =
+      grind (a, b) in
+    elim cases [
+        inl lt ↦ grind (lt, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (lt, lr, lengths)), get_or-append m rest 0 (off + j) (omega only (lt)))
+      | inr (inl eq) ↦ grind (eq, a, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (eq, a, lr, lengths)), get_or-append_right m rest 0 (off + j) (omega only (eq, a)))
+      | inr (inr (inl mid)) ↦ grind (mid, a, zb, lr, get_or-append (m ++ rest) _ 0 (off + j) (grind (mid, a, zb, lr, lengths)),
+          get_or-append_right m rest 0 (off + j) (omega only (mid, a)), get_or-replicate {A = ℕ} 0 0 {i = off + j - n - 1} z (grind (mid, a, zb)))
+      | inr (inr (inr (inl hi))) ↦
+          let lm : length (m ++ rest) ≡ off + tail512 rem = grind (zb, lr, lengths) in
+          let idx : off + j - length (m ++ rest) ≡ j - tail512 rem = omega only (lm, hi) in
+          let e : get_or (pad512 m) (off + j) 0 ≡ get_or (big_endian 8 ((8 * n) / 2 ^ 64)) (j - tail512 rem) 0 =
+            get_or-append_right (m ++ rest) (big_endian 16 (8 * n)) 0 (off + j) (omega only (lm, hi))
+            ∙ ap (λ i. get_or (big_endian 16 (8 * n)) i 0) idx
+            ∙ ap (λ l. get_or l (j - tail512 rem) 0) bsp
+            ∙ get_or-append (big_endian 8 ((8 * n) / 2 ^ 64)) (big_endian 8 ((8 * n) % 2 ^ 64)) 0 (j - tail512 rem) (omega only (lhi, hi)) in
+          grind (hi, e)
+      | inr (inr (inr (inr (inl lo)))) ↦
+          let lm : length (m ++ rest) ≡ off + tail512 rem = grind (zb, lr, lengths) in
+          let idx : off + j - length (m ++ rest) ≡ j - tail512 rem = omega only (lm, lo) in
+          let e : get_or (pad512 m) (off + j) 0 ≡ get_or (big_endian 8 ((8 * n) % 2 ^ 64)) (j - (tail512 rem + 8)) 0 =
+            get_or-append_right (m ++ rest) (big_endian 16 (8 * n)) 0 (off + j) (omega only (lm, lo))
+            ∙ ap (λ i. get_or (big_endian 16 (8 * n)) i 0) idx
+            ∙ ap (λ l. get_or l (j - tail512 rem) 0) bsp
+            ∙ get_or-append_right (big_endian 8 ((8 * n) / 2 ^ 64)) (big_endian 8 ((8 * n) % 2 ^ 64)) 0 (j - tail512 rem) (omega only (lhi, lo))
+            ∙ ap (λ i. get_or (big_endian 8 ((8 * n) % 2 ^ 64)) i 0) (omega only (lhi, lo)) in
+          grind (lo, e)
+      | inr (inr (inr (inr (inr past)))) ↦ grind (past, a, zb, lr, lb, get_or-eq_default (pad512 m) 0 {n = off + j} (grind (past, a, zb, lr, lb, lengths)))
+      ]
+
+length-digest512 : (s : S8_64) → length (digest512 s) ≡ 64
+length-digest512 s = grind (lengths, length-big 8 s.0, length-big 8 s.1, length-big 8 s.2, length-big 8 s.3,
+    length-big 8 s.4, length-big 8 s.5, length-big 8 s.6, length-big 8 s.7)
+
+digest512-at : (l : List ℕ) (x : ℕ) → x < 64
+    → get_or (digest512 (s8 l)) x 0 ≡ get_or (big_endian 8 (get_or l (x / 8) 0)) (x % 8) 0
+digest512-at l x h =
+    let L = λ (i : ℕ). length-big 8 (get_or l i 0) in
+    grind (h, elements, lengths, L 0, L 1, L 2, L 3, L 4, L 5, L 6, L 7)
+
+length-digest384 : (s : S8_64) → length (digest384 s) ≡ 48
+length-digest384 s = grind (lengths, length-big 8 s.0, length-big 8 s.1, length-big 8 s.2, length-big 8 s.3,
+    length-big 8 s.4, length-big 8 s.5)
+
+digest384-at : (l : List ℕ) (x : ℕ) → x < 48
+    → get_or (digest384 (s8 l)) x 0 ≡ get_or (big_endian 8 (get_or l (x / 8) 0)) (x % 8) 0
+digest384-at l x h =
+    let L = λ (i : ℕ). length-big 8 (get_or l i 0) in
+    grind (h, elements, lengths, L 0, L 1, L 2, L 3, L 4, L 5)
+
+-- ---- Proof obligations
+
+pub ed25519-rotr64-returns : needs.ed25519-rotr64-returns-goal
+ed25519-rotr64-returns k =
+    let by = k.args.n % 64 in
+    let back : k.wrapping_sub.result % 64 ≡ (64 - by) % 64 = omega only (k.wrapping_sub.ensures.value, k.ranges.n) in
+    let r : k.wrapping_shr.result ≡ k.args.x / 2 ^ by = k.wrapping_shr.ensures.value in
+    let l : k.wrapping_shl.result ≡ k.args.x * 2 ^ ((64 - by) % 64) % 2 ^ 64 =
+      k.wrapping_shl.ensures.value ∙ ap (λ p. k.args.x * 2 ^ p % 2 ^ 64) back in
+    bit_or_comm _ _ ∙ ap₂ bit_or l r ∙ rotated64 k.args.x by k.ranges.x (omega only)
+
+pub ed25519-sha512_compress-loop-i-preserved : needs.ed25519-sha512_compress-loop-i-preserved-goal
+ed25519-sha512_compress-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let blk = k.args.blk.now in
+    let b8 : k.wrapping_mul-b.result ≡ 8 * i =
+      grind (k.wrapping_mul-b.ensures.value, k.loop-i-test.is, k.target-width, k.ranges.blk-length, k.requires) in
+    let next : k.saturating_add-i.result ≡ i + 1 =
+      grind (k.saturating_add-i.ensures.value, k.loop-i-test.is, k.target-width, k.ranges.blk-length, k.requires) in
+    elim k.if-saturating_add-len.branch [
+        inl way ↦
+          let v0 = ap (λ n. get_or blk n 0) (sym b8) ∙ elem-get blk _ _ way.element-blk.is in
+          let v1 = ap (λ n. get_or blk (n + 1) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-2.is in
+          let v2 = ap (λ n. get_or blk (n + 2) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-3.is in
+          let v3 = ap (λ n. get_or blk (n + 3) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-4.is in
+          let v4 = ap (λ n. get_or blk (n + 4) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-5.is in
+          let v5 = ap (λ n. get_or blk (n + 5) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-6.is in
+          let v6 = ap (λ n. get_or blk (n + 6) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-7.is in
+          let v7 = ap (λ n. get_or blk (n + 7) 0) (sym b8) ∙ elem-get blk _ _ way.element-blk-8.is in
+          let be : way.from_be_bytes-w.result ≡ be64 blk (8 * i) =
+            grind (way.from_be_bytes-w.ensures.value, v0, v1, v2, v3, v4, v5, v6, v7) in
+          (omega only (k.loop-i-test.is, next), λ j hj.
+            grind (way.w-is, set-at k.loop-i.w i j way.from_be_bytes-w.result (grind (k.ranges-loop-i.w-length, k.loop-i-test.is)),
+              be, next, hj, k.loop-i.invariant.1 j))
+      | inr way ↦ absurd (grind (way.if-saturating_add-len.is, k.saturating_add.ensures.value, b8, k.len-2.ensures.value, k.requires,
+          k.loop-i-test.is, k.target-width, k.ranges.blk-length))
+      ]
+
+pub ed25519-sha512_compress-loop-wi-init : needs.ed25519-sha512_compress-loop-wi-init-goal
+ed25519-sha512_compress-loop-wi-init k =
+    let i16 : k.loop-i.i ≡ 16 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    (omega, omega, λ j hj. k.loop-i.invariant.1 j (omega only (hj, i16)) ∙ sym (sched64-load k.args.blk.now j hj))
+
+pub ed25519-sha512_compress-loop-wi-preserved : needs.ed25519-sha512_compress-loop-wi-preserved-goal
+ed25519-sha512_compress-loop-wi-preserved k =
+    let wi = k.loop-wi.wi in
+    let w = k.loop-wi.w in
+    let blk = k.args.blk.now in
+    let inv = k.loop-wi.invariant in
+    let next : k.saturating_add-wi.result ≡ wi + 1 =
+      grind (k.saturating_add-wi.ensures.value, k.loop-wi-test.is, k.target-width, k.ranges.blk-length, k.requires) in
+    let at : (o v : ℕ) → (p : ℕ) → p ≡ wi - o → get_elem? w p ≡ Some v → 1 ≤ o → v ≡ get_or (sched64 blk) (wi - o) 0 =
+      λ o v p e h a. sym (elem-get w p v h) ∙ ap (λ n. get_or w n 0) e ∙ inv.2 (wi - o) (omega only (a, inv.0)) in
+    let x15 = at 15 k.element-w.value k.saturating_sub.result k.saturating_sub.ensures.value k.element-w.is (omega) in
+    let x2 = at 2 k.element-w-2.value k.saturating_sub-2.result k.saturating_sub-2.ensures.value k.element-w-2.is (omega) in
+    let x16 = at 16 k.element-w-3.value k.saturating_sub-3.result k.saturating_sub-3.ensures.value k.element-w-3.is (omega) in
+    let x7 = at 7 k.element-w-4.value k.saturating_sub-4.result k.saturating_sub-4.ensures.value k.element-w-4.is (omega) in
+    let s0 : k.s0.result ≡ ssig0_64 k.element-w.value = grind (k.s0.is, k.rotr64.ensures.value, k.rotr64-2.ensures.value) in
+    let s1 : k.s1.result ≡ ssig1_64 k.element-w-2.value = grind (k.s1.is, k.rotr64-3.ensures.value, k.rotr64-4.ensures.value) in
+    let v : k.wrapping_add-w.result ≡ get_or (sched64 blk) wi 0 =
+      let sum : k.wrapping_add-w.result ≡ add64 (add64 (add64 k.s1.result k.element-w-4.value) k.s0.result) k.element-w-3.value =
+        omega only (k.wrapping_add.ensures.value, k.wrapping_add-2.ensures.value, k.wrapping_add-w.ensures.value) in
+      sum ∙ grind (s0, s1, x15, x2, x16, x7, sched64-step blk wi inv.0 k.loop-wi-test.is) in
+    (omega only (inv.0, next), omega only (k.loop-wi-test.is, next), λ j hj.
+      grind (set-at w wi j _ (grind (k.ranges-loop-wi.w-length, k.loop-wi-test.is)), v, next, hj, inv.2 j))
+
+pub ed25519-sha512_compress-loop-r-init : needs.ed25519-sha512_compress-loop-r-init-goal
+ed25519-sha512_compress-loop-r-init k =
+    let st = k.args.st.old in
+    let wi80 : k.loop-wi.wi ≡ 80 = omega only (k.loop-wi.invariant.1, k.loop-wi-test.is) in
+    (omega, λ j hj. k.loop-wi.invariant.2 j (omega only (hj, wi80)),
+      grind (rounds64-zero, elem-get st 0 _ k.element-st.is, elem-get st 1 _ k.element-st-2.is, elem-get st 2 _ k.element-st-3.is,
+        elem-get st 3 _ k.element-st-4.is, elem-get st 4 _ k.element-st-5.is, elem-get st 5 _ k.element-st-6.is,
+        elem-get st 6 _ k.element-st-7.is, elem-get st 7 _ k.element-st-8.is))
+
+pub ed25519-sha512_compress-loop-r-preserved : needs.ed25519-sha512_compress-loop-r-preserved-goal
+ed25519-sha512_compress-loop-r-preserved k =
+    let r = k.loop-r.r in
+    let S = s8 k.args.st.old in
+    let W = sched64 k.args.blk.now in
+    let inv = k.loop-r.invariant in
+    let next : k.saturating_add-r.result ≡ r + 1 =
+      grind (k.saturating_add-r.ensures.value, k.loop-r-test.is, k.target-width, k.ranges.blk-length, k.requires) in
+    let kis : get_elem? K512 r ≡ Some k.element-value.value = k.element-value.is in
+    let kr : k.element-value.value ≡ get_or K512 r 0 = sym (elem-get K512 r _ kis) in
+    let wr : k.element-w.value ≡ get_or W r 0 =
+      sym (elem-get k.loop-wi.w r _ k.element-w.is) ∙ inv.1 r k.loop-r-test.is in
+    let e = k.loop-r.e in
+    let a = k.loop-r.a in
+    let b1 : k.s1.result ≡ bsig1_64 e = grind (k.s1.is, k.rotr64-5.ensures.value, k.rotr64-6.ensures.value, k.rotr64-7.ensures.value) in
+    let b0 : k.s0.result ≡ bsig0_64 a = grind (k.s0.is, k.rotr64-8.ensures.value, k.rotr64-9.ensures.value, k.rotr64-10.ensures.value) in
+    let c : k.ch.result ≡ ch64 e k.loop-r.f k.loop-r.g = grind (k.ch.is, not64 e k.ranges-loop-r.e) in
+    let m : k.maj.result ≡ maj64 a k.loop-r.b k.loop-r.c = k.maj.is in
+    let t1 : k.wrapping_add-t1.result ≡ add64 (add64 (add64 (add64 k.loop-r.h k.s1.result) k.ch.result) k.element-value.value) k.element-w.value =
+      omega only (k.wrapping_add-3.ensures.value, k.wrapping_add-4.ensures.value, k.wrapping_add-5.ensures.value, k.wrapping_add-t1.ensures.value) in
+    let t2 : k.wrapping_add-t2.result ≡ add64 k.s0.result k.maj.result = omega only (k.wrapping_add-t2.ensures.value) in
+    let na : k.wrapping_add-a.result ≡ add64 k.wrapping_add-t1.result k.wrapping_add-t2.result = omega only (k.wrapping_add-a.ensures.value) in
+    let ne : k.wrapping_add-e.result ≡ add64 k.loop-r.d k.wrapping_add-t1.result = omega only (k.wrapping_add-e.ensures.value) in
+    let step : rounds64 S W (r + 1) ≡ round64 (rounds64 S W r) (get_or K512 r 0) (get_or W r 0) = ap (rounds64 S W) {x = r + 1} {y = suc r} (omega) ∙ rounds64-step S W r in
+    (omega only (k.loop-r-test.is, next), inv.1,
+      grind (next, step, inv.2, kr, wr, b1, b0, c, m, t1, t2, na, ne))
+
+pub ed25519-sha512_compress-returns : needs.ed25519-sha512_compress-returns-goal
+ed25519-sha512_compress-returns k =
+    let st = k.args.st.old in
+    let inv = k.loop-r.invariant in
+    let r80 : k.loop-r.r ≡ 80 = omega only (inv.0, k.loop-r-test.is) in
+    let fin : (k.loop-r.a, k.loop-r.b, k.loop-r.c, k.loop-r.d, k.loop-r.e, k.loop-r.f, k.loop-r.g, k.loop-r.h)
+        ≡ rounds64 (s8 st) (sched64 k.args.blk.now) 80 = inv.2 ∙ ap (rounds64 (s8 st) (sched64 k.args.blk.now)) r80 in
+    let l8 = k.ranges.st-length in
+    grind (k.end-st, fin, l8, elements, lengths,
+      elem-get st 0 _ k.element-st.is, elem-get _ 1 _ k.element-st-9.is, elem-get _ 2 _ k.element-st-10.is,
+      elem-get _ 3 _ k.element-st-11.is, elem-get _ 4 _ k.element-st-12.is, elem-get _ 5 _ k.element-st-13.is,
+      elem-get _ 6 _ k.element-st-14.is, elem-get _ 7 _ k.element-st-15.is,
+      k.wrapping_add-st.ensures.value, k.wrapping_add-st-2.ensures.value, k.wrapping_add-st-3.ensures.value,
+      k.wrapping_add-st-4.ensures.value, k.wrapping_add-st-5.ensures.value, k.wrapping_add-st-6.ensures.value,
+      k.wrapping_add-st-7.ensures.value, k.wrapping_add-st-8.ensures.value)
+
+-- ---- sha512_core
+
+pub ed25519-sha512_core-loop-off-init : needs.ed25519-sha512_core-loop-off-init-goal
+ed25519-sha512_core-loop-off-init k =
+    (omega, omega, sym (ap (λ n. blocks512 n (s8 k.args.st) k.args.data.now) {x = 0 / 128} {y = 0} (omega) ∙ blocks512-zero (s8 k.args.st) k.args.data.now))
+
+pub ed25519-sha512_core-loop-off-preserved : needs.ed25519-sha512_core-loop-off-preserved-goal
+ed25519-sha512_core-loop-off-preserved k =
+    let off = k.loop-off.off in
+    let msg = k.args.data.now in
+    let inv = k.loop-off.invariant in
+    let iv = s8 k.args.st in
+    let len : k.len-then-off-len.result ≡ length msg = k.len-then-off-len.ensures.value in
+    let big : off + 128 ≤ length msg = omega only (k.if-len-ge128.is, len, inv.0) in
+    let next : k.saturating_add-end.result ≡ off + 128 =
+      grind (k.saturating_add-end.ensures.value, big, k.target-width, k.ranges.data-length) in
+    elim k.if-end-len.branch [
+        inl way ↦
+          let b : way.index.result.now ≡ take 128 (drop off msg) =
+            grind (way.index.ensures.value, next) ∙ drop-take off (off + 128) msg ∙ ap (λ n. take n (drop off msg)) {x = off + 128 - off} {y = 128} (omega) in
+          let q : off ≡ 128 * (off / 128) = omega only (inv.1) in
+          let st : s8 k.if-end-len.st ≡ blocks512 ((off + 128) / 128) iv msg =
+            grind (way.st-is, way.sha512_compress.ensures.value, inv.2, b)
+            ∙ sym (blocks512-one (blocks512 (off / 128) iv msg) (drop off msg))
+            ∙ ap (λ o. blocks512 1 (blocks512 (off / 128) iv msg) (drop o msg)) q
+            ∙ sym (blocks512-add 1 (off / 128) iv msg)
+            ∙ ap (λ n. blocks512 n iv msg) {x = 1 + off / 128} {y = (off + 128) / 128} (omega only (inv.1)) in
+          (omega only (next, big), omega only (next, inv.1), rw (next) st)
+      | inr way ↦ absurd (omega only (way.if-end-len.is, next, big, k.len-then-len-ge128.ensures.value))
+      ]
+
+pub ed25519-sha512_core-loop-i-init : needs.ed25519-sha512_core-loop-i-init-goal
+ed25519-sha512_core-loop-i-init k = (omega, λ j hj. grind (get_or-replicate {A = ℕ} 0 0 {i = j} 256 hj))
+
+pub ed25519-sha512_core-loop-i-preserved : needs.ed25519-sha512_core-loop-i-preserved-goal
+ed25519-sha512_core-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let off = k.loop-off.off in
+    let msg = k.args.data.now in
+    let oi : k.saturating_add.result ≡ off + i =
+      grind (k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.len-then-i-lt255.range, k.target-width) in
+    let oi2 : k.saturating_add-then-saturating_add-len.result ≡ off + i =
+      grind (k.saturating_add-then-saturating_add-len.ensures.value, oi) in
+    let v : get_or msg (off + i) 0 ≡ k.element-data.value = ap (λ n. get_or msg n 0) (sym oi2) ∙ elem-get msg _ _ k.element-data.is in
+    let next : k.saturating_add-i.result ≡ i + 1 =
+      grind (k.saturating_add-i.ensures.value, k.if-i-lt255.is, k.target-width, k.ranges.data-length) in
+    (omega only (k.if-i-rem.is, next), λ j hj.
+      grind (set-at k.loop-i.pad i j k.element-data.value (grind (k.ranges-loop-i.pad-length, k.if-i-lt255.is)),
+        k.loop-i.invariant.1 j hj, v, next, hj))
+
+pub ed25519-sha512_core-loop-k-init : needs.ed25519-sha512_core-loop-k-init-goal
+ed25519-sha512_core-loop-k-init k =
+    let msg = k.args.data.now in
+    let n = length msg in
+    let off = k.loop-off.off in
+    let rem = k.saturating_sub-rem.result in
+    let ko = k.loop-off.invariant in
+    let remis : rem ≡ n - off = grind (k.saturating_sub-rem.ensures.value, k.len-2.ensures.value) in
+    let remlt : rem < 128 = elim k.not-then-off-len.branch [
+        inl way ↦ absurd (omega only (way.if-off-len.is, ko.0, k.len.ensures.value))
+      | inr way ↦ omega only (way.if-len-ge128.is, remis, way.len-then-off-len.ensures.value)
+      ] in
+    let o128 : off ≡ n - n % 128 = omega only (remis, remlt, ko.0, ko.1) in
+    let rmod : rem ≡ n % 128 = omega only (remis, o128) in
+    let iis : k.loop-i.i ≡ rem = elim k.not-then-i-rem.branch [
+        inl way ↦ omega only (way.if-i-rem.is, k.loop-i.invariant.0)
+      | inr way ↦ elim way [
+            inl w2 ↦ absurd (omega only (w2.if-i-lt255.is, k.loop-i.invariant.0, remlt))
+          | inr w2 ↦ absurd (grind (w2.if-saturating_add-len.is, w2.saturating_add.ensures.value, w2.len-then-i-lt255.ensures.value,
+              k.loop-i.invariant.0, remis, remlt, ko.0, k.target-width, k.ranges.data-length))
+          ]
+      ] in
+    let b16is : k.saturating_sub-b16.result ≡ tail512 (n % 128) =
+      grind (k.saturating_sub-b16.ensures.value, k.if-rem-lt112.branch, rmod) in
+    let b8is : k.saturating_sub-b8.result ≡ k.saturating_sub-b16.result + 8 =
+      grind (k.saturating_sub-b8.ensures.value, k.saturating_sub-b16.ensures.value, k.if-rem-lt112.branch) in
+    elim k.if-rem-lt256.branch [
+        inl way ↦ (omega, b8is, b16is, λ j hj.
+          grind (way.pad-is, set-at k.loop-i.pad rem j 128 (grind (k.ranges-loop-i.pad-length, remlt)),
+            k.loop-i.invariant.1 j hj, iis, rmod, o128, b16is, b8is, hj))
+      | inr way ↦ absurd (omega only (way.if-rem-lt256.is, remlt))
+      ]
+
+pub ed25519-sha512_core-loop-k-preserved : needs.ed25519-sha512_core-loop-k-preserved-goal
+ed25519-sha512_core-loop-k-preserved k =
+    let kk = k.loop-k.k in
+    let b16 = k.saturating_sub-b16.result in
+    let b8 = k.saturating_sub-b8.result in
+    let inv = k.loop-k.invariant in
+    let bl : b16 ≤ 240 = grind (inv.2) in
+    let idx1 : k.saturating_add-2.result ≡ b16 + kk =
+      grind (k.saturating_add-2.ensures.value, k.loop-k-test.is, bl, k.target-width, k.ranges.data-length) in
+    let idx2 : k.saturating_add-3.result ≡ b8 + kk =
+      grind (k.saturating_add-3.ensures.value, k.loop-k-test.is, bl, inv.1, k.target-width, k.ranges.data-length) in
+    let next : k.saturating_add-k.result ≡ kk + 1 =
+      grind (k.saturating_add-k.ensures.value, k.loop-k-test.is, k.target-width, k.ranges.data-length) in
+    elim k.if-saturating_add-lt256.branch [
+        inl w1 ↦
+          let vhi = elem-get k.to_be_bytes-hi.result kk w1.element-hi.value w1.element-hi.is in
+          let idx1b : w1.saturating_add-then-saturating_add-lt256.result ≡ b16 + kk =
+            grind (w1.saturating_add-then-saturating_add-lt256.ensures.value, idx1) in
+          elim k.if-saturating_add-lt256-2.branch [
+              inl w2 ↦
+                let vlo = elem-get k.to_be_bytes-lo.result kk w2.element-lo.value w2.element-lo.is in
+                let idx2b : w2.saturating_add-then-saturating_add-lt256-2.result ≡ b8 + kk =
+                  grind (w2.saturating_add-then-saturating_add-lt256-2.ensures.value, idx2) in
+                (omega only (k.loop-k-test.is, next), inv.1, inv.2, λ j hj.
+                  let p1 = set-at k.loop-k.pad (b16 + kk) j w1.element-hi.value (grind (k.ranges-loop-k.pad-length, w1.if-saturating_add-lt256.is, idx1)) in
+                  let p2 = set-at k.if-saturating_add-lt256.pad (b8 + kk) j w2.element-lo.value (grind (k.ranges-if-saturating_add-lt256.pad-length, w2.if-saturating_add-lt256-2.is, idx2)) in
+                  let step1 : get_or k.if-saturating_add-lt256.pad j 0 ≡ cond (eqb (b16 + kk) j) w1.element-hi.value (get_or k.loop-k.pad j 0) =
+                    grind only (w1.pad-is, idx1b, p1) in
+                  let step2 : get_or k.if-saturating_add-lt256-2.pad j 0 ≡ cond (eqb (b8 + kk) j) w2.element-lo.value (get_or k.if-saturating_add-lt256.pad j 0) =
+                    grind only (w2.pad-is, idx2b, p2) in
+                  grind only (step1, step2, inv.3 j hj, vhi, vlo, next, hj, inv.1, inv.2, k.loop-k-test.is))
+            | inr w2 ↦ absurd (omega only (w2.if-saturating_add-lt256-2.is, idx2, bl, inv.1, k.loop-k-test.is))
+            ]
+      | inr w1 ↦ absurd (omega only (w1.if-saturating_add-lt256.is, idx1, bl, k.loop-k-test.is))
+      ]
+
+pub ed25519-sha512_core-returns : needs.ed25519-sha512_core-returns-goal
+ed25519-sha512_core-returns k =
+    let msg = k.args.data.now in
+    let n = length msg in
+    let iv = s8 k.args.st in
+    let off = k.loop-off.off in
+    let rem = k.saturating_sub-rem.result in
+    let P = pad512 msg in
+    let T = drop off P in
+    let pad1 = k.loop-k.pad in
+    let ko = k.loop-off.invariant in
+    let kk = k.loop-k.invariant in
+    let k8 : k.loop-k.k ≡ 8 = omega only (kk.0, k.loop-k-test.is) in
+    let remis : rem ≡ n - off = grind (k.saturating_sub-rem.ensures.value, k.len-2.ensures.value) in
+    let remlt : rem < 128 = elim k.not-then-off-len.branch [
+        inl way ↦ absurd (omega only (way.if-off-len.is, ko.0, k.len.ensures.value))
+      | inr way ↦ omega only (way.if-len-ge128.is, remis, way.len-then-off-len.ensures.value)
+      ] in
+    let o128 : off ≡ n - n % 128 = omega only (remis, remlt, ko.0, ko.1) in
+    let rmod : rem ≡ n % 128 = omega only (remis, o128) in
+    let bits_eq : k.wrapping_mul-bits.result ≡ 8 * n =
+      grind (k.wrapping_mul-bits.ensures.value, k.len-3.ensures.value, k.ranges.data-length, k.target-width) in
+    let mask64 : (x : ℕ) → bit_and x 18446744073709551615 ≡ x % 2 ^ 64 =
+      λ x. bit_and-sub-one x (2 ^ 64) (omega) (refl) in
+    let lo_eq : k.to_be_bytes-lo.result ≡ big_endian 8 ((8 * n) % 2 ^ 64) =
+      k.to_be_bytes-lo.ensures.value ∙ ap (big_endian 8) (mask64 k.wrapping_mul-bits.result ∙ ap (λ v. v % 2 ^ 64) bits_eq) in
+    let hi_eq : k.to_be_bytes-hi.result ≡ big_endian 8 ((8 * n) / 2 ^ 64) =
+      let hi_small : (8 * n) / 2 ^ 64 < 2 ^ 64 = grind (k.ranges.data-length, k.target-width) in
+      k.to_be_bytes-hi.ensures.value ∙ ap (big_endian 8) (mask64 (k.wrapping_mul-bits.result / 2 ^ 64) ∙ ap (λ v. v / 2 ^ 64 % 2 ^ 64) bits_eq ∙ mod-eq_of_lt hi_small) in
+    let at : (j : ℕ) → j < 256 → get_or pad1 j 0 ≡ get_or P (off + j) 0 = λ j hj.
+      kk.3 j hj ∙ sym (grind (pad512-at msg off j ko.0 (omega only (remlt, remis)) ko.1, remis, rmod, o128, kk.1, kk.2, k8, lo_eq, hi_eq)) in
+    let lp : length P ≡ off + tail512 rem + 16 = length-pad512 msg ∙ grind (o128, remis, rmod) in
+    let lpad : length pad1 ≡ 256 = k.ranges-loop-k.pad-length in
+    let first : take 128 (drop 0 pad1) ≡ take 128 T = same128 pad1 P 0 off (grind (lpad)) (grind (lp, remlt)) (λ j hj. ap (λ i. get_or pad1 i 0) {x = 0 + j} {y = j} (omega) ∙ at j (omega only (hj))) in
+    let ix1 : k.index-2.result.now ≡ take 128 pad1 = k.index-2.ensures.value in
+    let S0 = blocks512 (off / 128) iv msg in
+    let s1 : s8 k.borrow-sha512_compress-2.new ≡ block512 S0 (take 128 T) =
+      grind (k.sha512_compress-2.ensures.value, ix1, ko.2, first) in
+    let q : off ≡ 128 * (off / 128) = omega only (ko.1) in
+    let pre : blocks512 (off / 128) iv P ≡ S0 =
+      ap (blocks512 (off / 128) iv) (append_assoc msg (128 ∷ replicate ((239 - n % 128) % 128) 0) (big_endian 16 (8 * n)))
+      ∙ blocks512-prefix (off / 128) iv msg _ (omega only (q, ko.0)) in
+    let split : (e : ℕ) → length P / 128 ≡ e + off / 128 → blocks512 (length P / 128) iv P ≡ blocks512 e S0 T = λ e he.
+      ap (λ m. blocks512 m iv P) he ∙ blocks512-add e (off / 128) iv P ∙ ap₂ (blocks512 e) pre (ap (λ o. drop o P) (sym q)) in
+    elim k.if-total-eq256.branch [
+        inl way ↦
+          let t256 : 112 ≤ rem = grind (way.if-total-eq256.is, k.if-rem-lt112.branch) in
+          let ix2 : way.index-then-total-eq256.result.now ≡ take 128 (drop 128 pad1) =
+            grind (way.index-then-total-eq256.ensures.value) ∙ drop-take 128 256 pad1
+            ∙ ap (λ m. take m (drop 128 pad1)) {x = 256 - 128} {y = 128} (omega) in
+          let second : take 128 (drop 128 pad1) ≡ take 128 (drop 128 T) =
+            same128 pad1 P 128 (off + 128) (grind (lpad)) (grind (lp, remlt, t256)) (λ j hj. at (128 + j) (omega only (hj)) ∙ ap (λ i. get_or P i 0) {x = off + (128 + j)} {y = off + 128 + j} (omega))
+            ∙ ap (take 128) (sym (drop-drop 128 off P)) in
+          grind (way.st-is, way.sha512_compress-then-total-eq256.ensures.value, s1, ix2, second,
+            split 2 (grind (lp, t256, remlt)), blocks512-two S0 T)
+      | inr way ↦
+          let t128 : rem < 112 = grind (way.if-total-eq256.is, k.if-rem-lt112.branch) in
+          grind (way.st-is, s1, split 1 (grind (lp, t128, remlt)), blocks512-one S0 T)
+      ]
+
+-- ---- sha512 and sha384 outer formatting loops
+
+pub ed25519-sha512-loop-j-init : needs.ed25519-sha512-loop-j-init-goal
+ed25519-sha512-loop-j-init k = (omega, λ x hx. grind (get_or-replicate {A = ℕ} 0 0 {i = x} 64 hx))
+
+pub ed25519-sha512-loop-m-preserved : needs.ed25519-sha512-loop-m-preserved-goal
+ed25519-sha512-loop-m-preserved k =
+    let j = k.loop-j.j in
+    let m = k.loop-m.m in
+    let st = k.sha512_core-st.result in
+    let base : k.wrapping_mul-base.result ≡ 8 * j =
+      grind (k.wrapping_mul-base.ensures.value, k.loop-j-test.is, k.target-width, k.ranges.data-length) in
+    let idx : k.saturating_add-idx.result ≡ 8 * j + m =
+      grind (k.saturating_add-idx.ensures.value, base, k.loop-j-test.is, k.loop-m-test.is, k.target-width, k.ranges.data-length) in
+    let next : k.saturating_add-m.result ≡ m + 1 =
+      grind (k.saturating_add-m.ensures.value, k.loop-m-test.is, k.target-width, k.ranges.data-length) in
+    let w = elem-get st j k.element-st.value k.element-st.is in
+    let b = k.to_be_bytes-bb.ensures.value in
+    elim k.if-idx-lt64.branch [
+        inl way ↦
+          let v = elem-get k.to_be_bytes-bb.result m way.element-bb.value way.element-bb.is in
+          (omega only (k.loop-m-test.is, next), λ x hx.
+            grind (way.out-is, set-at k.loop-m.out (8 * j + m) x way.element-bb.value (grind (k.ranges-loop-m.out-length, way.if-idx-lt64.is, idx)),
+              k.loop-m.invariant.1 x hx, digest512-at st x hx, w, b, v, idx, next, hx, k.loop-j-test.is, k.loop-m-test.is))
+      | inr way ↦ absurd (omega only (way.if-idx-lt64.is, idx, k.loop-j-test.is, k.loop-m-test.is))
+      ]
+
+pub ed25519-sha512-returns : needs.ed25519-sha512-returns-goal
+ed25519-sha512-returns k =
+    let st = k.sha512_core-st.result in
+    let j8 : k.loop-j.j ≡ 8 = omega only (k.loop-j.invariant.0, k.loop-j-test.is) in
+    ext_get_or 0 _ _ (grind (k.ranges-loop-j.out-length, length-digest512 (s8 st))) (λ x hx.
+      grind (k.loop-j.invariant.1 x (grind (hx, k.ranges-loop-j.out-length)), j8, hx, k.ranges-loop-j.out-length))
+    ∙ ap digest512 k.sha512_core-st.ensures.value
+
+pub ed25519-sha384-loop-j-init : needs.ed25519-sha384-loop-j-init-goal
+ed25519-sha384-loop-j-init k = (omega, λ x hx. grind (get_or-replicate {A = ℕ} 0 0 {i = x} 48 hx))
+
+pub ed25519-sha384-loop-m-preserved : needs.ed25519-sha384-loop-m-preserved-goal
+ed25519-sha384-loop-m-preserved k =
+    let j = k.loop-j.j in
+    let m = k.loop-m.m in
+    let st = k.sha512_core-st.result in
+    let base : k.wrapping_mul-base.result ≡ 8 * j =
+      grind (k.wrapping_mul-base.ensures.value, k.loop-j-test.is, k.target-width, k.ranges.data-length) in
+    let idx : k.saturating_add-idx.result ≡ 8 * j + m =
+      grind (k.saturating_add-idx.ensures.value, base, k.loop-j-test.is, k.loop-m-test.is, k.target-width, k.ranges.data-length) in
+    let next : k.saturating_add-m.result ≡ m + 1 =
+      grind (k.saturating_add-m.ensures.value, k.loop-m-test.is, k.target-width, k.ranges.data-length) in
+    let w = elem-get st j k.element-st.value k.element-st.is in
+    let b = k.to_be_bytes-bb.ensures.value in
+    elim k.if-idx-lt48.branch [
+        inl way ↦
+          let v = elem-get k.to_be_bytes-bb.result m way.element-bb.value way.element-bb.is in
+          (omega only (k.loop-m-test.is, next), λ x hx.
+            grind (way.out-is, set-at k.loop-m.out (8 * j + m) x way.element-bb.value (grind (k.ranges-loop-m.out-length, way.if-idx-lt48.is, idx)),
+              k.loop-m.invariant.1 x hx, digest384-at st x hx, w, b, v, idx, next, hx, k.loop-j-test.is, k.loop-m-test.is))
+      | inr way ↦ absurd (omega only (way.if-idx-lt48.is, idx, k.loop-j-test.is, k.loop-m-test.is))
+      ]
+
+pub ed25519-sha384-returns : needs.ed25519-sha384-returns-goal
+ed25519-sha384-returns k =
+    let st = k.sha512_core-st.result in
+    let j6 : k.loop-j.j ≡ 6 = omega only (k.loop-j.invariant.0, k.loop-j-test.is) in
+    ext_get_or 0 _ _ (grind (k.ranges-loop-j.out-length, length-digest384 (s8 st))) (λ x hx.
+      grind (k.loop-j.invariant.1 x (grind (hx, k.ranges-loop-j.out-length)), j6, hx, k.ranges-loop-j.out-length))
+    ∙ ap digest384 k.sha512_core-st.ensures.value

@@ -1,0 +1,176 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Ed {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rattle_tls_crypto.crate.needs {𝓁} as needs
+from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use elem-get, clones-eq
+from Rattle.rattle_tls_crypto.specs use xor_diff, ct_eq
+from Rattle.rattle_tls_crypto.specs.Ed use der_tlv_strict, skip_tlvs, extract_ed25519_spki, SPKI_HDR, ct_eq_ed
+from Rattle.rattle_tls_crypto.specs.Ed use xor_diff as xor_diff_ed
+from RattleGenerated.Prelude use List, length, [], ◌∷◌, ℕ, Bool, false, Option, Some, None, cond, eqb, ltb,
+    ◌≡◌, refl, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌++◌, ◌<◌, ◌≤◌, bit_and, bit_or, bit_xor, inl, inr
+from Prim.Native.Nat use zero, suc
+from std.Path use ap, sym, ◌∙◌
+from native.List use get_or, take, drop, drop-take, elements, lengths
+
+xor_diff-same : (a b : List ℕ) (n : ℕ) → xor_diff a b n ≡ xor_diff_ed a b n
+unfolding Rattle.rattle_tls_crypto.specs.xor_diff Rattle.rattle_tls_crypto.specs.Ed.xor_diff
+xor_diff-same a b zero = refl
+xor_diff-same a b (suc n) = ap (λ v. bit_or v (bit_xor (get_or a n 0) (get_or b n 0))) (xor_diff-same a b n)
+
+ct_eq-same : (a b : List ℕ) → ct_eq a b ≡ ct_eq_ed a b
+ct_eq-same a b = ap (λ v. cond (eqb (length a) (length b)) (eqb v 0) false) (xor_diff-same a b (length a))
+
+skip_tlvs-none : (b : List ℕ) (p tbs_end k m : ℕ)
+    → skip_tlvs b p tbs_end k ≡ None
+    → skip_tlvs b p tbs_end (k + m) ≡ None
+unfolding Rattle.rattle_tls_crypto.specs.Ed.skip_tlvs
+skip_tlvs-none b p tbs_end k zero h = ap (skip_tlvs b p tbs_end) {x = k + 0} {y = k} (omega) ∙ h
+skip_tlvs-none b p tbs_end k (suc m) h =
+    ap (skip_tlvs b p tbs_end) {x = k + suc m} {y = suc (k + m)} (omega)
+    ∙ grind (skip_tlvs-none b p tbs_end k m h)
+
+pub ed25519-der_tlv_strict-returns-then-saturating_add-len-2 : needs.ed25519-der_tlv_strict-returns-then-saturating_add-len-2-goal
+ed25519-der_tlv_strict-returns-then-saturating_add-len-2 k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    grind (k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0,
+      k.if-l0-lt128.is, k.if-l0-eq129.is, k.saturating_add-then-l0-eq129.ensures.value,
+      k.len-then-l0-eq129.ensures.value, k.if-saturating_add-len-then-l0-eq129.is, k.target-width, k.ranges.b-length)
+
+pub ed25519-der_tlv_strict-returns-then-v-lt128 : needs.ed25519-der_tlv_strict-returns-then-v-lt128-goal
+ed25519-der_tlv_strict-returns-then-v-lt128 k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    let v = elem-get k.args.b.now (k.args.off + 2) k.element-b-3.value (grind (k.element-b-3.is, k.saturating_add-then-l0-eq129-2.ensures.value, k.if-saturating_add-len-then-l0-eq129.is, k.len-then-l0-eq129.ensures.value, k.target-width, k.ranges.b-length)) in
+    grind (k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0,
+      k.if-l0-lt128.is, k.if-l0-eq129.is, k.saturating_add-then-l0-eq129.ensures.value,
+      k.len-then-l0-eq129.ensures.value, k.if-saturating_add-len-then-l0-eq129.is, k.v.is, v, k.if-v-lt128.is, k.target-width, k.ranges.b-length)
+
+pub ed25519-der_tlv_strict-returns-then-saturating_add-len-3 : needs.ed25519-der_tlv_strict-returns-then-saturating_add-len-3-goal
+ed25519-der_tlv_strict-returns-then-saturating_add-len-3 k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    grind (k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0,
+      k.if-l0-lt128.is, k.if-l0-eq129.is, k.if-l0-eq130.is, k.saturating_add-then-l0-eq130.ensures.value,
+      k.len-then-l0-eq130.ensures.value, k.if-saturating_add-len-then-l0-eq130.is, k.target-width, k.ranges.b-length)
+
+pub ed25519-der_tlv_strict-returns-then-v-lt256 : needs.ed25519-der_tlv_strict-returns-then-v-lt256-goal
+ed25519-der_tlv_strict-returns-then-v-lt256 k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    let b2 = elem-get k.args.b.now (k.args.off + 2) k.element-b-3.value (grind (k.element-b-3.is, k.saturating_add-then-l0-eq130-2.ensures.value, k.if-saturating_add-len-then-l0-eq130.is, k.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+    let b3 = elem-get k.args.b.now (k.args.off + 3) k.element-b-4.value (grind (k.element-b-4.is, k.saturating_add-then-l0-eq130-3.ensures.value, k.if-saturating_add-len-then-l0-eq130.is, k.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+    grind (k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0,
+      k.if-l0-lt128.is, k.if-l0-eq129.is, k.if-l0-eq130.is, k.saturating_add-then-l0-eq130.ensures.value,
+      k.len-then-l0-eq130.ensures.value, k.if-saturating_add-len-then-l0-eq130.is, k.v.is, b2, b3, k.if-v-lt256.is, k.target-width, k.ranges.b-length)
+
+pub ed25519-der_tlv_strict-returns-else-l0-eq130 : needs.ed25519-der_tlv_strict-returns-else-l0-eq130-goal
+ed25519-der_tlv_strict-returns-else-l0-eq130 k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    grind (k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0,
+      k.if-l0-lt128.is, k.if-l0-eq129.is, k.if-l0-eq130.is, k.target-width, k.ranges.b-length)
+
+pub ed25519-der_tlv_strict-returns-in_err-e : needs.ed25519-der_tlv_strict-returns-in_err-e-goal
+ed25519-der_tlv_strict-returns-in_err-e k =
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    elim k.if-l0-lt128.branch [
+        inl w ↦ grind (w.if-l0-lt128.is, w.value-field-0-is, w.value-field-1-is, k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_err-e.is, k.target-width, k.ranges.b-length)
+      | inr w ↦ elim w.if-l0-eq129.branch [
+            inl w2 ↦
+              let v = elem-get k.args.b.now (k.args.off + 2) w2.element-b-3.value (grind (w2.element-b-3.is, w2.saturating_add-then-l0-eq129-2.ensures.value, w2.if-saturating_add-len-then-l0-eq129.is, w2.len-then-l0-eq129.ensures.value, k.target-width, k.ranges.b-length)) in
+              grind (w.if-l0-lt128.is, w2.if-l0-eq129.is, w2.if-saturating_add-len-then-l0-eq129.is, w2.len-then-l0-eq129.ensures.value, w2.saturating_add-then-l0-eq129.ensures.value, w2.v.is, v, w2.if-v-lt128.is, w2.value-field-0-is, w2.value-field-1-is, k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_err-e.is, k.target-width, k.ranges.b-length)
+          | inr w2 ↦
+              let b2 = elem-get k.args.b.now (k.args.off + 2) w2.element-b-3.value (grind (w2.element-b-3.is, w2.saturating_add-then-l0-eq130-2.ensures.value, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+              let b3 = elem-get k.args.b.now (k.args.off + 3) w2.element-b-4.value (grind (w2.element-b-4.is, w2.saturating_add-then-l0-eq130-3.ensures.value, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+              grind (w.if-l0-lt128.is, w2.if-l0-eq129.is, w2.if-l0-eq130.is, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, w2.saturating_add-then-l0-eq130.ensures.value, w2.v.is, b2, b3, w2.if-v-lt256.is, w2.value-field-0-is, w2.value-field-1-is, k.len.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_err-e.is, k.target-width, k.ranges.b-length)
+          ]
+      ]
+
+pub ed25519-der_tlv_strict-returns : needs.ed25519-der_tlv_strict-returns-goal
+ed25519-der_tlv_strict-returns k =
+    let tag = elem-get k.args.b.now k.args.off k.element-b.value k.element-b.is in
+    let l0 = elem-get k.args.b.now (k.args.off + 1) k.element-b-2.value (grind (k.element-b-2.is, k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len.ensures.value, k.target-width, k.ranges.b-length)) in
+    elim k.if-l0-lt128.branch [
+        inl w ↦ grind (tag, w.if-l0-lt128.is, w.value-field-0-is, w.value-field-1-is, k.len.ensures.value, k.len-2.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_ok-e.is, k.if-e-len.branch, k.target-width, k.ranges.b-length)
+      | inr w ↦ elim w.if-l0-eq129.branch [
+            inl w2 ↦
+              let v = elem-get k.args.b.now (k.args.off + 2) w2.element-b-3.value (grind (w2.element-b-3.is, w2.saturating_add-then-l0-eq129-2.ensures.value, w2.if-saturating_add-len-then-l0-eq129.is, w2.len-then-l0-eq129.ensures.value, k.target-width, k.ranges.b-length)) in
+              grind (tag, w.if-l0-lt128.is, w2.if-l0-eq129.is, w2.if-saturating_add-len-then-l0-eq129.is, w2.len-then-l0-eq129.ensures.value, w2.saturating_add-then-l0-eq129.ensures.value, w2.v.is, v, w2.if-v-lt128.is, w2.value-field-0-is, w2.value-field-1-is, k.len.ensures.value, k.len-2.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_ok-e.is, k.if-e-len.branch, k.target-width, k.ranges.b-length)
+          | inr w2 ↦
+              let b2 = elem-get k.args.b.now (k.args.off + 2) w2.element-b-3.value (grind (w2.element-b-3.is, w2.saturating_add-then-l0-eq130-2.ensures.value, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+              let b3 = elem-get k.args.b.now (k.args.off + 3) w2.element-b-4.value (grind (w2.element-b-4.is, w2.saturating_add-then-l0-eq130-3.ensures.value, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, k.target-width, k.ranges.b-length)) in
+              grind (tag, w.if-l0-lt128.is, w2.if-l0-eq129.is, w2.if-l0-eq130.is, w2.if-saturating_add-len-then-l0-eq130.is, w2.len-then-l0-eq130.ensures.value, w2.saturating_add-then-l0-eq130.ensures.value, w2.v.is, b2, b3, w2.if-v-lt256.is, w2.value-field-0-is, w2.value-field-1-is, k.len.ensures.value, k.len-2.ensures.value, k.saturating_add.ensures.value, k.if-saturating_add-len.is, k.l0.is, l0, k.checked_add-s.ensures.value, k.in_ok-s.is, k.checked_add-e.ensures.value, k.in_ok-e.is, k.if-e-len.branch, k.target-width, k.ranges.b-length)
+          ]
+      ]
+
+pub ed25519-extract_ed25519_spki_pubkey-loop-skip-init : needs.ed25519-extract_ed25519_spki_pubkey-loop-skip-init-goal
+unfolding skip_tlvs
+ed25519-extract_ed25519_spki_pubkey-loop-skip-init k = (omega, refl)
+
+pub ed25519-extract_ed25519_spki_pubkey-loop-skip-preserved : needs.ed25519-extract_ed25519_spki_pubkey-loop-skip-preserved-goal
+unfolding skip_tlvs
+ed25519-extract_ed25519_spki_pubkey-loop-skip-preserved k =
+    let next : k.saturating_add-skip.result ≡ suc k.loop-skip.skip =
+      grind (k.loop-skip-test.is, k.saturating_add-skip.ensures.value, k.target-width, k.ranges.cert_der-length) in
+    (omega only (next, k.loop-skip-test.is), rw next (grind (k.loop-skip.invariant.1, k.der_tlv_strict-ne.ensures.value, k.in_ok-ne.is, k.if-ne-tbs_end.is)))
+
+pub ed25519-extract_ed25519_spki_pubkey-returns-in_err-ne : needs.ed25519-extract_ed25519_spki_pubkey-returns-in_err-ne-goal
+unfolding skip_tlvs
+ed25519-extract_ed25519_spki_pubkey-returns-in_err-ne k =
+    let s1 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 (suc k.loop-skip.skip) ≡ None =
+      grind (k.loop-skip.invariant.1, k.der_tlv_strict-ne.ensures.value, k.in_err-ne.is) in
+    let s5 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 5 ≡ None =
+      ap (skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2) {x = 5} {y = suc k.loop-skip.skip + (5 - suc k.loop-skip.skip)} (omega only (k.loop-skip-test.is))
+      ∙ skip_tlvs-none k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 (suc k.loop-skip.skip) (5 - suc k.loop-skip.skip) s1 in
+    grind (k.der_tlv_strict-t0.ensures.value, k.in_ok-t0.is, k.if-t0-ne48.is, k.if-e0-len.is, k.len.ensures.value,
+      k.der_tlv_strict-t1.ensures.value, k.in_ok-t1.is, k.if-t1-ne48.is, k.if-tbs_end-e0.is,
+      k.der_tlv_strict-vt.ensures.value, k.in_ok-vt.is, k.if-vt-eq160.branch, s5)
+
+pub ed25519-extract_ed25519_spki_pubkey-returns-then-ne-tbs_end : needs.ed25519-extract_ed25519_spki_pubkey-returns-then-ne-tbs_end-goal
+unfolding skip_tlvs
+ed25519-extract_ed25519_spki_pubkey-returns-then-ne-tbs_end k =
+    let s1 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 (suc k.loop-skip.skip) ≡ None =
+      grind (k.loop-skip.invariant.1, k.der_tlv_strict-ne.ensures.value, k.in_ok-ne.is, k.if-ne-tbs_end.is) in
+    let s5 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 5 ≡ None =
+      ap (skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2) {x = 5} {y = suc k.loop-skip.skip + (5 - suc k.loop-skip.skip)} (omega only (k.loop-skip-test.is))
+      ∙ skip_tlvs-none k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 (suc k.loop-skip.skip) (5 - suc k.loop-skip.skip) s1 in
+    grind (k.der_tlv_strict-t0.ensures.value, k.in_ok-t0.is, k.if-t0-ne48.is, k.if-e0-len.is, k.len.ensures.value,
+      k.der_tlv_strict-t1.ensures.value, k.in_ok-t1.is, k.if-t1-ne48.is, k.if-tbs_end-e0.is,
+      k.der_tlv_strict-vt.ensures.value, k.in_ok-vt.is, k.if-vt-eq160.branch, s5)
+
+pub ed25519-extract_ed25519_spki_pubkey-returns-then-not-ct_eq : needs.ed25519-extract_ed25519_spki_pubkey-returns-then-not-ct_eq-goal
+ed25519-extract_ed25519_spki_pubkey-returns-then-not-ct_eq k =
+    let s5 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 5 ≡ Some k.loop-skip.p =
+      ap (skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2) (omega only (k.loop-skip.invariant.0, k.loop-skip-test.is))
+      ∙ k.loop-skip.invariant.1 in
+    let ss = k.in_ok-ts.field-0.1 in
+    let s10 : k.saturating_add-2.result ≡ ss + 10 =
+      grind (k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len-else-es-ne42.ensures.value, k.saturating_add.ensures.value, k.target-width, k.ranges.cert_der-length) in
+    let sl : k.index.result.now ≡ take 10 (drop ss k.args.cert_der.now) =
+      grind (k.index.ensures.value, s10) ∙ drop-take ss (ss + 10) k.args.cert_der.now ∙ ap (λ m. take m (drop ss k.args.cert_der.now)) {x = ss + 10 - ss} {y = 10} (omega) in
+    grind (k.der_tlv_strict-t0.ensures.value, k.in_ok-t0.is, k.if-t0-ne48.is, k.if-e0-len.is, k.len.ensures.value,
+      k.der_tlv_strict-t1.ensures.value, k.in_ok-t1.is, k.if-t1-ne48.is, k.if-tbs_end-e0.is,
+      k.der_tlv_strict-vt.ensures.value, k.in_ok-vt.is, k.if-vt-eq160.branch, s5,
+      k.der_tlv_strict-ts.ensures.value, k.in_ok-ts.is, k.if-ts-ne48.is, k.if-es-tbs_end.is, k.if-es-ss.is, k.if-es-ne42.is,
+      k.if-saturating_add-len.is, k.len-else-es-ne42.ensures.value, k.saturating_add.ensures.value,
+      k.ct_eq.ensures.value, k.if-not-ct_eq.is, sl, ct_eq-same (take 10 (drop ss k.args.cert_der.now)) SPKI_HDR)
+
+pub ed25519-extract_ed25519_spki_pubkey-returns : needs.ed25519-extract_ed25519_spki_pubkey-returns-goal
+ed25519-extract_ed25519_spki_pubkey-returns k =
+    let s5 : skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2 5 ≡ Some k.loop-skip.p =
+      ap (skip_tlvs k.args.cert_der.now k.if-vt-eq160.p k.in_ok-t1.field-0.2) (omega only (k.loop-skip.invariant.0, k.loop-skip-test.is))
+      ∙ k.loop-skip.invariant.1 in
+    let ss = k.in_ok-ts.field-0.1 in
+    let es = k.in_ok-ts.field-0.2 in
+    let s10 : k.saturating_add-2.result ≡ ss + 10 =
+      grind (k.saturating_add-2.ensures.value, k.if-saturating_add-len.is, k.len-else-es-ne42.ensures.value, k.saturating_add.ensures.value, k.target-width, k.ranges.cert_der-length) in
+    let s10b : k.saturating_add-3.result ≡ ss + 10 =
+      grind (k.saturating_add-3.ensures.value, k.if-saturating_add-len.is, k.len-else-es-ne42.ensures.value, k.saturating_add.ensures.value, k.target-width, k.ranges.cert_der-length) in
+    let sl : k.index.result.now ≡ take 10 (drop ss k.args.cert_der.now) =
+      grind (k.index.ensures.value, s10) ∙ drop-take ss (ss + 10) k.args.cert_der.now ∙ ap (λ m. take m (drop ss k.args.cert_der.now)) {x = ss + 10 - ss} {y = 10} (omega) in
+    let pksl : k.index-2.result.now ≡ take 32 (drop (ss + 10) k.args.cert_der.now) =
+      grind (k.index-2.ensures.value, s10b) ∙ drop-take (ss + 10) es k.args.cert_der.now ∙ ap (λ m. take m (drop (ss + 10) k.args.cert_der.now)) {x = es - (ss + 10)} {y = 32} (omega only (k.if-es-ss.is, k.if-es-ne42.is)) in
+    let pkeq : k.borrow-copy_from_slice.new ≡ take 32 (drop (ss + 10) k.args.cert_der.now) =
+      k.copy_from_slice.ensures.value ∙ pksl in
+    grind (k.der_tlv_strict-t0.ensures.value, k.in_ok-t0.is, k.if-t0-ne48.is, k.if-e0-len.is, k.len.ensures.value,
+      k.der_tlv_strict-t1.ensures.value, k.in_ok-t1.is, k.if-t1-ne48.is, k.if-tbs_end-e0.is,
+      k.der_tlv_strict-vt.ensures.value, k.in_ok-vt.is, k.if-vt-eq160.branch, s5,
+      k.der_tlv_strict-ts.ensures.value, k.in_ok-ts.is, k.if-ts-ne48.is, k.if-es-tbs_end.is, k.if-es-ss.is, k.if-es-ne42.is,
+      k.if-saturating_add-len.is, k.len-else-es-ne42.ensures.value, k.saturating_add.ensures.value,
+      k.ct_eq.ensures.value, k.if-not-ct_eq.is, sl, ct_eq-same (take 10 (drop ss k.args.cert_der.now)) SPKI_HDR, pkeq)
