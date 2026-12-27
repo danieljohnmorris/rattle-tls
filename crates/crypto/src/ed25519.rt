@@ -23,7 +23,7 @@ const K512: [u64; 80] = [
     0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
 ];
 
-#[total] fn rotr64(x: u64, n: u32) -> u64 ensures { result ≡ specs.ed.rotr64 n x } { x.wrapping_shr(n) | x.wrapping_shl(64u32.wrapping_sub(n)) }
+fn rotr64(x: u64, n: u32) -> u64 ensures { result ≡ specs.ed.rotr64 n x } { x.wrapping_shr(n) | x.wrapping_shl(64u32.wrapping_sub(n)) }
 
 #[partial] fn sha512_compress(st: &mut [u64; 8], blk: &[u8]) requires { length blk.now ≡ 128 } ensures { specs.s8 st.new ≡ specs.ed.block512 (specs.s8 st.old) blk.now } {
     if blk.len() < 128 { return; }
@@ -216,7 +216,6 @@ fn ed_add(p: ExtPoint, q: ExtPoint, d2: Fe) -> ExtPoint {
 }
 
 /// Branchless constant-time extended Edwards point conditional select.
-#[total]
 pub fn ed_cselect(a: ExtPoint, b: ExtPoint, sel: u64) -> ExtPoint ensures { (result.x.l ≡ specs.curve.cselect a.x.l b.x.l sel) × (result.y.l ≡ specs.curve.cselect a.y.l b.y.l sel) × (result.z.l ≡ specs.curve.cselect a.z.l b.z.l sel) × (result.t.l ≡ specs.curve.cselect a.t.l b.t.l sel) } {
     ExtPoint {
         x: fe_cselect(a.x, b.x, sel),

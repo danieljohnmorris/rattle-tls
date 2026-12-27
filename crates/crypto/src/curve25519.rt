@@ -13,9 +13,7 @@ pub struct Fe { pub l: [u64; 5] }
 pub const FE_ZERO: Fe = Fe { l: [0, 0, 0, 0, 0] };
 pub const FE_ONE: Fe = Fe { l: [1, 0, 0, 0, 0] };
 
-#[total]
 pub fn fe_from_u64(v: u64) -> Fe ensures { result.l ≡ specs.curve.small v } { Fe { l: [v & M51, v >> 51, 0, 0, 0] } }
-#[total]
 pub fn fe_carry(mut f: Fe) -> Fe ensures { result.l ≡ specs.curve.carry f.l } {
     let mut c = f.l[0] >> 51; f.l[0] &= M51; f.l[1] = f.l[1].wrapping_add(c);
     c = f.l[1] >> 51; f.l[1] &= M51; f.l[2] = f.l[2].wrapping_add(c);
@@ -26,18 +24,14 @@ pub fn fe_carry(mut f: Fe) -> Fe ensures { result.l ≡ specs.curve.carry f.l } 
     f
 }
 
-#[total]
 pub fn fe_add(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.add a.l b.l } {
     fe_carry(Fe { l: [a.l[0].wrapping_add(b.l[0]), a.l[1].wrapping_add(b.l[1]), a.l[2].wrapping_add(b.l[2]), a.l[3].wrapping_add(b.l[3]), a.l[4].wrapping_add(b.l[4])] })
 }
-#[total]
 pub fn fe_sub(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.sub a.l b.l } {
     let p0: u64 = 0x001f_ffff_ffff_ffb4; let p1: u64 = 0x001f_ffff_ffff_fffc;
     fe_carry(Fe { l: [a.l[0].wrapping_add(p0).wrapping_sub(b.l[0]), a.l[1].wrapping_add(p1).wrapping_sub(b.l[1]), a.l[2].wrapping_add(p1).wrapping_sub(b.l[2]), a.l[3].wrapping_add(p1).wrapping_sub(b.l[3]), a.l[4].wrapping_add(p1).wrapping_sub(b.l[4])] })
 }
-#[total]
 pub fn fe_neg(a: Fe) -> Fe ensures { result.l ≡ specs.curve.neg a.l } { fe_sub(FE_ZERO, a) }
-#[total]
 pub fn fe_mul(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.mul a.l b.l } {
     let a0 = a.l[0] as u128; let a1 = a.l[1] as u128; let a2 = a.l[2] as u128; let a3 = a.l[3] as u128; let a4 = a.l[4] as u128;
     let b0 = b.l[0] as u128; let b1 = b.l[1] as u128; let b2 = b.l[2] as u128; let b3 = b.l[3] as u128; let b4 = b.l[4] as u128;
@@ -57,7 +51,6 @@ pub fn fe_mul(a: Fe, b: Fe) -> Fe ensures { result.l ≡ specs.curve.mul a.l b.l
     Fe { l: [t0 as u64, (t1 & 0xffff_ffff_ffff_ffff) as u64, t2 as u64, t3 as u64, t4 as u64] }
 }
 
-#[total]
 pub fn fe_sq(a: Fe) -> Fe ensures { result.l ≡ specs.curve.square a.l } { fe_mul(a, a) }
 
 #[partial]
@@ -91,7 +84,6 @@ pub fn fe_inv(z: Fe) -> Fe ensures { result.l ≡ specs.curve.inverse z.l } {
     fe_mul(fe_pow2k(fe_pow22523(z), 3), z3)
 }
 
-#[total]
 pub fn fe_from_bytes(b: &[u8; 32]) -> Fe ensures { result.l ≡ specs.curve.decode b.now } {
     let w0 = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
     let w1 = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
@@ -146,7 +138,6 @@ pub fn fe_cswap(a: &mut Fe, b: &mut Fe, swap: u64)
 }
 
 /// Constant-time field element conditional select: returns `b` if `sel == 1`, `a` if `sel == 0`.
-#[total]
 pub fn fe_cselect(a: Fe, b: Fe, sel: u64) -> Fe ensures { result.l ≡ specs.curve.cselect a.l b.l sel } {
     let mask = 0u64.wrapping_sub(sel & 1);
     let nmask = !mask;

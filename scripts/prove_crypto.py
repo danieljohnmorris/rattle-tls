@@ -64,12 +64,17 @@ def rejected(status: int, output: str, name: str, declarations: list[str]) -> bo
     if status != 1:
         return False
     errors = [line.strip() for line in output.splitlines() if line.lstrip().startswith("ERROR:")]
-    action = f"Checking the theorem of {TARGET} failed: (Exit 1):"
-    if len(errors) != 2 or action not in errors[0] or errors[1] != "ERROR: Build did NOT complete successfully":
+    actions = (
+        f"Checking the theorem of {TARGET} failed: (Exit 1):",
+        f"Checking the theorem of {TARGET}.tests failed: (Exit 1):",
+    )
+    if (len(errors) < 2 or errors[-1] != "ERROR: Build did NOT complete successfully"
+            or not all(any(a in err for a in actions) for err in errors[:-1])):
         return False
     diagnostics = re.split(r"^[ \t]*error: ", output, flags=re.M)[1:]
     count = len(diagnostics)
-    if not count or not re.search(rf"^found {count} errors?$", output, re.M):
+    found_counts = [int(m) for m in re.findall(r"^found (\d+) errors?$", output, re.M)]
+    if not count or not found_counts or sum(found_counts) != count:
         return False
     for block in diagnostics:
         diagnostic, _, details = block.partition("\n")

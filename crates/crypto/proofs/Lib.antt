@@ -23,6 +23,7 @@ from Rattle.rattle_tls_crypto.crate.needs use sha256-rotr32-returns-goal,
     sha256-hmac_sha256-loop-i-2-init-goal, sha256-hmac_sha256-loop-i-2-preserved-goal,
     sha256-hmac_sha256-loop-j-init-goal, sha256-hmac_sha256-loop-j-preserved-goal,
     sha256-hmac_sha256-loop-m-preserved-goal, sha256-hmac_sha256-returns-goal,
+    sha256-hkdf_extract-returns-goal,
     sha256-hkdf_expand-loop-out-init-goal, sha256-hkdf_expand-loop-out-preserved-goal, sha256-hkdf_expand-returns-goal
 from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use blocks-zero, blocks-one, blocks-two, blocks-add, blocks-prefix,
     same64, set4-at, big-mod, length-big, tail_base, length-pad, pad-at, length-digest, digest-at,
@@ -538,3 +539,6 @@ sha256-hkdf_expand-returns k =
           let s255 : (c - 1) + (255 - (c - 1)) ≡ 255 = omega only (inv.0, inv.1) in
           cc (way.out-is, inv.2, done, s255)
       ]
+
+pub sha256-hkdf_extract-returns {𝓁} : sha256-hkdf_extract-returns-goal {𝓁}
+sha256-hkdf_extract-returns k = elim k.if-is_empty.branch [ inl way ↦ grind (k.is_empty.ensures.value, way.hmac_sha256.ensures.value, way.if-is_empty.is, way.value-is) | inr way ↦ grind (k.is_empty.ensures.value, way.hmac_sha256-else-is_empty.ensures.value, way.if-is_empty.is, way.value-is) ]
