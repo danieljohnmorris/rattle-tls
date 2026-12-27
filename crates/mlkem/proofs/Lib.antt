@@ -1,4 +1,254 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Keccak
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, subst, sym
+from std.List use append_assoc, append-nil
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_or, length, take, drop, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some, None
+from native.List use
+    get_or, get_elem?, set, replicate, get_or-set_same, get_or-set-ne, ext_get_or,
+    take-append_of_le, drop-append_of_le, take-length, drop-length, drop-take, lengths, elements
+from native.Bits use bit_and-two-pow-sub-one, zero-bit_or, bit_or-zero
+from Rattle.core.specs.Traits.Clone use Appends, Equal, all_equal, same
+from Rattle.rattle_tls_mlkem.crate.proofs.Keccak use elem-get, length-sponge
+from Rattle.rattle_tls_mlkem.specs use sha3_256, sha3_512, shake256, public_key, checked
+from Rattle.rattle_tls_mlkem.crate.needs use
+    kem-mlkem_ct_select_32-loop-i-preserved-goal,
+    kem-mlkem_ct_select_32-returns-clause-exact-goal,
+    kem-mlkem768_keygen-returns-clause-exact-goal,
+    kem-mlkem768_encaps-returns-clause-exact-goal,
+    kem-mlkem768_decaps-returns-clause-exact-goal,
+    kem-x25519mlkem768_client_keygen-returns-clause-exact-goal,
+    kem-x25519mlkem768_server_encaps-returns-clause-exact-goal,
+    kem-x25519mlkem768_client_decaps-returns-clause-exact-goal
+
+appends-eq : {old orig new : List ℕ} → Appends (Equal {A = ℕ}) old orig new → new ≡ old ++ orig
+appends-eq {old} {orig} (clones, ac, eq) = eq ∙ ap (λ xs. old ++ xs) (all_equal same orig clones ac)
+
+take-left : (n : ℕ) (s t : List ℕ) → length s ≡ n → take n (s ++ t) ≡ s
+take-left n s t h = take-append_of_le n s t (omega only (h)) ∙ subst (λ k. take k s ≡ s) h (take-length s)
+
+drop-left : (n : ℕ) (s t : List ℕ) → length s ≡ n → drop n (s ++ t) ≡ t
+drop-left n s t h = drop-append_of_le n s t (omega only (h)) ∙ ap (λ xs. xs ++ t) (subst (λ k. drop k s ≡ []) h (drop-length s))
+
+drop-of-between-end : (s e : ℕ) (l : List ℕ) → length l ≡ e → drop s (take e l) ≡ drop s l
+drop-of-between-end s e l hl = ap (drop s) (subst (λ k. take k l ≡ l) hl (take-length l))
+
+pair64 : (mid out a b : List ℕ) → length a ≡ 32 → length b ≡ 32 → length mid ≡ 64
+    → mid ≡ a ++ drop 32 (replicate 64 0)
+    → out ≡ (take 32 (take 64 mid) ++ b) ++ drop 64 mid
+    → out ≡ a ++ b
+pair64 mid out a b la lb lm h1 h2 =
+    let tm : take 64 mid ≡ mid = subst (λ k. take k mid ≡ mid) lm (take-length mid) in
+    let t : take 32 (take 64 mid) ≡ a = ap (take 32) tm ∙ ap (take 32) h1 ∙ take-left 32 a (drop 32 (replicate 64 0)) la in
+    let d : drop 64 mid ≡ [] = subst (λ k. drop k mid ≡ []) lm (drop-length mid) in
+    h2 ∙ ap (λ x. (x ++ b) ++ drop 64 mid) t ∙ ap (λ y. (a ++ b) ++ y) d ∙ append-nil (a ++ b)
+
+bit_sel_u8 : (u a b : ℕ) → a < 256 → b < 256
+    → let m = (256 - bit_and u 1) % 256 in
+      bit_or (bit_and a m) (bit_and b (255 - m)) ≡ cond (eqb (bit_and u 1) 1) a b
+bit_sel_u8 u a b ra rb =
+    let b01 : bit_and u 1 < 2 = subst (λ x. x < 2) (sym (bit_and-two-pow-sub-one 1 u)) (omega only) in
+    let cases : (bit_and u 1 ≡ 0) ⊎ (bit_and u 1 ≡ 1) = omega only (b01) in
+    elim cases [
+        inl z ↦
+          let mz : (256 - bit_and u 1) % 256 ≡ 0 = omega only (z) in
+          let ba : bit_and a 0 ≡ 0 = bit_and-two-pow-sub-one 0 a ∙ omega only in
+          let bb : bit_and b 255 ≡ b = bit_and-two-pow-sub-one 8 b ∙ omega only (rb) in
+          grind (z, mz, ba, bb, zero-bit_or b)
+      | inr o ↦
+          let mo : (256 - bit_and u 1) % 256 ≡ 255 = omega only (o) in
+          let ba : bit_and a 255 ≡ a = bit_and-two-pow-sub-one 8 a ∙ omega only (ra) in
+          let bb : bit_and b 0 ≡ 0 = bit_and-two-pow-sub-one 0 b ∙ omega only in
+          grind (o, mo, ba, bb, bit_or-zero a)
+    ]
+
+pub kem-mlkem_ct_select_32-loop-i-preserved {𝓁} : kem-mlkem_ct_select_32-loop-i-preserved-goal {𝓁}
+kem-mlkem_ct_select_32-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let inv = k.loop-i.invariant in
+    let ga = elem-get {𝓁} k.args.a.now i _ 0 k.element-a.is in
+    let gb = elem-get {𝓁} k.args.b.now i _ 0 k.element-b.is in
+    let sel = bit_sel_u8 k.args.use_a k.element-a.value k.element-b.value k.ranges-a.value k.ranges-b.value in
+    (omega only (k.loop-i-test.is, k.i.is),
+     λ j hj.
+        let cases : (j < i) ⊎ (j ≡ i) = omega only (hj, k.i.is) in
+        elim cases [
+            inl lt ↦ grind (get_or-set-ne k.loop-i.out i j _ 0 (omega only (lt)), inv.1 j lt)
+          | inr eqj ↦ grind (eqj, get_or-set_same k.loop-i.out i _ 0 (grind (k.ranges-loop-i.out-length, k.loop-i-test.is)), k.wrapping_sub-m.ensures.value, sel, ga, gb)
+        ])
+
+pub kem-mlkem_ct_select_32-returns-clause-exact {𝓁} : kem-mlkem_ct_select_32-returns-clause-exact-goal {𝓁}
+kem-mlkem_ct_select_32-returns-clause-exact k =
+    let i32 : k.loop-i.i ≡ 32 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    ext_get_or 0 k.loop-i.out (cond (eqb (bit_and k.args.use_a 1) 1) k.args.a.now k.args.b.now)
+        (grind (k.ranges-loop-i.out-length, k.ranges.a-length, k.ranges.b-length))
+        (λ j hj.
+            let h = k.loop-i.invariant.1 j (omega only (hj, k.ranges-loop-i.out-length, i32)) in
+            grind (h))
+
+pub kem-mlkem768_keygen-returns-clause-exact {𝓁} : kem-mlkem768_keygen-returns-clause-exact-goal {𝓁}
+kem-mlkem768_keygen-returns-clause-exact k =
+    let i3 : k.loop-i.i ≡ 3 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    let lek0 : length k.loop-i.ek ≡ 1152 = grind (k.loop-i.invariant.1, i3) in
+    let gin_eq : set k.borrow-index.new 32 3 ≡ k.args.d.now ++ (3 ∷ []) =
+        ext_get_or 0 (set k.borrow-index.new 32 3) (k.args.d.now ++ (3 ∷ []))
+            (grind (lengths, k.ranges-returned-g_in.g_in-length, k.ranges.d-length))
+            (λ j hj.
+                let cases : (j < 32) ⊎ (j ≡ 32) = omega only (hj, lengths, k.ranges-returned-g_in.g_in-length) in
+                elim cases [
+                    inl lt ↦ grind (get_or-set-ne k.borrow-index.new 32 j 3 0 (omega only (lt)), k.index.ensures.value.1, k.copy_from_slice.ensures.value, k.ranges.d-length, elements, lt)
+                  | inr eqj ↦ grind (eqj, get_or-set_same k.borrow-index.new 32 3 0 (grind (k.ranges-returned-g_in.g_in-length)), k.ranges.d-length, elements)
+                ]) in
+    let rho_eq : k.borrow-copy_from_slice.new ≡ take 32 (sha3_512 (k.args.d.now ++ (3 ∷ []))) =
+        grind (k.copy_from_slice-2.ensures.value, k.index-2.ensures.value, k.sha3_512-g.ensures.exact, gin_eq) in
+    let ek_eq : k.borrow-extend_from_slice.new ≡ k.loop-i.ek ++ k.borrow-copy_from_slice.new = appends-eq k.extend_from_slice.ensures.value in
+    let lek : length k.borrow-extend_from_slice.new ≡ 1184 = grind (ek_eq, lengths, lek0, k.ranges-returned-rho.rho-length) in
+    let ldk0 : length k.borrow-encode_12-4.new ≡ 1152 = grind (k.with_capacity-dk.ensures.value, k.encode_12-2.ensures.value, k.encode_12-3.ensures.value, k.encode_12-4.ensures.value) in
+    let dk2_eq : k.borrow-extend_from_slice-2.new ≡ k.borrow-encode_12-4.new ++ k.borrow-extend_from_slice.new =
+        appends-eq k.extend_from_slice-2.ensures.value ∙ ap (λ xs. k.borrow-encode_12-4.new ++ xs) k.as_slice.ensures.value in
+    let dk3_eq : k.borrow-extend_from_slice-3.new ≡ k.borrow-extend_from_slice-2.new ++ k.sha3_256-h.result = appends-eq k.extend_from_slice-3.ensures.value in
+    let dk4_eq : k.borrow-extend_from_slice-4.new ≡ k.borrow-extend_from_slice-3.new ++ k.args.z.now = appends-eq k.extend_from_slice-4.ensures.value in
+    let lh : length k.sha3_256-h.result ≡ 32 = k.sha3_256-h.range-length in
+    let lz : length k.args.z.now ≡ 32 = k.ranges.z-length in
+    let h_eq : k.sha3_256-h.result ≡ sha3_256 k.borrow-extend_from_slice.new =
+        k.sha3_256-h.ensures.exact ∙ ap sha3_256 k.as_slice-2.ensures.value in
+    let dk_full : k.borrow-extend_from_slice-4.new ≡ k.borrow-encode_12-4.new ++ (k.borrow-extend_from_slice.new ++ (k.sha3_256-h.result ++ k.args.z.now)) =
+        dk4_eq ∙ ap (λ xs. xs ++ k.args.z.now) (dk3_eq ∙ ap (λ xs. xs ++ k.sha3_256-h.result) dk2_eq)
+        ∙ append_assoc (k.borrow-encode_12-4.new ++ k.borrow-extend_from_slice.new) k.sha3_256-h.result k.args.z.now
+        ∙ append_assoc k.borrow-encode_12-4.new k.borrow-extend_from_slice.new (k.sha3_256-h.result ++ k.args.z.now) in
+    let ldk2 : length k.borrow-extend_from_slice-2.new ≡ 2336 = grind (dk2_eq, lengths, ldk0, lek) in
+    let ldk3 : length k.borrow-extend_from_slice-3.new ≡ 2368 = grind (dk3_eq, lengths, ldk2, lh) in
+    let dk4_mid : k.borrow-extend_from_slice-4.new ≡ k.borrow-extend_from_slice-2.new ++ (k.sha3_256-h.result ++ k.args.z.now) =
+        dk4_eq ∙ ap (λ xs. xs ++ k.args.z.now) dk3_eq ∙ append_assoc k.borrow-extend_from_slice-2.new k.sha3_256-h.result k.args.z.now in
+    (lek,
+     grind (dk_full, lengths, ldk0, lek, lh, lz),
+     ap (drop 1152) ek_eq ∙ drop-left 1152 k.loop-i.ek k.borrow-copy_from_slice.new lek0 ∙ rho_eq,
+     ap (λ xs. take 1184 (drop 1152 xs)) dk_full
+       ∙ ap (take 1184) (drop-left 1152 k.borrow-encode_12-4.new (k.borrow-extend_from_slice.new ++ (k.sha3_256-h.result ++ k.args.z.now)) ldk0)
+       ∙ take-left 1184 k.borrow-extend_from_slice.new (k.sha3_256-h.result ++ k.args.z.now) lek,
+     ap (λ xs. take 32 (drop 2336 xs)) dk4_mid
+       ∙ ap (take 32) (drop-left 2336 k.borrow-extend_from_slice-2.new (k.sha3_256-h.result ++ k.args.z.now) ldk2)
+       ∙ take-left 32 k.sha3_256-h.result k.args.z.now lh ∙ h_eq,
+     ap (drop 2368) dk4_eq ∙ drop-left 2368 k.borrow-extend_from_slice-3.new k.args.z.now ldk3)
+
+pub kem-mlkem768_encaps-returns-clause-exact {𝓁} : kem-mlkem768_encaps-returns-clause-exact-goal {𝓁}
+kem-mlkem768_encaps-returns-clause-exact k =
+    let lek : length k.args.ek.now ≡ 1184 = grind (k.len.ensures.value, k.if-len-ne1184.is) in
+    let gin_eq : k.borrow-index-2.new ≡ k.args.m.now ++ k.sha3_256-h.result =
+        pair64 k.borrow-index.new k.borrow-index-2.new k.args.m.now k.sha3_256-h.result
+            k.ranges.m-length k.sha3_256-h.range-length k.ranges-returned-g_in.g_in-length
+            (k.index.ensures.value.1 ∙ ap (λ x. x ++ drop 32 (replicate 64 0)) k.copy_from_slice.ensures.value)
+            (k.index-2.ensures.value.1 ∙ ap (λ x. (take 32 (take 64 k.borrow-index.new) ++ x) ++ drop 64 k.borrow-index.new) k.copy_from_slice-2.ensures.value) in
+    let k_eq : k.borrow-copy_from_slice.new ≡ take 32 (sha3_512 (k.args.m.now ++ sha3_256 k.args.ek.now)) =
+        grind (k.copy_from_slice-3.ensures.value, k.index-3.ensures.value, k.sha3_512-g.ensures.exact, gin_eq, k.sha3_256-h.ensures.exact) in
+    let lct : length k.in_ok-ct.field-0 ≡ 1088 = k.kpke_encrypt-ct.ensures.value.1 k.in_ok-ct.field-0 k.in_ok-ct.is in
+    (λ ne. absurd (ne lek),
+     λ kv ctv eq. grind (eq, lek, lct, k_eq))
+
+pub kem-mlkem768_decaps-returns-clause-exact {𝓁} : kem-mlkem768_decaps-returns-clause-exact-goal {𝓁}
+kem-mlkem768_decaps-returns-clause-exact k =
+    let ldk : length k.args.dk.now ≡ 2400 = grind only (k.len.ensures.value, k.if-len-ne2400.is) in
+    let lct : length k.args.ct.now ≡ 1088 = grind only (k.len-else-len-ne2400.ensures.value, k.if-len-ne1088.is) in
+    let dk_h : k.index-3.result.now ≡ take 32 (drop 2336 k.args.dk.now) =
+        k.index-3.ensures.value ∙ drop-take 2336 2368 k.args.dk.now in
+    let ldk_h : length k.index-3.result.now ≡ 32 = grind only (dk_h, lengths, ldk) in
+    let gin_eq : k.borrow-index-2.new ≡ k.loop-i.m_prime ++ take 32 (drop 2336 k.args.dk.now) =
+        pair64 k.borrow-index.new k.borrow-index-2.new k.loop-i.m_prime k.index-3.result.now
+            k.ranges-loop-i.m_prime-length ldk_h k.ranges-returned-g_in.g_in-length
+            (k.index.ensures.value.1 ∙ ap (λ x. x ++ drop 32 (replicate 64 0)) k.copy_from_slice.ensures.value)
+            (k.index-2.ensures.value.1 ∙ ap (λ x. (take 32 (take 64 k.borrow-index.new) ++ x) ++ drop 64 k.borrow-index.new) k.copy_from_slice-2.ensures.value)
+        ∙ ap (λ xs. k.loop-i.m_prime ++ xs) dk_h in
+    let kp_eq : k.borrow-copy_from_slice.new ≡ take 32 (sha3_512 (k.loop-i.m_prime ++ take 32 (drop 2336 k.args.dk.now))) =
+        k.copy_from_slice-3.ensures.value ∙ k.index-4.ensures.value ∙ ap (take 32) (k.sha3_512-g.ensures.exact ∙ ap sha3_512 gin_eq) in
+    let dk_z : k.index-6.result.now ≡ drop 2368 k.args.dk.now =
+        k.index-6.ensures.value ∙ drop-of-between-end 2368 2400 k.args.dk.now ldk in
+    let rej_eq : k.borrow-extend_from_slice-2.new ≡ drop 2368 k.args.dk.now ++ k.args.ct.now =
+        appends-eq k.extend_from_slice-2.ensures.value
+        ∙ ap (λ xs. xs ++ k.args.ct.now) (appends-eq k.extend_from_slice.ensures.value ∙ grind only (k.with_capacity-rej_in.ensures.value, dk_z)) in
+    let kb_eq : k.shake256-kb.result ≡ shake256 (drop 2368 k.args.dk.now ++ k.args.ct.now) 32 =
+        k.shake256-kb.ensures.exact ∙ ap (λ xs. shake256 xs 32) (k.as_slice.ensures.value ∙ rej_eq) in
+    let lkb : length k.shake256-kb.result ≡ 32 = ap length kb_eq ∙ length-sponge {𝓁} (drop 2368 k.args.dk.now ++ k.args.ct.now) 136 31 32 in
+    let kbar_eq : k.if-len-ge32.k_bar ≡ shake256 (drop 2368 k.args.dk.now ++ k.args.ct.now) 32 =
+        elim k.if-len-ge32.branch [
+            inl way ↦ grind only (way.k_bar-is, way.copy_from_slice-then-len-ge32.ensures.value, way.index-then-len-ge32.ensures.value, way.deref.ensures.value, kb_eq, lkb, take-length k.shake256-kb.result)
+          | inr way ↦ absurd (grind only (way.if-len-ge32.is, k.len-2.ensures.value, lkb))
+        ] in
+    let sel_eq : (k.mlkem_ct_select_32.result ≡ k.if-len-ge32.k_bar) ⊎ (k.mlkem_ct_select_32.result ≡ k.borrow-copy_from_slice.new) =
+        let b01 : bit_and k.mlkem_ct_eq_slice-eq.result 1 < 2 = subst (λ x. x < 2) (sym (bit_and-two-pow-sub-one 1 k.mlkem_ct_eq_slice-eq.result)) (omega only) in
+        let cs : (bit_and k.mlkem_ct_eq_slice-eq.result 1 ≡ 0) ⊎ (bit_and k.mlkem_ct_eq_slice-eq.result 1 ≡ 1) = omega only (b01) in
+        elim cs [
+            inl z ↦ inl (grind only (k.mlkem_ct_select_32.ensures.exact, z))
+          | inr o ↦ inr (grind only (k.mlkem_ct_select_32.ensures.exact, o))
+        ] in
+    (λ h. elim h [ inl ne ↦ absurd (ne ldk) | inr ne ↦ absurd (ne lct) ],
+     λ ss eq.
+        let sseq : ss ≡ k.mlkem_ct_select_32.result = grind only (eq) in
+        (ldk, lct,
+         elim sel_eq [
+             inl is_bar ↦ inl (sseq ∙ is_bar ∙ kbar_eq)
+           | inr is_p ↦ inr (k.loop-i.m_prime, k.ranges-loop-i.m_prime-length, sseq ∙ is_p ∙ kp_eq)
+         ]))
+
+pub kem-x25519mlkem768_client_keygen-returns-clause-exact {𝓁} : kem-x25519mlkem768_client_keygen-returns-clause-exact-goal {𝓁}
+kem-x25519mlkem768_client_keygen-returns-clause-exact k =
+    let kgen = k.mlkem768_keygen-ek.ensures.exact in
+    let s1 : k.borrow-extend_from_slice.new ≡ k.mlkem768_keygen-ek.result.0 =
+        appends-eq k.extend_from_slice.ensures.value ∙ grind (k.with_capacity-share.ensures.value, k.as_slice.ensures.value) in
+    let s2 : k.borrow-extend_from_slice-2.new ≡ k.mlkem768_keygen-ek.result.0 ++ k.x25519_public_key-x_pub.result =
+        appends-eq k.extend_from_slice-2.ensures.value ∙ ap (λ xs. xs ++ k.x25519_public_key-x_pub.result) s1 in
+    (grind (s2, lengths, kgen.0, k.x25519_public_key-x_pub.range-length),
+     kgen.1,
+     ap (drop 1184) s2 ∙ drop-left 1184 k.mlkem768_keygen-ek.result.0 k.x25519_public_key-x_pub.result kgen.0 ∙ k.x25519_public_key-x_pub.ensures.value,
+     ap (take 1184) s2 ∙ take-left 1184 k.mlkem768_keygen-ek.result.0 k.x25519_public_key-x_pub.result kgen.0 ∙ sym kgen.3)
+
+pub kem-x25519mlkem768_server_encaps-returns-clause-exact {𝓁} : kem-x25519mlkem768_server_encaps-returns-clause-exact-goal {𝓁}
+kem-x25519mlkem768_server_encaps-returns-clause-exact k =
+    let lcs : length k.args.client_share.now ≡ 1216 = grind only (k.len.ensures.value, k.if-len-ne1216.is) in
+    let enc = k.mlkem768_encaps-ss_kem.ensures.exact.1 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_kem.field-0.1 k.in_ok-ss_kem.is in
+    let lct : length k.in_ok-ss_kem.field-0.1 ≡ 1088 = enc.1 in
+    let sh1 : k.borrow-extend_from_slice.new ≡ k.in_ok-ss_kem.field-0.1 =
+        appends-eq k.extend_from_slice.ensures.value ∙ grind only (k.with_capacity-srv_share.ensures.value, k.as_slice.ensures.value) in
+    let sh2 : k.borrow-extend_from_slice-2.new ≡ k.in_ok-ss_kem.field-0.1 ++ k.x25519_public_key-srv_x_pub.result =
+        appends-eq k.extend_from_slice-2.ensures.value ∙ ap (λ xs. xs ++ k.x25519_public_key-srv_x_pub.result) sh1 in
+    let ss_eq : k.borrow-index-2.new ≡ k.in_ok-ss_kem.field-0.0 ++ k.in_ok-ss_x.field-0 =
+        pair64 k.borrow-index.new k.borrow-index-2.new k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0
+            k.ranges-value-field-0.value-field-0-length k.ranges-value-field-0-2.ss_x-length k.ranges-returned-ss.ss-length
+            (k.index-3.ensures.value.1 ∙ ap (λ x. x ++ drop 32 (replicate 64 0)) k.copy_from_slice-2.ensures.value)
+            (k.index-4.ensures.value.1 ∙ ap (λ x. (take 32 (take 64 k.borrow-index.new) ++ x) ++ drop 64 k.borrow-index.new) k.copy_from_slice-3.ensures.value) in
+    let px_eq : k.borrow-copy_from_slice.new ≡ drop 1184 k.args.client_share.now =
+        k.copy_from_slice.ensures.value ∙ k.index-2.ensures.value ∙ drop-of-between-end 1184 1216 k.args.client_share.now lcs in
+    (λ ne. absurd (ne lcs),
+     λ sh ss eq.
+        let sheq : sh ≡ k.borrow-extend_from_slice-2.new = grind only (eq) in
+        let sseq : ss ≡ k.borrow-index-2.new = grind only (eq) in
+        (lcs,
+         grind only (sheq, sh2, lengths, lct, k.x25519_public_key-srv_x_pub.range-length),
+         ap (drop 1088) (sheq ∙ sh2) ∙ drop-left 1088 k.in_ok-ss_kem.field-0.1 k.x25519_public_key-srv_x_pub.result lct ∙ k.x25519_public_key-srv_x_pub.ensures.value,
+         ap (take 32) (sseq ∙ ss_eq) ∙ take-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length ∙ enc.2 ∙ ap (λ x. take 32 (sha3_512 (k.args.kem_coin.now ++ sha3_256 x))) k.index.ensures.value,
+         ap Some (ap (drop 32) (sseq ∙ ss_eq) ∙ drop-left 32 k.in_ok-ss_kem.field-0.0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.value-field-0-length)
+           ∙ sym k.in_ok-ss_x.is ∙ k.x25519_checked-ss_x.ensures.value ∙ ap (checked k.args.x_priv.now) px_eq))
+
+pub kem-x25519mlkem768_client_decaps-returns-clause-exact {𝓁} : kem-x25519mlkem768_client_decaps-returns-clause-exact-goal {𝓁}
+kem-x25519mlkem768_client_decaps-returns-clause-exact k =
+    let lsh : length k.args.server_share.now ≡ 1120 = grind only (k.len.ensures.value, k.if-len-ne1120.is) in
+    let dec = k.mlkem768_decaps-ss_kem.ensures.exact.1 k.in_ok-ss_kem.field-0 k.in_ok-ss_kem.is in
+    let ldk : length k.args.dk.now ≡ 2400 = dec.0 in
+    let ss_eq : k.borrow-index-2.new ≡ k.in_ok-ss_kem.field-0 ++ k.in_ok-ss_x.field-0 =
+        pair64 k.borrow-index.new k.borrow-index-2.new k.in_ok-ss_kem.field-0 k.in_ok-ss_x.field-0
+            k.ranges-value-field-0.ss_kem-length k.ranges-value-field-0-2.ss_x-length k.ranges-returned-ss.ss-length
+            (k.index-3.ensures.value.1 ∙ ap (λ x. x ++ drop 32 (replicate 64 0)) k.copy_from_slice-2.ensures.value)
+            (k.index-4.ensures.value.1 ∙ ap (λ x. (take 32 (take 64 k.borrow-index.new) ++ x) ++ drop 64 k.borrow-index.new) k.copy_from_slice-3.ensures.value) in
+    let px_eq : k.borrow-copy_from_slice.new ≡ drop 1088 k.args.server_share.now =
+        k.copy_from_slice.ensures.value ∙ k.index-2.ensures.value ∙ drop-of-between-end 1088 1120 k.args.server_share.now lsh in
+    (λ h. elim h [ inl ne ↦ absurd (ne lsh) | inr ne ↦ absurd (ne ldk) ],
+     λ ss eq.
+        let sseq : ss ≡ k.borrow-index-2.new = grind only (eq) in
+        (lsh, ldk,
+         ap Some (ap (drop 32) (sseq ∙ ss_eq) ∙ drop-left 32 k.in_ok-ss_kem.field-0 k.in_ok-ss_x.field-0 k.ranges-value-field-0.ss_kem-length)
+           ∙ sym k.in_ok-ss_x.is ∙ k.x25519_checked-ss_x.ensures.value ∙ ap (checked k.args.x_priv.now) px_eq))

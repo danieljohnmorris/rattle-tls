@@ -22,84 +22,134 @@ const PI: [usize; 24] = [
 ];
 
 #[partial]
-pub fn keccak_f1600(st: &mut [u64; 25]) {
+fn keccak_theta_c(st: &[u64; 25]) -> [u64; 5]
+    ensures { result ≡ specs.theta_c st.now 5 }
+{
+    let mut c = [0u64; 5];
+    let mut x: usize = 0;
+    while x < 5 {
+        c[x] = st[x] ^ st[x + 5] ^ st[x + 10] ^ st[x + 15] ^ st[x + 20];
+        x += 1;
+    }
+    c
+}
+
+#[partial]
+fn keccak_theta_d(c: &[u64; 5]) -> [u64; 5]
+    ensures { result ≡ specs.theta_d c.now 5 }
+{
+    let mut d = [0u64; 5];
+    let mut x: usize = 0;
+    while x < 5 {
+        d[x] = c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1);
+        x += 1;
+    }
+    d
+}
+
+#[partial]
+fn keccak_theta(st: &mut [u64; 25])
+    ensures { st.new ≡ specs.theta_apply st.old (specs.theta_d (specs.theta_c st.old 5) 5) 25 }
+{
+    let c = keccak_theta_c(st);
+    let d = keccak_theta_d(&c);
+    let mut i: usize = 0;
+    while i < 25 {
+        st[i] ^= d[i % 5];
+        i += 1;
+    }
+}
+
+#[partial]
+fn keccak_rho_pi(st: &mut [u64; 25])
+    ensures { st.new ≡ (specs.rho_pi_steps st.old 24).0 }
+{
+    let mut cur = st[1];
+    let mut k: usize = 0;
+    while k < 24 {
+        let j = PI[k];
+        if j < 25 {
+            let tmp = st[j];
+            st[j] = cur.rotate_left(RHO[k]);
+            cur = tmp;
+        }
+        k += 1;
+    }
+}
+
+#[partial]
+fn keccak_chi(st: &mut [u64; 25])
+    ensures { st.new ≡ specs.chi_steps st.old 5 }
+{
+    let mut row: usize = 0;
+    while row < 21 {
+        let t0 = st[row]; let t1 = st[row + 1]; let t2 = st[row + 2]; let t3 = st[row + 3]; let t4 = st[row + 4];
+        st[row] = t0 ^ ((!t1) & t2);
+        st[row + 1] = t1 ^ ((!t2) & t3);
+        st[row + 2] = t2 ^ ((!t3) & t4);
+        st[row + 3] = t3 ^ ((!t4) & t0);
+        st[row + 4] = t4 ^ ((!t0) & t1);
+        row = row.saturating_add(5);
+    }
+}
+
+#[partial]
+pub fn keccak_f1600(st: &mut [u64; 25])
+    ensures exact { st.new ≡ specs.keccak_f1600 st.old }
+{
     let mut r: usize = 0;
     while r < 24 {
-        let mut c = [0u64; 5];
-        let mut x: usize = 0;
-        while x < 5 {
-            c[x] = st[x] ^ st[x + 5] ^ st[x + 10] ^ st[x + 15] ^ st[x + 20];
-            x += 1;
-        }
-        let mut d = [0u64; 5];
-        let mut x2: usize = 0;
-        while x2 < 5 {
-            let prev = (x2 + 4) % 5;
-            let next = (x2 + 1) % 5;
-            d[x2] = c[prev] ^ c[next].rotate_left(1);
-            x2 += 1;
-        }
-        let mut i: usize = 0;
-        while i < 25 {
-            st[i] ^= d[i % 5];
-            i += 1;
-        }
-        let mut cur = st[1];
-        let mut k: usize = 0;
-        while k < 24 {
-            let j = PI[k];
-            if j < 25 {
-                let tmp = st[j];
-                st[j] = cur.rotate_left(RHO[k]);
-                cur = tmp;
-            }
-            k += 1;
-        }
-        let mut row: usize = 0;
-        while row < 21 {
-            let t0 = st[row];
-            let t1 = st[row + 1];
-            let t2 = st[row + 2];
-            let t3 = st[row + 3];
-            let t4 = st[row + 4];
-            st[row] = t0 ^ ((!t1) & t2);
-            st[row + 1] = t1 ^ ((!t2) & t3);
-            st[row + 2] = t2 ^ ((!t3) & t4);
-            st[row + 3] = t3 ^ ((!t4) & t0);
-            st[row + 4] = t4 ^ ((!t0) & t1);
-            row = row.saturating_add(5);
-        }
+        keccak_theta(st);
+        keccak_rho_pi(st);
+        keccak_chi(st);
         st[0] ^= RC[r];
         r += 1;
     }
 }
 
 #[partial]
-fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
-    let mut st = [0u64; 25];
-    let mut pos: usize = 0;
-    let r = if rate == 0 || rate > 200 { 136 } else { rate };
-    while pos.saturating_add(r) <= input.len() {
-        let mut i: usize = 0;
-        while i < r {
-            let lane = i / 8;
-            let shift = (((i % 8) * 8) & 63) as u32;
-            let idx = pos.saturating_add(i);
-            if lane < 25 && idx < input.len() { st[lane] ^= (input[idx] as u64) << shift; }
-            i += 1;
-        }
-        keccak_f1600(&mut st);
-        pos = pos.saturating_add(r);
-    }
-    let rem = input.len().saturating_sub(pos);
+fn absorb_chunk(st: &mut [u64; 25], input: &[u8], pos: usize, count: usize)
+    ensures { st.new ≡ specs.xor_bytes st.old input.now pos count }
+{
     let mut i: usize = 0;
-    while i < rem && i < r {
+    while i < count {
         let lane = i / 8;
         let shift = (((i % 8) * 8) & 63) as u32;
         let idx = pos.saturating_add(i);
         if lane < 25 && idx < input.len() { st[lane] ^= (input[idx] as u64) << shift; }
         i += 1;
     }
+}
+
+#[partial]
+fn squeeze_chunk(st: &[u64; 25], out: &mut Vec<u8>, count: usize)
+    ensures { out.new ≡ out.old ++ specs.squeeze_bytes st.now count }
+{
+    let mut b: usize = 0;
+    while b < count {
+        let lane = b / 8;
+        let shift = (((b % 8) * 8) & 63) as u32;
+        let v = if lane < 25 { ((st[lane] >> shift) & 0xff) as u8 } else { 0 };
+        out.push(v);
+        b += 1;
+    }
+}
+
+#[partial]
+fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.sponge input.now rate domain out_len }
+{
+    let mut st = [0u64; 25];
+    let mut pos: usize = 0;
+    let r = if rate == 0 || rate > 200 { 136 } else { rate };
+    while pos.saturating_add(r) <= input.len() {
+        absorb_chunk(&mut st, input, pos, r);
+        keccak_f1600(&mut st);
+        pos = pos.saturating_add(r);
+    }
+    let rem = input.len().saturating_sub(pos);
+    let take_rem = if rem < r { rem } else { r };
+    absorb_chunk(&mut st, input, pos, take_rem);
     if rem < r {
         let lane = rem / 8;
         let shift = (((rem % 8) * 8) & 63) as u32;
@@ -113,21 +163,18 @@ fn sponge(input: &[u8], rate: usize, domain: u8, out_len: usize) -> Vec<u8> {
 
     let mut out = Vec::with_capacity(out_len);
     while out.len() < out_len {
-        let mut b: usize = 0;
-        while b < r && out.len() < out_len {
-            let lane = b / 8;
-            let shift = (((b % 8) * 8) & 63) as u32;
-            let v = if lane < 25 { ((st[lane] >> shift) & 0xff) as u8 } else { 0 };
-            out.push(v);
-            b += 1;
-        }
+        let need = out_len.saturating_sub(out.len());
+        let chunk = if need < r { need } else { r };
+        squeeze_chunk(&st, &mut out, chunk);
         if out.len() < out_len { keccak_f1600(&mut st); }
     }
     out
 }
 
 #[partial]
-pub fn sha3_256(input: &[u8]) -> [u8; 32] {
+pub fn sha3_256(input: &[u8]) -> [u8; 32]
+    ensures exact { result ≡ specs.sha3_256 input.now }
+{
     let v = sponge(input, 136, 0x06, 32);
     let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
@@ -135,7 +182,9 @@ pub fn sha3_256(input: &[u8]) -> [u8; 32] {
 }
 
 #[partial]
-pub fn sha3_512(input: &[u8]) -> [u8; 64] {
+pub fn sha3_512(input: &[u8]) -> [u8; 64]
+    ensures exact { result ≡ specs.sha3_512 input.now }
+{
     let v = sponge(input, 72, 0x06, 64);
     let mut out = [0u8; 64];
     if v.len() >= 64 { out.copy_from_slice(&v[..64]); }
@@ -143,11 +192,15 @@ pub fn sha3_512(input: &[u8]) -> [u8; 64] {
 }
 
 #[partial]
-pub fn shake128(input: &[u8], out_len: usize) -> Vec<u8> {
+pub fn shake128(input: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.shake128 input.now out_len }
+{
     sponge(input, 168, 0x1f, out_len)
 }
 
 #[partial]
-pub fn shake256(input: &[u8], out_len: usize) -> Vec<u8> {
+pub fn shake256(input: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.shake256 input.now out_len }
+{
     sponge(input, 136, 0x1f, out_len)
 }

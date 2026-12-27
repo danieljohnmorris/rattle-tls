@@ -1,6 +1,6 @@
 [seed]
 name = "rattle_tls_aes"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2026"
 kind = "lib"
 description = "Branchless FIPS 197 AES-128/AES-256 and NIST SP 800-38D GCM AEAD in Rattle."
