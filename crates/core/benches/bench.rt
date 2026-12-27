@@ -34,8 +34,18 @@ fn main() {
         rnd[0] = ((j ^ acc) & 0xff) as u8;
         let ch = encode_client_hello_ext(&rnd, b"sid", "example.com", &pk, ALPN_MASK_H2, true, true);
         let rec = encode_record(CT_HANDSHAKE, ch.as_slice());
-        if let Ok(r) = rec { acc = acc.wrapping_add(r.len() as u64); }
-        if let Ok(p) = decode_client_hello(&ch[4..]) { acc = acc.wrapping_add((p.random[0] as u64) ^ (p.alpn_mask as u64)); }
+        match rec {
+            Ok(r) => acc = acc.wrapping_add(r.len() as u64),
+            Err(_) => panic!("encode_record failed"),
+        }
+        match decode_client_hello(&ch[4..]) {
+            Ok(p) => {
+                assert_eq!(p.random[0], rnd[0]);
+                assert_eq!(p.alpn_mask, ALPN_MASK_H2);
+                acc = acc.wrapping_add((p.random[0] as u64) ^ (p.alpn_mask as u64));
+            }
+            Err(_) => panic!("decode_client_hello failed"),
+        }
         j += 1;
     }
     let ns2 = (t1.elapsed().as_nanos() as u64) / wn;
