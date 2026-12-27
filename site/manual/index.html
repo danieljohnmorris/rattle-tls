@@ -69,6 +69,7 @@
 <p>Manifests for Shed (<code>Shed.toml</code> / <code>Rattle.toml</code>), Bazel (<code>MODULE.bazel</code> / <code>BUILD.bazel</code>), <code>rattlebell.json</code>, and <code>snekpm.toml</code> are also maintained at the repository root.</p>
 
 <h2 id="synchronous-https-client-no-async-runtime">Synchronous HTTPS client (no async runtime)</h2>
+<p>With 0.5.0 the sync example builds, but Maraca 0.1.3 records no calls for these methods. A passing audit does not establish their functional verification.</p>
 <p>If your program is a CLI tool or blocking service, use <code>rattle_tls::sync::TlsStream</code> directly. It resolves DNS, loads OS root certificates, draws OS randomness, and negotiates TLS 1.3 (including <code>X25519MLKEM768</code> when supported by the peer):</p>
 <div class="code-wrap"><div class="code-bar"><span class="code-file">src/main.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_tls::sync::<span class="tok-type">TlsStream</span>;
 
@@ -91,7 +92,9 @@
 }</code></pre></div>
 
 <h2 id="asynchronous-https-client-rattle-async">Asynchronous HTTPS client (rattle-async)</h2>
-<p>Inside a <code>rattle-async</code> application, wrap any <code>AsyncTcpStream</code> with <code>rattle_tls::connect_stream</code>:</p>
+<p>Add the runtime before copying this example. The TLS dependency brings in <code>rattle_async_core</code>, not the <code>run_local</code> runtime.</p>
+<div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">maraca</span> add rattle_async@0.8.0</code></pre></div>
+<p>Even with both dependencies, Maraca 0.1.3 refuses <code>rattle_tls::connect_stream</code> from 0.5.0 under <code>used_functional</code> (E2001). The following illustrates the API only.</p>
 <div class="code-wrap"><div class="code-bar"><span class="code-file">src/async_get.rt</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-rattle"><span class="tok-kw">use</span> rattle_async::run_local;
 <span class="tok-kw">use</span> rattle_tls::connect_stream;
 
@@ -119,7 +122,7 @@
 <span class="tok-kw">let</span> <span class="tok-kw">mut</span> tls = <span class="tok-type">TlsStream</span>::<span class="tok-fn">accept</span>(tcp_stream, cfg).<span class="tok-kw">await</span>?;</code></pre></div>
 
 <h2 id="included-cli-tools">Included CLI tools</h2>
-<p>Build and run the two example binaries directly from the repository:</p>
+<p>These repository builds require the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md#reproduce-ci">Apple Silicon maintainer toolchain</a> and <code>RATTLE_ASYNC_ROOT</code> set to a local rattle-async 0.8.0 checkout. Supply your own certificate and key for the server.</p>
 <div class="code-wrap"><div class="code-bar"><span class="code-file">sh</span><button type="button" class="copy-btn" data-copy-code aria-label="Copy code">Copy</button></div><pre><code class="language-sh"><span class="tok-fn">python3</span> scripts/build.py examples/tls_client/src/main.rt <span class="tok-attr">--target</span> arm64-macos <span class="tok-attr">--o3</span> <span class="tok-attr">-o</span> build/tls_client
 <span class="tok-fn">./build/tls_client</span> example.com 443 <span class="tok-attr">--path</span> /
 

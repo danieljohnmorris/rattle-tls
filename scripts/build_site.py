@@ -1041,15 +1041,15 @@ let _ = run_local(|h| async move {
       <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode-tab="cli">CLI tools</button>
     </div>
     <div class="mode-panel is-active" data-mode-panel="sync">
-      <p class="mode-caption">Zero async runtime needed. Works natively on macOS and Linux with built-in OS root loading and DNS.</p>
+      <p class="mode-caption">No async runtime needed. Maraca 0.1.3 lists no calls for these methods with 0.5.0. An empty audit does not verify them.</p>
       {sync_code}
     </div>
     <div class="mode-panel" data-mode-panel="async">
-      <p class="mode-caption">Wraps any <code>rattle_async_core::AsyncRead + AsyncWrite</code> stream including <code>AsyncTcpStream</code> and <code>SimTcpStream</code>.</p>
+      <p class="mode-caption">API illustration only. Add <code>rattle_async</code> for <code>run_local</code> first. Maraca 0.1.3 still refuses <code>connect_stream</code> in 0.5.0 under default policy.</p>
       {async_code}
     </div>
     <div class="mode-panel" data-mode-panel="cli">
-      <p class="mode-caption">Compiled client and server binaries shipped in <code>examples/tls_client</code> and <code>examples/tls_server</code>.</p>
+      <p class="mode-caption">Build the client and server from <code>examples/tls_client</code> and <code>examples/tls_server</code> before running these commands.</p>
       {cli_code}
     </div>
   </section>
@@ -1059,12 +1059,12 @@ let _ = run_local(|h| async move {
     <p class="section-lead">Every assurance claim is scoped explicitly rather than bundled into a vague security slogan. <a href="manual/claims.html">Read the full Claims Table &rarr;</a></p>
     <div class="assurance-list">
       <div class="assurance-item">
-        <h3>Proved in AnTT</h3>
+        <h3>Proved in standalone AnTT kernels</h3>
         <p>Handshake state machines, zero plaintext before <code>Finished</code>, 64-bit AEAD nonce non-wrap, at-most-once HRR, mTLS gating, PSK constraints, ALPN/cipher offer intersection, and X.509 wildcard and CA rules.</p>
       </div>
       <div class="assurance-item">
         <h3>Checked in ARM64 disassembly</h3>
-        <p>14 branchless cryptographic primitives (<code>AES-GCM</code>, <code>X25519</code>, <code>Ed25519</code>, <code>P-256</code>, <code>ML-KEM-768</code> implicit rejection) checked for zero secret-dependent branches across <code>arm64-macos</code> and <code>aarch64-linux</code>.</p>
+        <p>Branch patterns and limits on the number of recognized fixed-loop branches in 14 selected helpers on macOS and Linux. This does not prove constant-time execution.</p>
       </div>
       <div class="assurance-item">
         <h3>Tested live and offline</h3>
@@ -1102,6 +1102,7 @@ def build_manual_pages() -> dict[str, str]:
 <p>Manifests for Shed (<code>Shed.toml</code> / <code>Rattle.toml</code>), Bazel (<code>MODULE.bazel</code> / <code>BUILD.bazel</code>), <code>rattlebell.json</code>, and <code>snekpm.toml</code> are also maintained at the repository root.</p>
 
 <h2>Synchronous HTTPS client (no async runtime)</h2>
+<p>With 0.5.0 the sync example builds, but Maraca 0.1.3 records no calls for these methods. A passing audit does not establish their functional verification.</p>
 <p>If your program is a CLI tool or blocking service, use <code>rattle_tls::sync::TlsStream</code> directly. It resolves DNS, loads OS root certificates, draws OS randomness, and negotiates TLS 1.3 (including <code>X25519MLKEM768</code> when supported by the peer):</p>
 {code_block("""use rattle_tls::sync::TlsStream;
 
@@ -1124,7 +1125,9 @@ fn main() -> u8 {
 }""", filename="src/main.rt")}
 
 <h2>Asynchronous HTTPS client (rattle-async)</h2>
-<p>Inside a <code>rattle-async</code> application, wrap any <code>AsyncTcpStream</code> with <code>rattle_tls::connect_stream</code>:</p>
+<p>Add the runtime before copying this example. The TLS dependency brings in <code>rattle_async_core</code>, not the <code>run_local</code> runtime.</p>
+{code_block("maraca add rattle_async@0.8.0", lang="sh")}
+<p>Even with both dependencies, Maraca 0.1.3 refuses <code>rattle_tls::connect_stream</code> from 0.5.0 under <code>used_functional</code> (E2001). The following illustrates the API only.</p>
 {code_block("""use rattle_async::run_local;
 use rattle_tls::connect_stream;
 
@@ -1152,7 +1155,7 @@ let cfg = ServerConfig::from_pem_files("cert.pem", "key.pem")?;
 let mut tls = TlsStream::accept(tcp_stream, cfg).await?;""", filename="server.rt")}
 
 <h2>Included CLI tools</h2>
-<p>Build and run the two example binaries directly from the repository:</p>
+<p>These repository builds require the <a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/CONTRIBUTING.md#reproduce-ci">Apple Silicon maintainer toolchain</a> and <code>RATTLE_ASYNC_ROOT</code> set to a local rattle-async 0.8.0 checkout. Supply your own certificate and key for the server.</p>
 {code_block("""python3 scripts/build.py examples/tls_client/src/main.rt --target arm64-macos --o3 -o build/tls_client
 ./build/tls_client example.com 443 --path /
 
@@ -1258,7 +1261,7 @@ let cfg = ClientConfig::dangerous_skip_cert_verification("localhost", seed);""",
 </ul>
 
 <h2>Constant-time discipline and scope limits</h2>
-<p>Core symmetric and elliptic-curve primitives avoid lookup tables and secret-dependent branches (algebraic bit-sliced AES S-box, branchless GF(2^8)/GF(2^128) multiplication, constant-time X25519 ladder, branchless Ed25519 scalar multiplication, complete Renes-Costello-Batina P-256 addition, and branchless ML-KEM-768 implicit rejection). <code>scripts/check_ct_asm.py</code> inspects compiled ARM64 disassembly for all 14 primitives across both macOS and Linux.</p>
+<p><code>scripts/check_ct_asm.py</code> checks conditional branch patterns and counts recognized fixed-loop branches in 14 selected helpers in ARM64 probe binaries on macOS and Linux. It does not track secret data flow or prove constant-time execution of an algorithm.</p>
 
 <div class="callout"><p><strong>Honest boundary:</strong> Disassembly inspection catches compiler-introduced branches, but it is not a formal hardware timing proof against CPU microarchitectural side channels, nor is it a substitute for an independent third-party human cryptographic audit.</p></div>
 """,
@@ -1322,7 +1325,7 @@ let cfg = ClientConfig::new("internal.service")?
       <tr><td><code>crates/crypto</code></td><td>SHA-256 terminates and equals its model. FIPS 180-4 covers messages shorter than 2<sup>61</sup> bytes.</td><td><strong>Production library proof</strong></td><td><code>scripts/prove_crypto.py --negative</code> checks eleven refusals and restoration</td></tr>
       <tr><td><code>crates/crypto</code></td><td>X25519 returns the modeled bytes. Public keys use base 9. Checked exchange rejects all-zero results and preserves other results.</td><td><strong>Partial correctness</strong> against a fixed-width model, not field equivalence or termination</td><td>Five additional proof refusals; RFC 7748 runtime vectors</td></tr>
       <tr><td><code>crates/mlkem</code></td><td>Key generation output lengths and rejection of wrong-length inputs on return</td><td><strong>Partial correctness</strong>, not totality, panic freedom or FIPS 203 equivalence</td><td><code>scripts/check_hybrid_share.sh</code> checks library proofs, consumer policy and runtime exchange separately</td></tr>
-      <tr><td>14 secret-handling primitives</td><td>Zero secret-dependent conditional branches in compiled ARM64 code</td><td><strong>Checked in ARM64 disassembly</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
+      <tr><td>14 secret-handling helpers</td><td>Branch patterns and limits on the number of recognized fixed-loop branches, not a secret-flow or timing proof</td><td><strong>ARM64 disassembly heuristic</strong></td><td><code>scripts/check_ct_asm.py</code> on <code>arm64-macos</code> and <code>aarch64-linux</code></td></tr>
       <tr><td>Wire interoperability</td><td>13/13 OpenSSL 4.1.0 scenarios + live public HTTPS (async &amp; sync)</td><td><strong>Tested</strong></td><td><code>scripts/test_openssl_interop.sh</code> + <code>tests/test_pq_and_sync.rt --live</code></td></tr>
       <tr><td>Adversarial code review</td><td>Multi-round review (<code>DeepSeek-V4.1-Flash-1214-Uncensored</code>)</td><td><strong>AI-assisted (not human-audited)</strong></td><td><a href="https://github.com/danieljohnmorris/rattle-tls/blob/main/docs/security-audit-deepseek.md">Audit report</a></td></tr>
       <tr><td>OS CSPRNG, OS roots, sockets, compiler, CPU</td><td>Randomness quality, CA store integrity, kernel networking, codegen, microarchitecture</td><td><strong>Assumed (TCB)</strong></td><td>Outside AnTT and disassembly scope</td></tr>
