@@ -73,6 +73,10 @@ maraca add rattle_tls
 
 ### Synchronous HTTPS client (no async runtime)
 
+With Maraca 0.1.3 and `rattle_tls` 0.5.0, the sync example builds, but
+the audit lists no calls for these methods. A passing audit with an empty
+inventory does not establish functional verification.
+
 ```rust
 use rattle_tls::sync::TlsStream;
 
@@ -90,6 +94,17 @@ fn main() -> u8 {
 ```
 
 ### Asynchronous HTTPS client (`rattle-async`)
+
+Add the runtime **before** copying this example into the application.
+`rattle_tls` brings in `rattle_async_core`, not the `run_local` runtime.
+
+```sh
+maraca add rattle_async@0.8.0
+```
+
+With both dependencies installed, Maraca 0.1.3 still refuses
+`rattle_tls::connect_stream` from 0.5.0 under `used_functional` (E2001).
+This is an API illustration, not a runnable registry example.
 
 ```rust
 use rattle_async::run_local;
@@ -138,7 +153,7 @@ The table links to standalone AnTT kernels (`0 axioms`, `0 holes`). [Production 
 Every claim is categorized in [docs/claims.md](docs/claims.md):
 
 - **Proved in the kernels**: selected handshake transitions, nonce monotonicity, record length bounds, ALPN and two-suite cipher selection, at-most-once `HelloRetryRequest`, mTLS gating, PSK constraints and X.509 policy.
-- **Checked in ARM64 disassembly**: 14 constant-time cryptographic primitives (`AES-GCM`, `ChaCha20-Poly1305`, `X25519`, `Ed25519`, `P-256`, `ML-KEM-768` implicit rejection) checked for zero secret-dependent conditional branches across `arm64-macos` and `aarch64-linux`.
+- **Checked in ARM64 disassembly**: a [branch-pattern check](docs/proofs.md#disassembly-constant-time-verification) for 14 selected helpers on `arm64-macos` and `aarch64-linux`. It does not prove constant-time execution.
 - **Tested**: offline NIST SP 800-38D, FIPS 202/203, RFC, and Wycheproof KAT suites; 13 live OpenSSL 4.1.0 bidirectional interop scenarios (classical and `X25519MLKEM768`); and live public HTTPS tests against `example.com`, `api.github.com`, and `maraca.dev`.
 - **Assumed (TCB)**: OS `getrandom` entropy, OS root trust stores, kernel sockets, Rattle compiler codegen, and hardware microarchitecture.
 
