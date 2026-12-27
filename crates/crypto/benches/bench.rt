@@ -1,0 +1,56 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_crypto::{hkdf_expand, hkdf_extract, hmac_sha256, sha256, sha512, x25519_public_key};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let msg = [0x61u8; 64];
+    let n: u64 = 10_000;
+    let t0 = Instant::now();
+    let mut acc: u8 = 0;
+    let mut i: u64 = 0;
+    while i < n {
+        let d = sha256(&msg);
+        acc ^= d[0];
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH sha256_64b {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < n {
+        let d = sha512(&msg);
+        acc ^= d[0];
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / n;
+    println!("BENCH sha512_64b {}", if ns2 == 0 { 1 } else { ns2 });
+
+    let t2 = Instant::now();
+    let mut k: u64 = 0;
+    while k < n {
+        let m = hmac_sha256(b"key", &msg);
+        let prk = hkdf_extract(b"salt", &m);
+        let okm = hkdf_expand(&prk, b"info", 32);
+        acc ^= okm[0];
+        k += 1;
+    }
+    let ns3 = (t2.elapsed().as_nanos() as u64) / n;
+    println!("BENCH hmac_hkdf_sha256 {}", if ns3 == 0 { 1 } else { ns3 });
+
+    let sk = [0x42u8; 32];
+    let xn: u64 = 50;
+    let t3 = Instant::now();
+    let mut m_i: u64 = 0;
+    while m_i < xn {
+        let pk = x25519_public_key(&sk);
+        acc ^= pk[0];
+        m_i += 1;
+    }
+    let ns4 = (t3.elapsed().as_nanos() as u64) / xn;
+    println!("BENCH x25519_public_key {}", if ns4 == 0 { 1 } else { ns4 });
+    if acc == 0xff { println!(""); }
+}

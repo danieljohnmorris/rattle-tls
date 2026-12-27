@@ -43,6 +43,16 @@ sub a b =
     let high = 4 * (2 ^ 51 - 1) in
     carry [ limb 0 (4 * (2 ^ 51 - 19)), limb 1 high, limb 2 high, limb 3 high, limb 4 high ]
 
+abbrev pub neg : List ℕ → List ℕ
+neg a = sub [ 0, 0, 0, 0, 0 ] a
+
+unfoldable pub cselect : List ℕ → List ℕ → ℕ → List ℕ
+cselect a b sel =
+    let mask = minus 0 (bit_and sel 1) in
+    let nmask = 2 ^ 64 - 1 - mask in
+    let pick : ℕ → ℕ = λ i. bit_or (bit_and (at a i) nmask) (bit_and (at b i) mask) in
+    [ pick 0, pick 1, pick 2, pick 3, pick 4 ]
+
 abbrev pub sum : ℕ → ℕ → ℕ
 sum x y = (x + y) % 2 ^ 128
 
@@ -172,3 +182,32 @@ is_zero x = eqb (aggregate x 32) 0
 
 abbrev pub checked : List ℕ → List ℕ → Option (List ℕ)
 checked scalar u = let shared = x25519 scalar u in cond (is_zero shared) None (Some shared)
+
+abbrev pub L_LIMBS : List ℕ
+L_LIMBS = [ 6346243789798364141, 1503914060200516822, 0, 1152921504606846976 ]
+
+abbrev pub minus128 : ℕ → ℕ → ℕ
+minus128 x y = (x + 2 ^ 128 - y) % 2 ^ 128
+
+unfoldable pub sub_l_loop : List ℕ → ℕ → List ℕ × ℕ
+sub_l_loop a zero = ([ 0, 0, 0, 0, 0 ], 0)
+sub_l_loop a (suc i) =
+    let prev = sub_l_loop a i in
+    let rhs = sum (at L_LIMBS i) prev.1 in
+    let sub = minus128 (at a i) rhs in
+    (set prev.0 i (bit_and sub (2 ^ 64 - 1)), bit_and (sub / 2 ^ 127) 1)
+
+unfoldable pub select5 : List ℕ → List ℕ → ℕ → ℕ → List ℕ
+select5 a d keep zero = a
+select5 a d keep (suc k) =
+    let prev = select5 a d keep k in
+    let nmask = 2 ^ 64 - 1 - keep in
+    set prev k (bit_or (bit_and (at prev k) nmask) (bit_and (at d k) keep))
+
+unfoldable pub sub_mod_l : List ℕ → List ℕ
+sub_mod_l a =
+    let st = sub_l_loop a 4 in
+    let sub4 = minus128 (at a 4) st.1 in
+    let d = set st.0 4 (bit_and sub4 (2 ^ 64 - 1)) in
+    let keep = minus 0 (bit_and (minus128 1 (bit_and (sub4 / 2 ^ 127) 1)) 1) in
+    select5 a d keep 5

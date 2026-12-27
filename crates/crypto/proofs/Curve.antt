@@ -4,7 +4,8 @@ mod Curve {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.rattle_tls_crypto.crate.needs {𝓁} as needs
 from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use elem-get
 from Rattle.rattle_tls_crypto.specs.Curve use carry, add, sub, mul, squares, square, pow22523, inverse,
-    decode, encode, swap, aggregate, at, step, digit, ladder, clamp, coordinate, x25519
+    decode, encode, swap, cselect, aggregate, at, step, digit, ladder, clamp, coordinate, x25519,
+    L_LIMBS, sub_l_loop, select5, sub_mod_l
 from RattleGenerated.Prelude use List, length, [], ◌∷◌, ℕ, ◌≡◌, refl, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌++◌, bit_and, bit_or, bit_xor
 from Prim.Native.Nat use suc
 from std.Path use ap, sym, ◌∙◌
@@ -252,4 +253,50 @@ curve25519-x25519_public_key-returns k =
 
 pub curve25519-x25519_checked-returns : needs.curve25519-x25519_checked-returns-goal
 curve25519-x25519_checked-returns k = grind_qf
+
+pub curve25519-fe_cselect-returns : needs.curve25519-fe_cselect-returns-goal
+unfolding cselect
+curve25519-fe_cselect-returns k =
+    cc (k.wrapping_sub-mask.ensures.value, k.nmask.is,
+      elem-get k.args.a.l 0 _ k.element-a-l.is, elem-get k.args.b.l 0 _ k.element-b-l.is,
+      elem-get k.args.a.l 1 _ k.element-a-l-2.is, elem-get k.args.b.l 1 _ k.element-b-l-2.is,
+      elem-get k.args.a.l 2 _ k.element-a-l-3.is, elem-get k.args.b.l 2 _ k.element-b-l-3.is,
+      elem-get k.args.a.l 3 _ k.element-a-l-4.is, elem-get k.args.b.l 3 _ k.element-b-l-4.is,
+      elem-get k.args.a.l 4 _ k.element-a-l-5.is, elem-get k.args.b.l 4 _ k.element-b-l-5.is)
+
+pub ed25519-ct_sub_mod_l-loop-i-init : needs.ed25519-ct_sub_mod_l-loop-i-init-goal
+unfolding sub_l_loop native.List.replicate
+ed25519-ct_sub_mod_l-loop-i-init k = (omega, refl)
+
+pub ed25519-ct_sub_mod_l-loop-i-preserved : needs.ed25519-ct_sub_mod_l-loop-i-preserved-goal
+unfolding sub_l_loop
+ed25519-ct_sub_mod_l-loop-i-preserved k =
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i =
+      grind (k.loop-i-test.is, k.saturating_add-i.ensures.value, k.target-width, k.ranges.a-length) in
+    (omega only (next, k.loop-i-test.is), rw next (cc (k.loop-i.invariant.1,
+      elem-get k.args.a.old k.loop-i.i k.element-a.value k.element-a.is,
+      elem-get L_LIMBS k.loop-i.i k.element-value.value k.element-value.is,
+      k.wrapping_add.ensures.value, k.wrapping_sub-sub.ensures.value, k.borrow.is)))
+
+pub ed25519-ct_sub_mod_l-loop-k-init : needs.ed25519-ct_sub_mod_l-loop-k-init-goal
+unfolding select5
+ed25519-ct_sub_mod_l-loop-k-init k = (omega, refl)
+
+pub ed25519-ct_sub_mod_l-loop-k-preserved : needs.ed25519-ct_sub_mod_l-loop-k-preserved-goal
+unfolding select5
+ed25519-ct_sub_mod_l-loop-k-preserved k =
+    let next : k.saturating_add-k.result ≡ suc k.loop-k.k =
+      grind (k.loop-k-test.is, k.saturating_add-k.ensures.value, k.target-width, k.ranges.a-length) in
+    (omega only (next, k.loop-k-test.is), rw next (cc (k.loop-k.invariant.1, k.nmask.is,
+      elem-get k.loop-k.a k.loop-k.k k.element-a-2.value k.element-a-2.is,
+      elem-get _ k.loop-k.k k.element-d-2.value k.element-d-2.is)))
+
+pub ed25519-ct_sub_mod_l-returns : needs.ed25519-ct_sub_mod_l-returns-goal
+unfolding sub_mod_l
+ed25519-ct_sub_mod_l-returns k =
+    let i4 : k.loop-i.i ≡ 4 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    let k5 : k.loop-k.k ≡ 5 = omega only (k.loop-k.invariant.0, k.loop-k-test.is) in
+    cc (i4, k5, k.end-a, k.loop-i.invariant.1, k.loop-k.invariant.1,
+      elem-get k.args.a.old 4 k.element-a.value k.element-a.is,
+      k.wrapping_sub-sub4.ensures.value, k.wrapping_sub.ensures.value, k.wrapping_sub-keep.ensures.value)
 

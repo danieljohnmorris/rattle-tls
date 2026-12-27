@@ -4,6 +4,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Sha256
 pub mod Curve
+pub mod Ed
+pub mod Sha512
 from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use bit_or, suc, zero
 from RattleGenerated.Prelude use
@@ -14,11 +16,20 @@ from Rattle.rattle_tls_crypto.crate.needs use sha256-rotr32-returns-goal,
     sha256-sha256_compress-loop-r-preserved-goal, sha256-sha256_compress-returns-goal,
     sha256-sha256-loop-off-init-goal, sha256-sha256-loop-off-preserved-goal, sha256-sha256-loop-i-init-goal,
     sha256-sha256-loop-i-preserved-goal, sha256-sha256-loop-k-init-goal, sha256-sha256-loop-k-preserved-goal,
-    sha256-sha256-loop-j-init-goal, sha256-sha256-loop-j-preserved-goal, sha256-sha256-returns-goal
+    sha256-sha256-loop-j-init-goal, sha256-sha256-loop-j-preserved-goal, sha256-sha256-returns-goal,
+    sha256-ct_eq-loop-i-init-goal, sha256-ct_eq-loop-i-preserved-goal,
+    sha256-hmac_sha256-loop-i-init-goal, sha256-hmac_sha256-loop-i-preserved-goal,
+    sha256-hmac_sha256-loop-i-else-len-gt64-init-goal, sha256-hmac_sha256-loop-i-else-len-gt64-preserved-goal,
+    sha256-hmac_sha256-loop-i-2-init-goal, sha256-hmac_sha256-loop-i-2-preserved-goal,
+    sha256-hmac_sha256-loop-j-init-goal, sha256-hmac_sha256-loop-j-preserved-goal,
+    sha256-hmac_sha256-loop-m-preserved-goal, sha256-hmac_sha256-returns-goal,
+    sha256-hkdf_extract-returns-goal,
+    sha256-hkdf_expand-loop-out-init-goal, sha256-hkdf_expand-loop-out-preserved-goal, sha256-hkdf_expand-returns-goal
 from Rattle.rattle_tls_crypto.crate.proofs.Sha256 use blocks-zero, blocks-one, blocks-two, blocks-add, blocks-prefix,
-    same64, set4-at, big-mod, length-big, tail_base, length-pad, pad-at, length-digest, digest-at
-from Rattle.rattle_tls_crypto.specs use blocks, H0, digest, pad, sha256
-from native.List use drop-take, drop-drop, ext_get_or, get_or-replicate, replicate, take, drop
+    same64, set4-at, big-mod, length-big, tail_base, length-pad, pad-at, length-digest, digest-at,
+    length-xor_pad, xor_pad-at, hkdf_rounds-done, hkdf_rounds-step, clones-eq, appends-eq
+from Rattle.rattle_tls_crypto.specs use blocks, H0, digest, pad, sha256, xor_diff, xor_pad, hmac_key_block, hmac_sha256, hkdf_rounds, hkdf_expand
+from native.List use drop-take, drop-drop, ext_get_or, get_or-replicate, get_or-append, get_or-append_right, replicate, take, drop
 from Rattle.core.specs.Numbers.Bits use big_endian
 from RattleGenerated.Prelude use ltb
 from std.List use append_assoc
@@ -332,3 +343,202 @@ sha256-sha256-returns k =
       λ x hx. grind (k.loop-j.invariant.1 x hx, k.loop-j.invariant.0, k.loop-j-test.is, hx) in
     ext_get_or 0 _ _ (grind (k.ranges-loop-j.out-length, length-digest (s8 k.if-total_blk-eq128.st))) (λ x hx. fin x (grind (hx, k.ranges-loop-j.out-length)))
     ∙ ap digest st2
+
+pub sha256-ct_eq-loop-i-init {𝓁} : sha256-ct_eq-loop-i-init-goal {𝓁}
+unfolding xor_diff
+sha256-ct_eq-loop-i-init k = (omega, refl)
+
+pub sha256-ct_eq-loop-i-preserved {𝓁} : sha256-ct_eq-loop-i-preserved-goal {𝓁}
+unfolding xor_diff
+sha256-ct_eq-loop-i-preserved k =
+    let lt : k.loop-i.i < length k.args.a.now = grind (k.element-a.is, elements, lengths) in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i =
+      grind (lt, k.saturating_add-i.ensures.value, k.target-width, k.ranges.a-length) in
+    (omega only (next, lt), rw next (cc (k.diff.is, k.loop-i.invariant.1,
+      elem-get k.args.a.now k.loop-i.i k.element-a.value k.element-a.is,
+      elem-get k.args.b.now k.loop-i.i k.element-b.value k.element-b.is)))
+
+pub sha256-hmac_sha256-loop-i-init {𝓁} : sha256-hmac_sha256-loop-i-init-goal {𝓁}
+sha256-hmac_sha256-loop-i-init k = (omega, λ q hq. grind (get_or-replicate {A = ℕ} 0 0 {i = q} 64 hq))
+
+pub sha256-hmac_sha256-loop-i-preserved {𝓁} : sha256-hmac_sha256-loop-i-preserved-goal {𝓁}
+sha256-hmac_sha256-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let next : k.saturating_add-i.result ≡ i + 1 =
+      grind (k.loop-i-test.is, k.saturating_add-i.ensures.value, k.target-width, k.ranges.key-length) in
+    let v = elem-get k.sha256-kh.result i k.element-kh.value k.element-kh.is in
+    (omega only (k.loop-i-test.is, next), λ q hq.
+      grind (set-at k.loop-i.k_blk i q k.element-kh.value (grind (k.ranges-loop-i.k_blk-length, k.loop-i-test.is)),
+        k.loop-i.invariant.1 q hq, v, next, hq))
+
+pub sha256-hmac_sha256-loop-i-else-len-gt64-init {𝓁} : sha256-hmac_sha256-loop-i-else-len-gt64-init-goal {𝓁}
+sha256-hmac_sha256-loop-i-else-len-gt64-init k = (omega, λ q hq. grind (get_or-replicate {A = ℕ} 0 0 {i = q} 64 hq))
+
+pub sha256-hmac_sha256-loop-i-else-len-gt64-preserved {𝓁} : sha256-hmac_sha256-loop-i-else-len-gt64-preserved-goal {𝓁}
+sha256-hmac_sha256-loop-i-else-len-gt64-preserved k =
+    let i = k.loop-i-else-len-gt64.i in
+    let lt : i < length k.args.key.now = grind (k.element-key.is, elements, lengths) in
+    let next : k.saturating_add-i-then-i-lt64.result ≡ i + 1 =
+      grind (lt, k.saturating_add-i-then-i-lt64.ensures.value, k.target-width, k.ranges.key-length) in
+    let v = elem-get k.args.key.now i k.element-key.value k.element-key.is in
+    (omega only (lt, next), λ q hq.
+      grind (set-at k.loop-i-else-len-gt64.k_blk i q k.element-key.value (grind (k.ranges-loop-i-else-len-gt64.k_blk-length, k.if-i-lt64.is)),
+        k.loop-i-else-len-gt64.invariant.1 q hq, v, next, hq))
+
+pub sha256-hmac_sha256-loop-i-2-init {𝓁} : sha256-hmac_sha256-loop-i-2-init-goal {𝓁}
+unfolding xor_pad
+sha256-hmac_sha256-loop-i-2-init k = (omega, k.with_capacity-inner.ensures.value)
+
+pub sha256-hmac_sha256-loop-i-2-preserved {𝓁} : sha256-hmac_sha256-loop-i-2-preserved-goal {𝓁}
+unfolding xor_pad
+sha256-hmac_sha256-loop-i-2-preserved k =
+    let i = k.loop-i-2.i in
+    let next : k.saturating_add-i-2.result ≡ suc i =
+      grind (k.loop-i-2-test.is, k.saturating_add-i-2.ensures.value, k.target-width, k.ranges.key-length) in
+    (omega only (k.loop-i-2-test.is, next), rw next (cc (k.push.ensures.value, k.loop-i-2.invariant.1,
+      elem-get k.if-len-gt64.k_blk i k.element-k_blk.value k.element-k_blk.is)))
+
+pub sha256-hmac_sha256-loop-j-init {𝓁} : sha256-hmac_sha256-loop-j-init-goal {𝓁}
+sha256-hmac_sha256-loop-j-init k = (omega, λ q hq. grind (get_or-replicate {A = ℕ} 0 0 {i = q} 96 hq))
+
+pub sha256-hmac_sha256-loop-j-preserved {𝓁} : sha256-hmac_sha256-loop-j-preserved-goal {𝓁}
+sha256-hmac_sha256-loop-j-preserved k =
+    let j = k.loop-j.j in
+    let next : k.saturating_add-j.result ≡ j + 1 =
+      grind (k.loop-j-test.is, k.saturating_add-j.ensures.value, k.target-width, k.ranges.key-length) in
+    let v = elem-get k.if-len-gt64.k_blk j k.element-k_blk.value k.element-k_blk.is in
+    (omega only (k.loop-j-test.is, next), λ q hq.
+      grind (set-at k.loop-j.outer j q (bit_xor k.element-k_blk.value 92) (grind (k.ranges-loop-j.outer-length, k.loop-j-test.is)),
+        k.loop-j.invariant.1 q hq, v, next, hq))
+
+pub sha256-hmac_sha256-loop-m-preserved {𝓁} : sha256-hmac_sha256-loop-m-preserved-goal {𝓁}
+sha256-hmac_sha256-loop-m-preserved k =
+    let m = k.loop-m.m in
+    let idx : k.saturating_add-2.result ≡ 64 + m =
+      grind (k.loop-m-test.is, k.saturating_add-2.ensures.value, k.target-width, k.ranges.key-length) in
+    let next : k.saturating_add-m.result ≡ m + 1 =
+      grind (k.loop-m-test.is, k.saturating_add-m.ensures.value, k.target-width, k.ranges.key-length) in
+    let v = elem-get k.sha256-ih.result m k.element-ih.value k.element-ih.is in
+    (omega only (k.loop-m-test.is, next), λ q hq.
+      grind (set-at k.loop-m.outer (64 + m) q k.element-ih.value (grind (k.ranges-loop-m.outer-length, k.loop-m-test.is)),
+        k.loop-m.invariant.1 q hq, v, idx, next, hq))
+
+pub sha256-hmac_sha256-returns {𝓁} : sha256-hmac_sha256-returns-goal {𝓁}
+sha256-hmac_sha256-returns k =
+    let key = k.args.key.now in
+    let kb = hmac_key_block key in
+    let lkh : length (sha256 key) ≡ 32 = length-digest (blocks (length (pad key) / 64) H0 (pad key)) in
+    let kbeq : k.if-len-gt64.k_blk ≡ kb = elim k.if-len-gt64.branch [
+        inl way ↦
+          let gt : 64 < length key = grind (way.if-len-gt64.is, k.len.ensures.value) in
+          let i32 : way.loop-i.i ≡ 32 = omega only (way.loop-i.invariant.0, way.loop-i-test.is) in
+          ext_get_or 0 _ _ (grind (k.ranges-if-len-gt64.k_blk-length, lengths, lkh, gt)) (λ q hq.
+            let h64 : q < 64 = grind (hq, k.ranges-if-len-gt64.k_blk-length) in
+            let cases : (q < 32) ⊎ (32 ≤ q) = omega only (h64) in
+            elim cases [
+                inl lt ↦ grind (way.k_blk-is, way.loop-i.invariant.1 q h64, i32, way.sha256-kh.ensures.value, gt, lt,
+                  get_or-append (sha256 key) (replicate (64 - length (sha256 key)) 0) 0 q (omega only (lt, lkh)))
+              | inr ge ↦ grind (way.k_blk-is, way.loop-i.invariant.1 q h64, i32, way.sha256-kh.ensures.value, gt, ge,
+                  get_or-append_right (sha256 key) (replicate (64 - length (sha256 key)) 0) 0 q (omega only (ge, lkh)),
+                  get_or-replicate {A = ℕ} 0 0 {i = q - 32} 32 (omega only (h64, ge)))
+              ])
+      | inr way ↦
+          let le : length key ≤ 64 = grind (way.if-len-gt64.is, k.len.ensures.value) in
+          let iend : way.loop-i-else-len-gt64.i ≡ length key = elim way.not-then-i-len.branch [
+              inl u ↦ omega only (way.loop-i-else-len-gt64.invariant.0, u.if-i-len.is, way.len-else-len-gt64.ensures.value)
+            | inr u ↦ absurd (omega only (u.if-i-len.is, u.if-i-lt64.is, way.len-else-len-gt64.ensures.value, le))
+            ] in
+          ext_get_or 0 _ _ (grind (k.ranges-if-len-gt64.k_blk-length, lengths, le)) (λ q hq.
+            let h64 : q < 64 = grind (hq, k.ranges-if-len-gt64.k_blk-length) in
+            let cases : (q < length key) ⊎ (length key ≤ q) = omega only (h64) in
+            elim cases [
+                inl lt ↦ grind (way.k_blk-is, way.loop-i-else-len-gt64.invariant.1 q h64, iend, le, lt,
+                  get_or-append key (replicate (64 - length key) 0) 0 q lt)
+              | inr ge ↦ grind (way.k_blk-is, way.loop-i-else-len-gt64.invariant.1 q h64, iend, le, ge,
+                  get_or-append_right key (replicate (64 - length key) 0) 0 q ge,
+                  get_or-replicate {A = ℕ} 0 0 {i = q - length key} (64 - length key) (omega only (h64, ge)))
+              ])
+      ] in
+    let i64 : k.loop-i-2.i ≡ 64 = omega only (k.loop-i-2.invariant.0, k.loop-i-2-test.is) in
+    let inner_eq : k.as_slice.result.now ≡ xor_pad kb 54 64 ++ k.args.msg.now =
+      cc (k.as_slice.ensures.value, appends-eq k.extend_from_slice.ensures.value, k.loop-i-2.invariant.1, i64, kbeq) in
+    let ih_eq : k.sha256-ih.result ≡ sha256 (xor_pad kb 54 64 ++ k.args.msg.now) =
+      cc (k.sha256-ih.ensures.value, inner_eq) in
+    let m32 : k.loop-m.m ≡ 32 = omega only (k.loop-m.invariant.0, k.loop-m-test.is) in
+    let lxp : length (xor_pad kb 92 64) ≡ 64 = length-xor_pad kb 92 64 in
+    let lih : length (sha256 (xor_pad kb 54 64 ++ k.args.msg.now)) ≡ 32 =
+      length-digest (blocks (length (pad (xor_pad kb 54 64 ++ k.args.msg.now)) / 64) H0 (pad (xor_pad kb 54 64 ++ k.args.msg.now))) in
+    let outer_eq : k.loop-m.outer ≡ xor_pad kb 92 64 ++ sha256 (xor_pad kb 54 64 ++ k.args.msg.now) =
+      ext_get_or 0 _ _ (grind (k.ranges-loop-m.outer-length, lengths, lxp, lih)) (λ q hq.
+        let h96 : q < 96 = grind (hq, k.ranges-loop-m.outer-length) in
+        let cases : (q < 64) ⊎ (64 ≤ q) = omega only (h96) in
+        elim cases [
+            inl lt ↦ grind (k.loop-m.invariant.1 q h96, kbeq, lt,
+              get_or-append (xor_pad kb 92 64) (sha256 (xor_pad kb 54 64 ++ k.args.msg.now)) 0 q (omega only (lt, lxp)),
+              xor_pad-at kb 92 64 q lt)
+          | inr ge ↦ grind (k.loop-m.invariant.1 q h96, m32, ih_eq, ge, h96,
+              get_or-append_right (xor_pad kb 92 64) (sha256 (xor_pad kb 54 64 ++ k.args.msg.now)) 0 q (omega only (ge, lxp)), lxp)
+          ]) in
+    cc (k.sha256.ensures.value, outer_eq)
+
+pub sha256-hkdf_expand-loop-out-init {𝓁} : sha256-hkdf_expand-loop-out-init-goal {𝓁}
+unfolding hkdf_rounds
+sha256-hkdf_expand-loop-out-init k =
+    (omega, omega, cc (k.with_capacity-out.ensures.value, k.new-prev.ensures.value))
+
+pub sha256-hkdf_expand-loop-out-preserved {𝓁} : sha256-hkdf_expand-loop-out-preserved-goal {𝓁}
+unfolding hkdf_rounds
+sha256-hkdf_expand-loop-out-preserved k =
+    let inv = k.loop-out.invariant in
+    let c = k.loop-out.ctr in
+    let lt255 : c < 255 = omega only (inv.1, k.if-ctr-eq255.is) in
+    let next : k.saturating_add-ctr.result ≡ c + 1 =
+      grind (k.saturating_add-ctr.ensures.value, lt255) in
+    let in_eq : k.as_slice-2.result.now ≡ (k.loop-out.prev ++ k.args.info.now) ++ (c ∷ []) =
+      cc (k.as_slice-2.ensures.value, k.push.ensures.value, appends-eq k.extend_from_slice-2.ensures.value,
+        appends-eq k.extend_from_slice.ensures.value, k.as_slice.ensures.value, k.with_capacity-input.ensures.value) in
+    let t_eq : k.hmac_sha256-t.result ≡ hmac_sha256 k.args.prk.now ((k.loop-out.prev ++ k.args.info.now) ++ (c ∷ [])) =
+      cc (k.hmac_sha256-t.ensures.value, in_eq) in
+    let outlt : length k.loop-out.out < k.args.out_len = grind (k.loop-out-test.is, k.len.ensures.value) in
+    let need_eq : k.saturating_sub-need.result ≡ k.args.out_len - length k.loop-out.out =
+      grind (k.saturating_sub-need.ensures.value, k.len-4.ensures.value) in
+    let take_eq : k.if-need-lt32.take ≡ cond (ltb (k.args.out_len - length k.loop-out.out) 32) (k.args.out_len - length k.loop-out.out) 32 =
+      grind (k.if-need-lt32.branch, need_eq) in
+    let prev_eq : k.to_vec-prev.result ≡ k.hmac_sha256-t.result = clones-eq k.to_vec-prev.ensures.value in
+    let step_idx : k.saturating_add-ctr.result - 1 ≡ suc (c - 1) = omega only (inv.0, next) in
+    let c_eq : suc (c - 1) ≡ c = omega only (inv.0) in
+    (omega only (inv.0, next), omega only (lt255, next),
+      rw step_idx (grind (inv.2, outlt, t_eq, prev_eq, take_eq, c_eq, k.index.ensures.value, appends-eq k.extend_from_slice-3.ensures.value)))
+
+pub sha256-hkdf_expand-returns {𝓁} : sha256-hkdf_expand-returns-goal {𝓁}
+sha256-hkdf_expand-returns k =
+    let inv = k.loop-out.invariant in
+    let c = k.loop-out.ctr in
+    elim k.after-loop-out.branch [
+        inl way ↦
+          let c255 : c ≡ 255 = way.if-ctr-eq255.is in
+          let in_eq : way.as_slice-2.result.now ≡ (k.loop-out.prev ++ k.args.info.now) ++ (255 ∷ []) =
+            cc (way.as_slice-2.ensures.value, way.push.ensures.value, appends-eq way.extend_from_slice-2.ensures.value,
+              appends-eq way.extend_from_slice.ensures.value, way.as_slice.ensures.value, way.with_capacity-input.ensures.value, c255) in
+          let t_eq : way.hmac_sha256-t.result ≡ hmac_sha256 k.args.prk.now ((k.loop-out.prev ++ k.args.info.now) ++ (255 ∷ [])) =
+            cc (way.hmac_sha256-t.ensures.value, in_eq) in
+          let outlt : length k.loop-out.out < k.args.out_len = grind (way.loop-out-test.is, k.len.ensures.value) in
+          let need_eq : way.saturating_sub-need.result ≡ k.args.out_len - length k.loop-out.out =
+            grind (way.saturating_sub-need.ensures.value, way.len-4.ensures.value) in
+          let take_eq : way.if-need-lt32.take ≡ cond (ltb (k.args.out_len - length k.loop-out.out) 32) (k.args.out_len - length k.loop-out.out) 32 =
+            grind (way.if-need-lt32.branch, need_eq) in
+          let inv254 : (k.loop-out.out, k.loop-out.prev) ≡ hkdf_rounds k.args.prk.now k.args.info.now k.args.out_len 254 =
+            inv.2 ∙ ap (hkdf_rounds k.args.prk.now k.args.info.now k.args.out_len) (omega only (c255)) in
+          let step255 : (hkdf_rounds k.args.prk.now k.args.info.now k.args.out_len 255).0 ≡ k.loop-out.out ++ take way.if-need-lt32.take way.hmac_sha256-t.result =
+            hkdf_rounds-step k.args.prk.now k.args.info.now k.args.out_len 254 k.loop-out.out k.loop-out.prev inv254 outlt
+            ∙ cc (t_eq, take_eq) in
+          cc (way.out-is, appends-eq way.extend_from_slice-3.ensures.value, way.index.ensures.value, step255)
+      | inr way ↦
+          let ge : k.args.out_len ≤ length k.loop-out.out = grind (way.loop-out-test.is, k.len.ensures.value) in
+          let done = hkdf_rounds-done k.args.prk.now k.args.info.now k.args.out_len (c - 1) (255 - (c - 1)) (grind (inv.2, ge)) in
+          let s255 : (c - 1) + (255 - (c - 1)) ≡ 255 = omega only (inv.0, inv.1) in
+          cc (way.out-is, inv.2, done, s255)
+      ]
+
+pub sha256-hkdf_extract-returns {𝓁} : sha256-hkdf_extract-returns-goal {𝓁}
+sha256-hkdf_extract-returns k = elim k.if-is_empty.branch [ inl way ↦ grind (k.is_empty.ensures.value, way.hmac_sha256.ensures.value, way.if-is_empty.is, way.value-is) | inr way ↦ grind (k.is_empty.ensures.value, way.hmac_sha256-else-is_empty.ensures.value, way.if-is_empty.is, way.value-is) ]
