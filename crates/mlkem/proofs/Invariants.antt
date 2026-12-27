@@ -3,18 +3,110 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌≤◌, ◌%◌
-from Rattle.rattle_tls_mlkem.crate.given use kem-encode_12-given, kem-mlkem768_keygen-given
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, ◌⊎◌, cond, eqb, bit_and, ⊤
+from native.List use get_or
+from Rattle.rattle_tls_mlkem.specs use
+    theta_c, theta_d, theta_apply, rho_pi_steps, chi_steps, keccak_rounds,
+    xor_bytes, absorb_blocks, squeeze_bytes, squeeze_blocks
+from Rattle.rattle_tls_mlkem.crate.given use
+    keccak-keccak_theta_c-given,
+    keccak-keccak_theta_d-given,
+    keccak-keccak_theta-given,
+    keccak-keccak_rho_pi-given,
+    keccak-keccak_chi-given,
+    keccak-keccak_f1600-given,
+    keccak-absorb_chunk-given,
+    keccak-squeeze_chunk-given,
+    keccak-sponge-given,
+    kem-mlkem_ct_select_32-given,
+    kem-encode_12-given,
+    kem-encode_d10-given,
+    kem-encode_d4-given,
+    kem-kpke_encrypt-given,
+    kem-mlkem768_keygen-given
 
--- Each pair contributes exactly three bytes, preserving the original prefix length.
-abbrev pub kem-encode_12 {𝓁} : kem-encode_12-given {𝓁, _}
-kem-encode_12 = record {
-  loop-i = λ now. (now.i ≤ 256) × (now.i % 2 ≡ 0)
-      × (2 * length now.out.old ≡ 2 * length now.args.out.old + 3 * now.i);
+abbrev pub keccak-keccak_theta_c {𝓁} : keccak-keccak_theta_c-given {𝓁, _}
+keccak-keccak_theta_c = record {
+    loop-x = λ now. (now.x ≤ 5) × (now.c ≡ theta_c now.args.st.now now.x);
 }
 
--- The public key starts with three 384-byte encodings before the 32-byte seed.
+abbrev pub keccak-keccak_theta_d {𝓁} : keccak-keccak_theta_d-given {𝓁, _}
+keccak-keccak_theta_d = record {
+    loop-x = λ now. (now.x ≤ 5) × (now.d ≡ theta_d now.args.c.now now.x);
+}
+
+abbrev pub keccak-keccak_theta {𝓁} : keccak-keccak_theta-given {𝓁, _}
+keccak-keccak_theta = record {
+    loop-i = λ now. (now.i ≤ 25) × (now.st.old ≡ theta_apply now.args.st.old now.d now.i);
+}
+
+abbrev pub keccak-keccak_rho_pi {𝓁} : keccak-keccak_rho_pi-given {𝓁, _}
+keccak-keccak_rho_pi = record {
+    loop-k = λ now. (now.k ≤ 24) × ((now.st.old, now.cur) ≡ rho_pi_steps now.args.st.old now.k);
+}
+
+abbrev pub keccak-keccak_chi {𝓁} : keccak-keccak_chi-given {𝓁, _}
+keccak-keccak_chi = record {
+    loop-row = λ now. (now.row ≤ 25) × (now.row % 5 ≡ 0) × (now.st.old ≡ chi_steps now.args.st.old (now.row / 5));
+}
+
+abbrev pub keccak-keccak_f1600 {𝓁} : keccak-keccak_f1600-given {𝓁, _}
+keccak-keccak_f1600 = record {
+    loop-r = λ now. (now.r ≤ 24) × (now.st.old ≡ keccak_rounds now.args.st.old now.r);
+}
+
+abbrev pub keccak-absorb_chunk {𝓁} : keccak-absorb_chunk-given {𝓁, _}
+keccak-absorb_chunk = record {
+    loop-i = λ now. (now.i ≤ now.args.count) × (now.st.old ≡ xor_bytes now.args.st.old now.args.input.now now.args.pos now.i);
+}
+
+abbrev pub keccak-squeeze_chunk {𝓁} : keccak-squeeze_chunk-given {𝓁, _}
+keccak-squeeze_chunk = record {
+    loop-b = λ now. (now.b ≤ now.args.count) × (now.out.old ≡ now.args.out.old ++ squeeze_bytes now.args.st.now now.b);
+}
+
+abbrev pub keccak-sponge {𝓁} : keccak-sponge-given {𝓁, _}
+keccak-sponge = record {
+    loop-pos = λ now. (now.pos ≤ length now.args.input.now) × (now.pos % now.r ≡ 0)
+        × (now.st ≡ absorb_blocks now.st-initial now.args.input.now now.r (now.pos / now.r));
+    loop-out = λ now. (length now.out ≤ now.args.out_len)
+        × ((length now.out ≡ now.args.out_len) ⊎ (length now.out % now.r ≡ 0))
+        × ((now.out, now.st) ≡ squeeze_blocks now.st-initial now.r now.args.out_len ((length now.out + now.r - 1) / now.r));
+}
+
+abbrev pub kem-mlkem_ct_select_32 {𝓁} : kem-mlkem_ct_select_32-given {𝓁, _}
+kem-mlkem_ct_select_32 = record {
+    loop-i = λ now. (now.i ≤ 32)
+        × ((j : ℕ) → j < now.i → get_or now.out j 0 ≡ cond (eqb (bit_and now.args.use_a 1) 1) (get_or now.args.a.now j 0) (get_or now.args.b.now j 0));
+}
+
+abbrev pub kem-encode_12 {𝓁} : kem-encode_12-given {𝓁, _}
+kem-encode_12 = record {
+    loop-i = λ now. (now.i ≤ 256) × (now.i % 2 ≡ 0)
+        × (2 * length now.out.old ≡ 2 * length now.args.out.old + 3 * now.i);
+}
+
+abbrev pub kem-encode_d10 {𝓁} : kem-encode_d10-given {𝓁, _}
+kem-encode_d10 = record {
+    loop-i = λ now. (now.i ≤ 256) × (now.i % 4 ≡ 0)
+        × (4 * length now.out.old ≡ 4 * length now.args.out.old + 5 * now.i);
+}
+
+abbrev pub kem-encode_d4 {𝓁} : kem-encode_d4-given {𝓁, _}
+kem-encode_d4 = record {
+    loop-i = λ now. (now.i ≤ 256) × (now.i % 2 ≡ 0)
+        × (2 * length now.out.old ≡ 2 * length now.args.out.old + now.i);
+}
+
+abbrev pub kem-kpke_encrypt {𝓁} : kem-kpke_encrypt-given {𝓁, _}
+kem-kpke_encrypt = record {
+    loop-i = λ now. (now.i ≤ 3) × (length now.ct ≡ 320 * now.i);
+    loop-idx = λ _. ⊤;
+    loop-idx-2 = λ _. ⊤;
+}
+
 abbrev pub kem-mlkem768_keygen {𝓁} : kem-mlkem768_keygen-given {𝓁, _}
 kem-mlkem768_keygen = record {
-  loop-i = λ now. (now.i ≤ 3) × (length now.ek ≡ 384 * now.i);
+    loop-i = λ now. (now.i ≤ 3) × (length now.ek ≡ 384 * now.i);
 }

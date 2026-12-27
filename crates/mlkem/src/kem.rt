@@ -72,7 +72,9 @@ fn mul_q(a: u16, b: u16) -> u16 {
 /// Branchless constant-time 32-byte select (`use_a == 1 -> a`, `use_a == 0 -> b`).
 #[partial]
 #[never_panics]
-pub fn mlkem_ct_select_32(use_a: u8, a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+pub fn mlkem_ct_select_32(use_a: u8, a: &[u8; 32], b: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ cond (eqb (bit_and use_a 1) 1) a.now b.now }
+{
     let m = 0u8.wrapping_sub(use_a & 1);
     let nm = !m;
     let mut out = [0u8; 32];
@@ -263,7 +265,9 @@ fn decompress_u16(y: u16, d: u32) -> u16 {
 }
 
 #[partial]
-fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>) {
+fn encode_d10(p: &[u16; 256], out: &mut Vec<u8>)
+    ensures { length out.new ≡ length out.old + 320 }
+{
     let mut i: usize = 0;
     while i < 253 {
         let c0 = compress_u16(p[i], 10);
@@ -299,7 +303,9 @@ fn decode_d10(src: &[u8], off: usize) -> [u16; 256] {
 }
 
 #[partial]
-fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>) {
+fn encode_d4(p: &[u16; 256], out: &mut Vec<u8>)
+    ensures { length out.new ≡ length out.old + 128 }
+{
     let mut i: usize = 0;
     while i < 255 {
         let c0 = (compress_u16(p[i], 4) & 0xff) as u8;
@@ -326,7 +332,9 @@ fn decode_d4(src: &[u8], off: usize) -> [u16; 256] {
 }
 
 #[partial]
-fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>> {
+fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>>
+    ensures { (length ek.now ≢ 1184 → result ≡ None) × ((ct : _) → result ≡ Some ct → length ct ≡ 1088) }
+{
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let t0 = decode_12_checked(ek, 0, true)?;
     let t1 = decode_12_checked(ek, 384, true)?;
@@ -373,8 +381,13 @@ fn kpke_encrypt(ek: &[u8], m: &[u8; 32], r: &[u8; 32]) -> Option<Vec<u8>> {
 /// FIPS 203 ML-KEM-768 key generation from `(d, z)` -> `(ek: 1184B, dk: 2400B)`.
 #[partial]
 pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>)
-    ensures ek_len { length result.0 ≡ 1184 }
-    ensures dk_len { length result.1 ≡ 2400 }
+    ensures exact {
+        (length result.0 ≡ 1184) × (length result.1 ≡ 2400)
+        × (drop 1152 result.0 ≡ take 32 (specs.sha3_512 (d.now ++ (3 ∷ []))))
+        × (take 1184 (drop 1152 result.1) ≡ result.0)
+        × (take 32 (drop 2336 result.1) ≡ specs.sha3_256 result.0)
+        × (drop 2368 result.1 ≡ z.now)
+    }
 {
     let mut g_in = [0u8; 33];
     g_in[..32].copy_from_slice(d);
@@ -415,7 +428,10 @@ pub fn mlkem768_keygen(d: &[u8; 32], z: &[u8; 32]) -> (Vec<u8>, Vec<u8>)
 /// Validates FIPS 203 §7.2 modulus check (`all ek coefficients < 3329`).
 #[partial]
 pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)>
-    ensures { length ek.now ≢ 1184 → result ≡ None }
+    ensures exact {
+        (length ek.now ≢ 1184 → result ≡ None)
+        × ((k : _) → (ct : _) → result ≡ Some (k, ct) → (length ek.now ≡ 1184) × (length ct ≡ 1088) × (k ≡ take 32 (specs.sha3_512 (m.now ++ specs.sha3_256 ek.now))))
+    }
 {
     if ek.len() != MLKEM768_EK_LEN { return None; }
     let h = sha3_256(ek);
@@ -432,8 +448,12 @@ pub fn mlkem768_encaps(ek: &[u8], m: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)>
 /// FIPS 203 ML-KEM-768 decapsulation with constant-time implicit rejection.
 #[partial]
 pub fn mlkem768_decaps(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]>
-    ensures dk_len { length dk.now ≢ 2400 → result ≡ None }
-    ensures ct_len { length ct.now ≢ 1088 → result ≡ None }
+    ensures exact {
+        ((length dk.now ≢ 2400 ⊎ length ct.now ≢ 1088) → result ≡ None)
+        × ((ss : _) → result ≡ Some ss → (length dk.now ≡ 2400) × (length ct.now ≡ 1088)
+            × ((ss ≡ specs.shake256 (drop 2368 dk.now ++ ct.now) 32)
+               ⊎ ((mp : _) × (length mp ≡ 32) × (ss ≡ take 32 (specs.sha3_512 (mp ++ take 32 (drop 2336 dk.now)))))))
+    }
 {
     if dk.len() != MLKEM768_DK_LEN || ct.len() != MLKEM768_CT_LEN { return None; }
     let s0 = decode_12_checked(dk, 0, false)?;
@@ -486,8 +506,11 @@ pub fn x25519mlkem768_client_keygen(
     z: &[u8; 32],
     x_priv: &[u8; 32],
 ) -> (Vec<u8>, Vec<u8>)
-    ensures share_len { length result.0 ≡ 1216 }
-    ensures dk_len { length result.1 ≡ 2400 }
+    ensures exact {
+        (length result.0 ≡ 1216) × (length result.1 ≡ 2400)
+        × (drop 1184 result.0 ≡ specs.public_key x_priv.now)
+        × (take 1184 result.0 ≡ take 1184 (drop 1152 result.1))
+    }
 {
     let (ek, dk) = mlkem768_keygen(d, z);
     let x_pub = x25519_public_key(x_priv);
@@ -505,7 +528,14 @@ pub fn x25519mlkem768_server_encaps(
     kem_coin: &[u8; 32],
     x_priv: &[u8; 32],
 ) -> Option<(Vec<u8>, [u8; 64])>
-    ensures { length client_share.now ≢ 1216 → result ≡ None }
+    ensures exact {
+        (length client_share.now ≢ 1216 → result ≡ None)
+        × ((sh : _) → (ss : _) → result ≡ Some (sh, ss) →
+            (length client_share.now ≡ 1216) × (length sh ≡ 1120)
+            × (drop 1088 sh ≡ specs.public_key x_priv.now)
+            × (take 32 ss ≡ take 32 (specs.sha3_512 (kem_coin.now ++ specs.sha3_256 (take 1184 client_share.now))))
+            × (Some (drop 32 ss) ≡ specs.checked x_priv.now (drop 1184 client_share.now)))
+    }
 {
     if client_share.len() != X25519MLKEM768_CLIENT_SHARE_LEN { return None; }
     let (ss_kem, ct) = mlkem768_encaps(&client_share[..MLKEM768_EK_LEN], kem_coin)?;
@@ -530,8 +560,12 @@ pub fn x25519mlkem768_client_decaps(
     x_priv: &[u8; 32],
     server_share: &[u8],
 ) -> Option<[u8; 64]>
-    ensures share_len { length server_share.now ≢ 1120 → result ≡ None }
-    ensures dk_len { length dk.now ≢ 2400 → result ≡ None }
+    ensures exact {
+        ((length server_share.now ≢ 1120 ⊎ length dk.now ≢ 2400) → result ≡ None)
+        × ((ss : _) → result ≡ Some ss →
+            (length server_share.now ≡ 1120) × (length dk.now ≡ 2400)
+            × (Some (drop 32 ss) ≡ specs.checked x_priv.now (drop 1088 server_share.now)))
+    }
 {
     if server_share.len() != X25519MLKEM768_SERVER_SHARE_LEN { return None; }
     let ss_kem = mlkem768_decaps(dk, &server_share[..MLKEM768_CT_LEN])?;

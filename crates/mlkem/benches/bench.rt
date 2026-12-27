@@ -1,0 +1,61 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_mlkem::{
+    mlkem768_decaps, mlkem768_encaps, mlkem768_keygen, sha3_256, shake256,
+    x25519mlkem768_client_decaps, x25519mlkem768_client_keygen, x25519mlkem768_server_encaps,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let mut msg = [0x42u8; 64];
+    let hn: u64 = 5_000;
+    let t0 = Instant::now();
+    let mut acc: u8 = 0;
+    let mut i: u64 = 0;
+    while i < hn {
+        msg[0] = (i as u8) ^ acc;
+        let d = sha3_256(&msg);
+        let x = shake256(&d, 32);
+        acc ^= x[0];
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / hn;
+    println!("BENCH sha3_256_and_shake256 {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let kn: u64 = 20;
+    let mut d = [0x11u8; 32];
+    let z = [0x22u8; 32];
+    let m = [0x33u8; 32];
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < kn {
+        d[0] = (j as u8) ^ acc;
+        let (ek, dk) = mlkem768_keygen(&d, &z);
+        let Some((ss1, ct)) = mlkem768_encaps(ek.as_slice(), &m) else { panic!("mlkem768_encaps failed"); };
+        let Some(ss2) = mlkem768_decaps(dk.as_slice(), ct.as_slice()) else { panic!("mlkem768_decaps failed"); };
+        assert_eq!(ss1, ss2);
+        acc ^= ss1[0] ^ ss2[31];
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / kn;
+    println!("BENCH mlkem768_full_exchange {}", if ns2 == 0 { 1 } else { ns2 });
+
+    let x_c = [0x66u8; 32];
+    let x_s = [0x88u8; 32];
+    let t2 = Instant::now();
+    let mut k: u64 = 0;
+    while k < kn {
+        d[1] = (k as u8) ^ acc;
+        let (c_share, dk) = x25519mlkem768_client_keygen(&d, &z, &x_c);
+        let Some((s_share, ss_s)) = x25519mlkem768_server_encaps(c_share.as_slice(), &m, &x_s) else { panic!("hybrid_encaps failed"); };
+        let Some(ss_c) = x25519mlkem768_client_decaps(dk.as_slice(), &x_c, s_share.as_slice()) else { panic!("hybrid_decaps failed"); };
+        assert_eq!(ss_s, ss_c);
+        acc ^= ss_s[0] ^ ss_c[63];
+        k += 1;
+    }
+    let ns3 = (t2.elapsed().as_nanos() as u64) / kn;
+    println!("BENCH x25519mlkem768_hybrid {}", if ns3 == 0 { 1 } else { ns3 });
+    if acc == 0xff { println!("{}", acc); }
+}

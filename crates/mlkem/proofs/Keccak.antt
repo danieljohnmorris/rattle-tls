@@ -1,0 +1,405 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Keccak {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.rattle_tls_mlkem.crate.needs {𝓁} as needs
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, ap₂, subst, sym
+from std.List use append_assoc, append-nil
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_or, bit_xor, length, take, drop, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some
+from native.List use
+    get_or, get_elem?, set, replicate, length-replicate, lengths, elements
+from native.Bits use bit_and-two-pow-sub-one
+from native.Nat use add-div_right, div-add-mod', div-eq_of_lt-le
+from Rattle.rattle_tls_mlkem.specs use
+    RC, RHO, PI, bit_not64, rotl64, theta_c, theta_d, theta_apply, rho_pi_steps, chi_steps, keccak_round, keccak_rounds, keccak_f1600,
+    eff_rate, xor_bytes, absorb_blocks, pad_state, squeeze_bytes, squeeze_blocks, sponge, sha3_256, sha3_512
+
+pub elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+and63 : (n : ℕ) → bit_and n 63 ≡ n % 64
+and63 n = bit_and-two-pow-sub-one 6 n
+
+and255 : (n : ℕ) → bit_and n 255 ≡ n % 256
+and255 n = bit_and-two-pow-sub-one 8 n
+
+pub length-squeeze_bytes : (st : List ℕ) (b : ℕ) → length (squeeze_bytes st b) ≡ b
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_bytes
+length-squeeze_bytes st zero = refl
+length-squeeze_bytes st (suc b) = grind (lengths, length-squeeze_bytes st b)
+
+pub length-squeeze_blocks : (st : List ℕ) (r out_len k : ℕ) → 0 < r
+    → length (squeeze_blocks st r out_len k).0 ≡ cond (ltb (k * r) out_len) (k * r) out_len
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_blocks
+length-squeeze_blocks st r out_len zero hr = grind
+length-squeeze_blocks st r out_len (suc k) hr =
+    let ih = length-squeeze_blocks st r out_len k hr in
+    let p = squeeze_blocks st r out_len k in
+    let rem = out_len - length p.0 in
+    let take_b = cond (ltb rem r) rem r in
+    grind (ih, lengths, length-squeeze_bytes p.1 take_b, hr)
+
+pub length-sponge : (input : List ℕ) (rate domain out_len : ℕ) → length (sponge input rate domain out_len) ≡ out_len
+length-sponge input rate domain out_len =
+    let r = eff_rate rate in
+    let hr : 0 < r = grind in
+    let sblk = cond (eqb out_len 0) 0 ((out_len + r - 1) / r) in
+    let st0 = absorb_blocks (replicate 25 0) input r (length input / r) in
+    let rem = length input - (length input / r) * r in
+    let st1 = xor_bytes st0 input ((length input / r) * r) rem in
+    let st2 = pad_state st1 rem r domain in
+    let p = length-squeeze_blocks st2 r out_len sblk hr in
+    grind (p, hr)
+
+-- ---- keccak_theta_c
+pub keccak-keccak_theta_c-loop-x-init : needs.keccak-keccak_theta_c-loop-x-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_c
+keccak-keccak_theta_c-loop-x-init k = (omega, refl)
+
+pub keccak-keccak_theta_c-loop-x-preserved : needs.keccak-keccak_theta_c-loop-x-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_c
+keccak-keccak_theta_c-loop-x-preserved k =
+    let x = k.loop-x.x in
+    let st = k.args.st.now in
+    let inv = k.loop-x.invariant in
+    let g0 = elem-get st x _ 0 k.element-st.is in
+    let g1 = elem-get st (x + 5) _ 0 k.element-st-2.is in
+    let g2 = elem-get st (x + 10) _ 0 k.element-st-3.is in
+    let g3 = elem-get st (x + 15) _ 0 k.element-st-4.is in
+    let g4 = elem-get st (x + 20) _ 0 k.element-st-5.is in
+    (omega only (k.loop-x-test.is, k.x.is),
+     grind (inv.1, g0, g1, g2, g3, g4) ∙ ap (theta_c st) {x = suc x} {y = k.x.result} (omega only (k.x.is)))
+
+pub keccak-keccak_theta_c-returns : needs.keccak-keccak_theta_c-returns-goal
+keccak-keccak_theta_c-returns k =
+    let x5 : k.loop-x.x ≡ 5 = omega only (k.loop-x.invariant.0, k.loop-x-test.is) in
+    k.loop-x.invariant.1 ∙ ap (theta_c k.args.st.now) x5
+
+-- ---- keccak_theta_d
+pub keccak-keccak_theta_d-loop-x-init : needs.keccak-keccak_theta_d-loop-x-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_d
+keccak-keccak_theta_d-loop-x-init k = (omega, refl)
+
+pub keccak-keccak_theta_d-loop-x-preserved : needs.keccak-keccak_theta_d-loop-x-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_d
+keccak-keccak_theta_d-loop-x-preserved k =
+    let x = k.loop-x.x in
+    let c = k.args.c.now in
+    let inv = k.loop-x.invariant in
+    let g0 = elem-get c ((x + 4) % 5) _ 0 k.element-c.is in
+    let g1 = elem-get c ((x + 1) % 5) _ 0 k.element-c-2.is in
+    (omega only (k.loop-x-test.is, k.x.is),
+     grind (inv.1, g0, g1, k.rotate_left.ensures.value) ∙ ap (theta_d c) {x = suc x} {y = k.x.result} (omega only (k.x.is)))
+
+pub keccak-keccak_theta_d-returns : needs.keccak-keccak_theta_d-returns-goal
+keccak-keccak_theta_d-returns k =
+    let x5 : k.loop-x.x ≡ 5 = omega only (k.loop-x.invariant.0, k.loop-x-test.is) in
+    k.loop-x.invariant.1 ∙ ap (theta_d k.args.c.now) x5
+
+-- ---- keccak_theta
+pub keccak-keccak_theta-loop-i-init : needs.keccak-keccak_theta-loop-i-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_apply
+keccak-keccak_theta-loop-i-init k = (omega, refl)
+
+pub keccak-keccak_theta-loop-i-preserved : needs.keccak-keccak_theta-loop-i-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.theta_apply
+keccak-keccak_theta-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let inv = k.loop-i.invariant in
+    let gs = elem-get k.loop-i.st i _ 0 k.element-st.is in
+    let gd = elem-get k.keccak_theta_d-d.result (i % 5) _ 0 k.element-d.is in
+    (omega only (k.loop-i-test.is, k.i.is),
+     grind (inv.1, gs, gd) ∙ ap (theta_apply k.args.st.old k.keccak_theta_d-d.result) {x = suc i} {y = k.i.result} (omega only (k.i.is)))
+
+pub keccak-keccak_theta-returns : needs.keccak-keccak_theta-returns-goal
+keccak-keccak_theta-returns k =
+    let i25 : k.loop-i.i ≡ 25 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    grind (k.end-st, k.loop-i.invariant.1, i25, k.keccak_theta_c-c.ensures.value, k.keccak_theta_d-d.ensures.value)
+
+-- ---- keccak_rho_pi
+pub keccak-keccak_rho_pi-loop-k-init : needs.keccak-keccak_rho_pi-loop-k-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.rho_pi_steps
+keccak-keccak_rho_pi-loop-k-init k =
+    (omega, grind (elem-get k.args.st.old 1 _ 0 k.element-st.is))
+
+pub keccak-keccak_rho_pi-loop-k-preserved : needs.keccak-keccak_rho_pi-loop-k-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.rho_pi_steps
+keccak-keccak_rho_pi-loop-k-preserved k =
+    let idx = k.loop-k.k in
+    let inv = k.loop-k.invariant in
+    let j_is : get_elem? PI idx ≡ Some k.element-value.value = k.element-value.is in
+    let j_eq : k.element-value.value ≡ get_or PI idx 0 = sym (elem-get PI idx _ 0 j_is) in
+    (omega only (k.loop-k-test.is, k.k.is),
+     elim k.if-j-lt25.branch [
+         inl way ↦
+           let r_is : get_elem? RHO idx ≡ Some way.element-value-2.value = way.element-value-2.is in
+           let r_eq : way.element-value-2.value ≡ get_or RHO idx 0 = sym (elem-get RHO idx _ 0 r_is) in
+           let tmp_eq = elem-get k.loop-k.st k.element-value.value _ 0 way.element-st-2.is in
+           grind (inv.1, j_eq, r_eq, tmp_eq, way.if-j-lt25.is, way.rotate_left-st.ensures.value, way.cur-is, way.st-is)
+           ∙ ap (rho_pi_steps k.args.st.old) {x = suc idx} {y = k.k.result} (omega only (k.k.is))
+       | inr way ↦
+           grind (inv.1, j_eq, way.if-j-lt25.is, way.cur-is, way.st-is)
+           ∙ ap (rho_pi_steps k.args.st.old) {x = suc idx} {y = k.k.result} (omega only (k.k.is))
+     ])
+
+pub keccak-keccak_rho_pi-returns : needs.keccak-keccak_rho_pi-returns-goal
+keccak-keccak_rho_pi-returns k =
+    let k24 : k.loop-k.k ≡ 24 = omega only (k.loop-k.invariant.0, k.loop-k-test.is) in
+    grind (k.end-st, k.loop-k.invariant.1, k24)
+
+-- ---- keccak_chi
+pub keccak-keccak_chi-loop-row-init : needs.keccak-keccak_chi-loop-row-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.chi_steps
+keccak-keccak_chi-loop-row-init k = (omega, omega, refl)
+
+pub keccak-keccak_chi-loop-row-preserved : needs.keccak-keccak_chi-loop-row-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.chi_steps
+keccak-keccak_chi-loop-row-preserved k =
+    let row = k.loop-row.row in
+    let inv = k.loop-row.invariant in
+    let q = row / 5 in
+    let row_eq : q * 5 ≡ row = omega only (inv.1) in
+    let next : k.saturating_add-row.result ≡ row + 5 = grind (k.saturating_add-row.ensures.value, k.loop-row-test.is, k.target-width) in
+    let next_q : k.saturating_add-row.result / 5 ≡ suc q = omega only (inv.1, next) in
+    let g0 = elem-get k.loop-row.st row _ 0 k.element-st.is in
+    let g1 = elem-get k.loop-row.st (row + 1) _ 0 k.element-st-2.is in
+    let g2 = elem-get k.loop-row.st (row + 2) _ 0 k.element-st-3.is in
+    let g3 = elem-get k.loop-row.st (row + 3) _ 0 k.element-st-4.is in
+    let g4 = elem-get k.loop-row.st (row + 4) _ 0 k.element-st-5.is in
+    (omega only (inv.0, inv.1, k.loop-row-test.is, next),
+     omega only (inv.1, next),
+     grind (inv.2, row_eq, g0, g1, g2, g3, g4) ∙ ap (chi_steps k.args.st.old) (sym next_q))
+
+pub keccak-keccak_chi-returns : needs.keccak-keccak_chi-returns-goal
+keccak-keccak_chi-returns k =
+    let inv = k.loop-row.invariant in
+    let r25 : k.loop-row.row / 5 ≡ 5 = omega only (inv.0, inv.1, k.loop-row-test.is) in
+    k.end-st ∙ inv.2 ∙ ap (chi_steps k.args.st.old) r25
+
+-- ---- keccak_f1600
+pub keccak-keccak_f1600-loop-r-init : needs.keccak-keccak_f1600-loop-r-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.keccak_rounds
+keccak-keccak_f1600-loop-r-init k = (omega, refl)
+
+pub keccak-keccak_f1600-loop-r-preserved : needs.keccak-keccak_f1600-loop-r-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.keccak_rounds
+keccak-keccak_f1600-loop-r-preserved k =
+    let r = k.loop-r.r in
+    let inv = k.loop-r.invariant in
+    let rc_is : get_elem? RC r ≡ Some k.element-value.value = k.element-value.is in
+    let rc_eq : k.element-value.value ≡ get_or RC r 0 = sym (elem-get RC r _ 0 rc_is) in
+    let s0 = elem-get k.borrow-keccak_chi.new 0 _ 0 k.element-st.is in
+    (omega only (k.loop-r-test.is, k.r.is),
+     grind (inv.1, k.keccak_theta.ensures.value, k.keccak_rho_pi.ensures.value, k.keccak_chi.ensures.value, rc_eq, s0)
+     ∙ ap (keccak_rounds k.args.st.old) {x = suc r} {y = k.r.result} (omega only (k.r.is)))
+
+pub keccak-keccak_f1600-returns-clause-exact : needs.keccak-keccak_f1600-returns-clause-exact-goal
+keccak-keccak_f1600-returns-clause-exact k =
+    let r24 : k.loop-r.r ≡ 24 = omega only (k.loop-r.invariant.0, k.loop-r-test.is) in
+    k.end-st ∙ k.loop-r.invariant.1 ∙ ap (keccak_rounds k.args.st.old) r24
+
+-- ---- absorb_chunk
+pub keccak-absorb_chunk-loop-i-init : needs.keccak-absorb_chunk-loop-i-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.xor_bytes
+keccak-absorb_chunk-loop-i-init k = (omega, refl)
+
+pub keccak-absorb_chunk-loop-i-preserved : needs.keccak-absorb_chunk-loop-i-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.xor_bytes
+keccak-absorb_chunk-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let inv = k.loop-i.invariant in
+    let sh_eq : bit_and ((i % 8) * 8) 63 ≡ (i % 8) * 8 = and63 ((i % 8) * 8) ∙ omega only in
+    (omega only (k.loop-i-test.is, k.i.is),
+     elim k.after-if-lane-lt25.branch [
+         inl way ↦
+           let idx_eq : k.saturating_add-idx.result ≡ k.args.pos + i =
+               grind (k.saturating_add-idx.ensures.value, way.if-idx-len.is, way.len.ensures.value, k.ranges.input-length, k.target-width) in
+           let gi = elem-get k.args.input.now k.saturating_add-idx.result _ 0 way.element-input.is in
+           let gs = elem-get k.loop-i.st k.lane.result _ 0 way.element-st.is in
+           grind (inv.1, sh_eq, idx_eq, gi, gs, k.lane.is, way.if-lane-lt25.is, way.if-idx-len.is, way.len.ensures.value, way.st-is)
+           ∙ ap (xor_bytes k.args.st.old k.args.input.now k.args.pos) {x = suc i} {y = k.i.result} (omega only (k.i.is))
+       | inr way ↦
+           grind (inv.1, sh_eq, k.lane.is, k.saturating_add-idx.ensures.value, k.ranges.input-length, k.target-width, way.st-is, way)
+           ∙ ap (xor_bytes k.args.st.old k.args.input.now k.args.pos) {x = suc i} {y = k.i.result} (omega only (k.i.is))
+     ])
+
+pub keccak-absorb_chunk-returns : needs.keccak-absorb_chunk-returns-goal
+keccak-absorb_chunk-returns k =
+    let ieq : k.loop-i.i ≡ k.args.count = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    k.end-st ∙ k.loop-i.invariant.1 ∙ ap (xor_bytes k.args.st.old k.args.input.now k.args.pos) ieq
+
+-- ---- squeeze_chunk
+pub keccak-squeeze_chunk-loop-b-init : needs.keccak-squeeze_chunk-loop-b-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_bytes
+keccak-squeeze_chunk-loop-b-init k = (omega, sym (append-nil k.args.out.old))
+
+pub keccak-squeeze_chunk-loop-b-preserved : needs.keccak-squeeze_chunk-loop-b-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_bytes
+keccak-squeeze_chunk-loop-b-preserved k =
+    let b = k.loop-b.b in
+    let inv = k.loop-b.invariant in
+    let sh_eq : bit_and ((b % 8) * 8) 63 ≡ (b % 8) * 8 = and63 ((b % 8) * 8) ∙ omega only in
+    let v_eq : k.if-lane-lt25.v ≡ cond (ltb (b / 8) 25) ((get_or k.args.st.now (b / 8) 0 / 2 ^ ((b % 8) * 8)) % 256) 0 =
+        elim k.if-lane-lt25.branch [
+            inl way ↦
+              let gs = elem-get k.args.st.now k.lane.result _ 0 way.element-st.is in
+              grind (way.if-lane-lt25.is, way.v-is, k.lane.is, gs, sh_eq, and255 (way.element-st.value / 2 ^ ((b % 8) * 8)))
+          | inr way ↦ grind (way.if-lane-lt25.is, way.v-is, k.lane.is)
+        ] in
+    (omega only (k.loop-b-test.is, k.b.is),
+     grind (k.push.ensures.value, inv.1, v_eq, append_assoc k.args.out.old (squeeze_bytes k.args.st.now b) (k.if-lane-lt25.v ∷ []))
+     ∙ ap (λ n. k.args.out.old ++ squeeze_bytes k.args.st.now n) {x = suc b} {y = k.b.result} (omega only (k.b.is)))
+
+pub keccak-squeeze_chunk-returns : needs.keccak-squeeze_chunk-returns-goal
+keccak-squeeze_chunk-returns k =
+    let beq : k.loop-b.b ≡ k.args.count = omega only (k.loop-b.invariant.0, k.loop-b-test.is) in
+    k.end-out ∙ k.loop-b.invariant.1 ∙ ap (λ n. k.args.out.old ++ squeeze_bytes k.args.st.now n) beq
+
+-- ---- sponge
+pub keccak-sponge-loop-pos-init : needs.keccak-sponge-loop-pos-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.absorb_blocks
+keccak-sponge-loop-pos-init k =
+    let hr : 0 < k.after-if-rate-eq0.r = grind (k.after-if-rate-eq0.branch) in
+    (omega, omega only (hr), grind (hr))
+
+pub keccak-sponge-loop-pos-preserved : needs.keccak-sponge-loop-pos-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.absorb_blocks
+keccak-sponge-loop-pos-preserved k =
+    let inv = k.loop-pos.invariant in
+    let r = k.after-if-rate-eq0.r in
+    let hr : 0 < r = grind (k.after-if-rate-eq0.branch) in
+    let le : k.loop-pos.pos + r ≤ length k.args.input.now = grind (k.loop-pos-test.is, k.saturating_add.ensures.value, k.len.ensures.value, k.ranges.input-length, k.target-width) in
+    let next : k.saturating_add-pos.result ≡ k.loop-pos.pos + r = grind (k.saturating_add-pos.ensures.value, le, k.ranges.input-length, k.target-width) in
+    let q = k.loop-pos.pos / r in
+    let pos_eq : q * r ≡ k.loop-pos.pos = grind (div-add-mod' k.loop-pos.pos r, inv.1) in
+    let next_q : k.saturating_add-pos.result / r ≡ suc q = grind (next, add-div_right k.loop-pos.pos hr) in
+    let next_mod : k.saturating_add-pos.result % r ≡ 0 = grind (div-add-mod' k.saturating_add-pos.result r, next, next_q, pos_eq) in
+    (omega only (le, next),
+     next_mod,
+     grind (inv.2, pos_eq, k.absorb_chunk.ensures.value, k.keccak_f1600.ensures.exact) ∙ ap (absorb_blocks (replicate 25 0) k.args.input.now r) (sym next_q))
+
+pub keccak-sponge-loop-out-init : needs.keccak-sponge-loop-out-init-goal
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_blocks
+keccak-sponge-loop-out-init k =
+    let hr : 0 < k.after-if-rate-eq0.r = grind (k.after-if-rate-eq0.branch) in
+    (grind (k.with_capacity-out.ensures.value),
+     inr (grind (k.with_capacity-out.ensures.value, hr)),
+     grind (k.with_capacity-out.ensures.value, hr))
+
+pub keccak-sponge-loop-out-preserved : needs.keccak-sponge-loop-out-preserved-goal
+unfolding Rattle.rattle_tls_mlkem.specs.squeeze_blocks
+keccak-sponge-loop-out-preserved k =
+    let inv = k.loop-out.invariant in
+    let r = k.after-if-rate-eq0.r in
+    let hr : 0 < r = grind (k.after-if-rate-eq0.branch) in
+    let lt : length k.loop-out.out < k.args.out_len = grind (k.loop-out-test.is, k.len-3.ensures.value) in
+    let mod0 : length k.loop-out.out % r ≡ 0 = elim inv.1 [ inl eq ↦ absurd (omega only (eq, lt)) | inr m ↦ m ] in
+    let q = length k.loop-out.out / r in
+    let len_eq : q * r ≡ length k.loop-out.out = grind (div-add-mod' (length k.loop-out.out) r, mod0) in
+    let q_eq : (length k.loop-out.out + r - 1) / r ≡ q =
+        div-eq_of_lt-le r (grind (len_eq, hr)) (grind (len_eq, hr)) in
+    let need_eq : k.saturating_sub-need.result ≡ k.args.out_len - length k.loop-out.out = grind (k.saturating_sub-need.ensures.value, k.len-4.ensures.value) in
+    let chunk_eq : k.if-need-r.chunk ≡ cond (ltb (k.args.out_len - length k.loop-out.out) r) (k.args.out_len - length k.loop-out.out) r =
+        grind (k.if-need-r.branch, need_eq) in
+    let out1_len : length k.borrow-squeeze_chunk.new ≡ length k.loop-out.out + k.if-need-r.chunk =
+        grind (k.squeeze_chunk.ensures.value, lengths, length-squeeze_bytes k.loop-out.st k.if-need-r.chunk) in
+    let next_q : (length k.borrow-squeeze_chunk.new + r - 1) / r ≡ suc q =
+        div-eq_of_lt-le r (grind (len_eq, hr, lt, out1_len, chunk_eq)) (grind (len_eq, hr, lt, out1_len, chunk_eq)) in
+    let next_mod : (length k.borrow-squeeze_chunk.new ≡ k.args.out_len) ⊎ (length k.borrow-squeeze_chunk.new % r ≡ 0) =
+        elim k.if-need-r.branch [
+            inl way ↦ inl (grind (way.if-need-r.is, way.chunk-is, need_eq, out1_len, lt))
+          | inr way ↦
+              let m1 : length k.borrow-squeeze_chunk.new ≡ (q + 1) * r = grind (way.chunk-is, out1_len, len_eq) in
+              let d1 : length k.borrow-squeeze_chunk.new / r ≡ q + 1 = div-eq_of_lt-le r (grind (m1, hr)) (grind (m1, hr)) in
+              inr (grind (div-add-mod' (length k.borrow-squeeze_chunk.new) r, m1, d1))
+        ] in
+    (grind (lt, out1_len, chunk_eq),
+     next_mod,
+     grind (inv.2, q_eq, chunk_eq, k.squeeze_chunk.ensures.value, k.if-len-out_len.branch, k.len-5.ensures.value, out1_len)
+     ∙ ap (squeeze_blocks k.borrow-keccak_f1600-2.new r k.args.out_len) (sym next_q))
+
+pub keccak-sponge-returns-clause-exact : needs.keccak-sponge-returns-clause-exact-goal
+keccak-sponge-returns-clause-exact k =
+    let inv_p = k.loop-pos.invariant in
+    let inv_o = k.loop-out.invariant in
+    let r = k.after-if-rate-eq0.r in
+    let hr : 0 < r = grind (k.after-if-rate-eq0.branch) in
+    let r_eq : r ≡ eff_rate k.args.rate = grind (k.after-if-rate-eq0.branch) in
+    let pos_eq : (k.loop-pos.pos / r) * r ≡ k.loop-pos.pos = grind (div-add-mod' k.loop-pos.pos r, inv_p.1) in
+    let lt_next : length k.args.input.now < k.loop-pos.pos + r =
+        grind (k.loop-pos-test.is, k.saturating_add.ensures.value, k.len.ensures.value, k.ranges.input-length, k.target-width) in
+    let pos_div : k.loop-pos.pos / r ≡ length k.args.input.now / r =
+        sym (div-eq_of_lt-le r (grind (pos_eq, inv_p.0)) (grind (pos_eq, lt_next))) in
+    let rem_eq : k.saturating_sub-rem.result ≡ length k.args.input.now - k.loop-pos.pos =
+        grind (k.saturating_sub-rem.ensures.value, k.len-2.ensures.value) in
+    let take_eq : k.if-rem-r.take_rem ≡ length k.args.input.now - k.loop-pos.pos =
+        grind (k.if-rem-r.branch, rem_eq, lt_next) in
+    let st_rem_eq : k.borrow-absorb_chunk-2.new ≡ xor_bytes (absorb_blocks (replicate 25 0) k.args.input.now r (length k.args.input.now / r)) k.args.input.now ((length k.args.input.now / r) * r) (length k.args.input.now - (length k.args.input.now / r) * r) =
+        grind (k.absorb_chunk-2.ensures.value, inv_p.2, pos_eq, pos_div, take_eq) in
+    let s1_eq : k.if-rem-r-2.st ≡ cond (ltb k.saturating_sub-rem.result r)
+          (cond (ltb (k.saturating_sub-rem.result / 8) 25)
+            (set k.borrow-absorb_chunk-2.new (k.saturating_sub-rem.result / 8)
+              (bit_xor (get_or k.borrow-absorb_chunk-2.new (k.saturating_sub-rem.result / 8) 0)
+                ((k.args.domain * 2 ^ ((k.saturating_sub-rem.result % 8) * 8)) % 2 ^ 64)))
+            k.borrow-absorb_chunk-2.new)
+          k.borrow-absorb_chunk-2.new =
+        elim k.if-rem-r-2.branch [
+            inl way ↦
+              let sh : bit_and ((k.saturating_sub-rem.result % 8) * 8) 63 ≡ (k.saturating_sub-rem.result % 8) * 8 =
+                  and63 ((k.saturating_sub-rem.result % 8) * 8) ∙ omega only in
+              elim way.if-lane-lt25.branch [
+                  inl w2 ↦
+                    let gs = elem-get k.borrow-absorb_chunk-2.new way.lane.result _ 0 w2.element-st.is in
+                    grind (way.if-rem-r-2.is, way.lane.is, way.shift.is, sh, w2.if-lane-lt25.is, w2.st-is, way.st-is, gs)
+                | inr w2 ↦ grind (way.if-rem-r-2.is, way.lane.is, w2.if-lane-lt25.is, w2.st-is, way.st-is)
+              ]
+          | inr way ↦ grind (way.if-rem-r-2.is, way.st-is)
+        ] in
+    let last_eq : k.saturating_sub-last.result ≡ r - 1 = grind (k.saturating_sub-last.ensures.value) in
+    let lsh : bit_and ((k.saturating_sub-last.result % 8) * 8) 63 ≡ (k.saturating_sub-last.result % 8) * 8 =
+        and63 ((k.saturating_sub-last.result % 8) * 8) ∙ omega only in
+    let s2_eq : k.if-llane-lt25.st ≡ cond (ltb (k.saturating_sub-last.result / 8) 25)
+          (set k.if-rem-r-2.st (k.saturating_sub-last.result / 8)
+            (bit_xor (get_or k.if-rem-r-2.st (k.saturating_sub-last.result / 8) 0)
+              ((128 * 2 ^ ((k.saturating_sub-last.result % 8) * 8)) % 2 ^ 64)))
+          k.if-rem-r-2.st =
+        elim k.if-llane-lt25.branch [
+            inl way ↦
+              let gs = elem-get k.if-rem-r-2.st k.llane.result _ 0 way.element-st.is in
+              grind (way.if-llane-lt25.is, way.st-is, k.llane.is, k.lshift.is, lsh, gs)
+          | inr way ↦ grind (way.if-llane-lt25.is, way.st-is, k.llane.is)
+        ] in
+    let out_eq : length k.loop-out.out ≡ k.args.out_len = grind (inv_o.0, k.loop-out-test.is, k.len-3.ensures.value) in
+    let pad_eq : k.borrow-keccak_f1600-2.new ≡ pad_state (xor_bytes (absorb_blocks (replicate 25 0) k.args.input.now r (length k.args.input.now / r)) k.args.input.now ((length k.args.input.now / r) * r) (length k.args.input.now - (length k.args.input.now / r) * r)) (length k.args.input.now - (length k.args.input.now / r) * r) r k.args.domain =
+        grind (k.keccak_f1600-2.ensures.exact, s2_eq, s1_eq, st_rem_eq, rem_eq, pos_eq, pos_div, last_eq) in
+    grind (inv_o.2, out_eq, pad_eq, r_eq)
+
+-- ---- sha3_256 & sha3_512
+pub keccak-sha3_256-returns-clause-exact : needs.keccak-sha3_256-returns-clause-exact-goal
+keccak-sha3_256-returns-clause-exact k =
+    let ls : length k.sponge-v.result ≡ 32 = ap length k.sponge-v.ensures.exact ∙ length-sponge k.args.input.now 136 6 32 in
+    elim k.if-len-ge32.branch [
+        inl way ↦ grind (way.out-is, way.copy_from_slice.ensures.value, way.index.ensures.value, k.sponge-v.ensures.exact, ls, native.List.take-length k.sponge-v.result)
+      | inr way ↦ absurd (grind (way.if-len-ge32.is, k.len.ensures.value, ls))
+    ]
+
+pub keccak-sha3_512-returns-clause-exact : needs.keccak-sha3_512-returns-clause-exact-goal
+keccak-sha3_512-returns-clause-exact k =
+    let ls : length k.sponge-v.result ≡ 64 = ap length k.sponge-v.ensures.exact ∙ length-sponge k.args.input.now 72 6 64 in
+    elim k.if-len-ge64.branch [
+        inl way ↦ grind (way.out-is, way.copy_from_slice.ensures.value, way.index.ensures.value, k.sponge-v.ensures.exact, ls, native.List.take-length k.sponge-v.result)
+      | inr way ↦ absurd (grind (way.if-len-ge64.is, k.len.ensures.value, ls))
+    ]
+
+pub keccak-shake128-returns-clause-exact : needs.keccak-shake128-returns-clause-exact-goal
+keccak-shake128-returns-clause-exact k = k.sponge.ensures.exact
+
+pub keccak-shake256-returns-clause-exact : needs.keccak-shake256-returns-clause-exact-goal
+keccak-shake256-returns-clause-exact k = k.sponge.ensures.exact
