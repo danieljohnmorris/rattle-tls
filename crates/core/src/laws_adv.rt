@@ -33,7 +33,9 @@ pub fn cipher_hash_alg(cipher: u16) -> u8
 
 #[total]
 pub fn mtls_server_can_connect(require_client_auth: u8, client_cert_ok: u8, client_cv_ok: u8, client_fin_ok: u8) -> u8
-    requires flags_bool { (require_client_auth ≤ 1) × (client_cert_ok ≤ 1) × (client_cv_ok ≤ 1) × (client_fin_ok ≤ 1) }
+    requires flags_bool {
+        (require_client_auth ≤ 1) × (client_cert_ok ≤ 1) × (client_cv_ok ≤ 1) × (client_fin_ok ≤ 1)
+    }
     ensures exact {
         (result ≤ 1)
         × ((result ≡ 1) ↔ ((client_fin_ok ≡ 1) × ((require_client_auth ≡ 0) ⊎ ((client_cert_ok ≡ 1) × (client_cv_ok ≡ 1)))))
