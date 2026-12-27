@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from build import TLS_CRATES
-from prove import ROOT, SUITES, mutations, rejected_goal
+from prove import ROOT, SUITES, check_inventory, mutations, rejected_goal
 from prove_crypto import check_pin
 
 BAZEL = ROOT / 'build/downloads/bazel'
@@ -95,6 +95,7 @@ def verify(work: Path, bazel: list[str], library: str | None) -> None:
         raise SystemExit(f'{exclusion.stdout}\nExpected rejection of excluded X.509 laws')
     print('Rejected excluded X.509 module at analysis time', flush=True)
 
+    check_inventory()
     for suite, cfg in SUITES.items():
         name = cfg['crate_name']
         target = kernel(work, name, cfg['source'].read_text(), cfg['proof'])

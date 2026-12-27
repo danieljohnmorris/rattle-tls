@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Daniel Morris
 # SPDX-License-Identifier: Apache-2.0
-"""AnTT theorem + verdict driver and automated 19-mutation non-dead negative proof suite for `rattle-tls`."""
+"""AnTT theorem, verdict and refusal checks for the standalone TLS models."""
 
 import argparse
 import os
@@ -26,6 +26,8 @@ SUITES = {
             ("skip-server-finished", "client_fsm_step", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_WAIT_FIN }", "else if state == C_WAIT_CV && event == EV_RECV_CV { C_CONNECTED }"),
             ("downgrade-tls12-accepted", "check_tls13_version", "if version == TLS_VERSION_1_3 { 1 } else { 0 }", "if version >= 0x0303 { 1 } else { 0 }"),
             ("alert-ignored", "client_fsm_step", "if state == C_CLOSED || event == EV_FATAL_ALERT { C_CLOSED }", "if state == C_CLOSED || event == EV_FATAL_ALERT { state }"),
+            ("unexpected-client-event-kept-open", "client_fsm_step", "else { C_CLOSED }",
+             "else if state == C_WAIT_CV && event == EV_SEND_CH { C_WAIT_SH } else { C_CLOSED }"),
             ("unoffered-cipher-selected", "select_cipher_suite", "if prefer_aes128 == 1 {\n        if offered_aes128 == 1", "if prefer_aes128 == 1 {\n        if offered_aes128 <= 1"),
             ("unoffered-alpn-selected", "select_alpn_protocol", "if client_mask >= 2 && server_mask >= 2 { ALPN_H2 }", "if server_mask >= 2 { ALPN_H2 }"),
         ],
@@ -56,6 +58,26 @@ SUITES = {
         ],
     },
 }
+
+
+def check_inventory():
+    """Don't let an empty or duplicated kernel suite count as refusal coverage."""
+    required = {
+        "core": {"plaintext-before-finished", "nonce-reuse-wrap", "record-len-overflow",
+                 "skip-server-finished", "downgrade-tls12-accepted", "alert-ignored",
+                 "unexpected-client-event-kept-open", "unoffered-cipher-selected", "unoffered-alpn-selected"},
+        "x509": {"x509-chain-depth-zero", "x509-expired-accepted", "x509-non-ca-intermediate",
+                 "x509-tld-wildcard-allowed", "tls-keyupdate-seq-not-reset"},
+        "advanced": {"hrr-loop-allowed", "cipher-sha384-wrong-hash", "mtls-bypass-without-cv",
+                     "psk-expired-ticket-accepted", "x509-ca-missing-keycertsign", "x509-wrong-eku-accepted"},
+    }
+    if SUITES.keys() != required.keys():
+        raise SystemExit("Unexpected kernel suite inventory")
+    for name, labels in required.items():
+        controls = SUITES[name]["mutations"]
+        if (len(controls) != len(labels) or {c[0] for c in controls} != labels
+                or len({c[1:] for c in controls}) != len(labels) or any(c[2] == c[3] for c in controls)):
+            raise SystemExit(f"Incomplete or repeated controls for {name}")
 
 
 def mutations(cfg):
@@ -109,6 +131,8 @@ def run_prove(source: Path, proof: Path, output: Path, crate_name: str, target: 
         return False
     if res.returncode != 0:
         raise SystemExit(res.returncode)
+    if not output.is_file() or not output.stat().st_size:
+        raise SystemExit(f"Missing or empty proof binary: {output}")
     return True
 
 
@@ -120,7 +144,8 @@ def main() -> None:
     ap.add_argument("-j", "--threads", type=int, default=8)
     args = ap.parse_args()
 
-    suites = ["core", "x509", "advanced"] if args.suite == "all" else [args.suite]
+    check_inventory()
+    suites = list(SUITES) if args.suite == "all" else [args.suite]
     for s in suites:
         cfg = SUITES[s]
         src = cfg["source"]

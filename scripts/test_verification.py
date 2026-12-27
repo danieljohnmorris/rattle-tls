@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from check_antt_specs import find_antt, rejected_alert
-from prove import mutations, rejected_goal
+from prove import SUITES, check_inventory, main as prove_main, mutations, rejected_goal, run_prove
 from site_kit import parse_crate_apis
 from test_seed import check_profiles, check_provider, compatible, stage_certificates, stage_seed
 from verify_linux import libraries, require_proof
@@ -144,6 +144,49 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(rejected_goal(error, 'other'))
         self.assertFalse(rejected_goal(error + '\n  error: missing dependency', 'step'))
         self.assertFalse(rejected_goal('error: expected expression', 'step'))
+
+    def test_positive_all_requires_every_suite(self):
+        with patch('sys.argv', ['prove.py', '--suite', 'all']), patch.dict(SUITES, clear=True):
+            with self.assertRaisesRegex(SystemExit, 'suite inventory'):
+                prove_main()
+        check_inventory()
+
+    def test_positive_proof_requires_fresh_output(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('prove.ROOT', Path(tmp)):
+            root = Path(tmp)
+            script = root / 'rattle/bootstrap/macos/prove_macos.py'
+            script.parent.mkdir(parents=True)
+            binary = root / 'kernel'
+            for code in ('', 'import sys; open(sys.argv[-1], "wb").close()'):
+                script.write_text(code)
+                binary.write_bytes(b'stale')
+                with self.assertRaisesRegex(SystemExit, 'Missing or empty proof binary'):
+                    run_prove(root / 'model.rt', root / 'proof.antt', binary, 'model', 'arm64-macos', root, 1)
+
+    def test_same_count_cannot_replace_client_closure_control(self):
+        cfg = SUITES['core']
+        substitute = ('skip-after-client-hello', 'client_fsm_step',
+                      'if state == C_START && event == EV_SEND_CH { C_WAIT_SH }',
+                      'if state == C_START && event == EV_SEND_CH { C_CONNECTED }')
+        controls = [substitute if m[0] == 'unexpected-client-event-kept-open' else m for m in cfg['mutations']]
+        with patch.dict(cfg, mutations=controls):
+            with self.assertRaisesRegex(SystemExit, 'controls for core'):
+                check_inventory()
+        check_inventory()
+
+    def test_kernel_inventory_requires_distinct_refusals(self):
+        controls = SUITES['core']['mutations']
+        first = controls[0]
+        for bad in ([], controls[:-1], controls[:-1] + [first],
+                    controls[:-1] + [('different-name', *first[1:])],
+                    controls[:-1] + [(*first[:3], first[2])]):
+            with patch.dict(SUITES['core'], mutations=bad):
+                with self.assertRaisesRegex(SystemExit, 'controls for core'):
+                    check_inventory()
+        check_inventory()
+        for cfg in SUITES.values():
+            variants = list(mutations(cfg))
+            self.assertEqual(len({source for _, source, _ in variants}), len(cfg['mutations']))
 
     def test_duplicate_in_another_function(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -47,7 +47,7 @@ and add targeted refusal cases with each new functional claim. See [scope](docs/
 
 ## Reproduce CI
 
-The first command below checks the production libraries `core`, `crypto`, `sig` and `x509` with their declared contracts. It also builds and runs the separate `core`, `advanced` and `x509` verification kernels and checks that all 19 mutations leave the intended function unproved. The test binaries use `build --unproved` for runtime checks only. Run them in a disposable environment.
+The first command below checks the production libraries `core`, `crypto`, `sig` and `x509` with their declared contracts. It also builds and runs the separate `core`, `advanced` and `x509` verification kernels and checks that all 20 mutations leave the intended function unproved. The test binaries use `build --unproved` for runtime checks only. Run them in a disposable environment.
 
 ```sh
 python3 scripts/verify_linux.py
@@ -79,6 +79,28 @@ The last command also checks that AnTT rejects a deliberately false fatal-alert 
 Keep Cargo outputs outside `.rattle`: even ignored files invalidate the compiler pin. To evaluate a [source bootstrap](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source), use another fresh checkout of that revision on x86-64 Linux with AVX2 and 32 GiB RAM. Run `./bootstrap.sh` from its `rattle/` directory without a prebuilt argument. Upstream estimates four to six hours on 12 cores. Check final-stage agreement and repeat the production checks before proposing a new pin. The current runner accepts only the recorded digests.
 
 The [cross-target commands](docs/proofs.md) use a separate [Rattle fork](https://github.com/danieljohnmorris/rattle/tree/45ec93dd19b6372979b1b9238ad756ad131e6266/rattle/bootstrap/macos) with `prove_macos.py`, a built compiler and a logic cache. They are maintainer checks for Apple Silicon macOS, Linux ARM64 and Linux x86-64. Set `RATTLE_ROOT` to that checkout. Upstream Rattle does not support `--target` or the macOS driver.
+
+## Before submitting human or AI-assisted changes
+
+Read the [security policy](SECURITY.md) and [claims](docs/claims.md) first.
+Keep suspected vulnerabilities, their tests and logs out of public branches
+and hosted CI until the maintainers agree on disclosure. Never paste secrets
+into prompts, logs, fixtures or examples. Use synthetic test data.
+
+- Describe changes to trust assumptions, who owns each secret, and cleanup
+  on error or cancellation. Get explicit maintainer approval before changing
+  a cryptographic design. Keep peer authentication and OS entropy enabled in
+  production examples; propagate failures instead of retrying insecurely.
+- Record dependency origins and digests. Run `python3 scripts/ci_check.py`
+  and `python3 scripts/test_ci_check.py` with Python 3.11 or newer. The
+  checkout uses `^0.5.0` for sibling seeds and `^0.8.0` for async core.
+  Check registry availability and existing frozen consumers before proposing
+  a floor change. Don't copy local release-stage paths into a seed.
+- Add a regression that checks the observable result. Rerun affected
+  proofs and runtime cases on the exact revision. A compiler or flag change
+  also requires new target-specific generated-code checks. Record skipped
+  targets explicitly. Request independent review of consequential changes;
+  an automated review does not replace a specialist assessment.
 
 ## Sending a change
 

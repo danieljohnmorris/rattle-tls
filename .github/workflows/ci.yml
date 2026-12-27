@@ -17,6 +17,7 @@ jobs:
   manifests-and-budgets:
     name: Manifests, LOC Budgets & Zero-Unsafe Guard
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -33,6 +34,7 @@ jobs:
           bash -n scripts/test_openssl_interop.sh
           bash -n scripts/setup_linux.sh
           python3 scripts/test_verification.py
+          python3 scripts/test_ci_check.py
 
   sha256-functional:
     name: Production SHA-256 and X25519 proofs and 16 refusals
@@ -43,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test verification failure paths
-        run: python3 -m unittest discover -s scripts -p test_prove_crypto.py
+        run: python3 scripts/test_prove_crypto.py
       - name: Install pinned Rattle and Bazel
         run: |
           bash scripts/setup_linux.sh
@@ -86,6 +88,7 @@ jobs:
     name: Official AnTT Proof Check (anthropics/rattle)
     needs: manifests-and-budgets
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
