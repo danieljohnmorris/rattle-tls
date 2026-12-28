@@ -17,3 +17,40 @@ pub use session::{
     alpn_name, derive_domain_32, derive_handshake_entropy, derive_random_32, fresh_handshake_seed,
     os_random_32, unix_now_secs,
 };
+
+#[test]
+fn test_record_cipher_names() {
+    assert_eq!(cipher_name(0x1301), "TLS_AES_128_GCM_SHA256");
+    assert_eq!(cipher_name(0x1302), "TLS_AES_256_GCM_SHA384");
+    assert_eq!(cipher_name(0x1303), "TLS_CHACHA20_POLY1305_SHA256");
+}
+
+#[test]
+fn test_record_group_names() {
+    assert_eq!(group_name(0x001d), "X25519");
+    assert_eq!(group_name(GROUP_X25519MLKEM768_ID), "X25519MLKEM768");
+}
+
+#[test]
+fn test_record_alpn_names() {
+    assert_eq!(alpn_name(0), None);
+    assert_eq!(alpn_name(1), Some("http/1.1"));
+    assert_eq!(alpn_name(2), Some("h2"));
+}
+
+#[test]
+fn test_record_derive_random_deterministic() {
+    let r1 = derive_random_32(0x42, 1);
+    let r2 = derive_random_32(0x42, 1);
+    let r3 = derive_random_32(0x42, 2);
+    assert_eq!(r1, r2);
+    assert_ne!(r1, r3);
+}
+
+#[test]
+fn test_record_derive_domain_separation() {
+    let seed = [0x11u8; 32];
+    let a = derive_domain_32(&seed, 1);
+    let b = derive_domain_32(&seed, 2);
+    assert_ne!(a, b);
+}

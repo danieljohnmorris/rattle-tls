@@ -1,0 +1,25 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_record::{cipher_name, derive_domain_32, derive_random_32, group_name};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let n: u64 = 20_000;
+    let mut acc: u64 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        let r = derive_random_32(0x42, i);
+        let d = derive_domain_32(&r, i);
+        assert_ne!(r, d);
+        let c = cipher_name(0x1301);
+        let g = group_name(0x11ec);
+        acc = acc.wrapping_add(d[0] as u64 ^ c.len() as u64 ^ g.len() as u64);
+        i += 1;
+    }
+    let ns = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH record_derive_random_domain {}", if ns == 0 { 1 } else { ns });
+    if acc == 0xdead_beef_cafe_babe { println!("{}", acc); }
+}

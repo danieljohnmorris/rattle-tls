@@ -9,3 +9,8 @@ pub mod server_hs;
 
 pub use client_hs::{HandshakeOutput, run_client_handshake};
 pub use server_hs::run_server_handshake;
+#[test] fn test_hs_groups() { assert_eq!(rattle_tls_record::group_name(0x11ec), "X25519MLKEM768"); }
+#[test] fn test_hs_ciphers() { assert_eq!(rattle_tls_record::cipher_name(0x1301), "TLS_AES_128_GCM_SHA256"); }
+#[test] fn test_hs_cipher_256() { assert_eq!(rattle_tls_record::cipher_name(0x1302), "TLS_AES_256_GCM_SHA384"); }
+#[test] fn test_hs_chacha() { assert_eq!(rattle_tls_record::cipher_name(0x1303), "TLS_CHACHA20_POLY1305_SHA256"); }
+#[test] fn test_hs_alpn() { assert_eq!(rattle_tls_record::alpn_name(2), Some("h2")); }

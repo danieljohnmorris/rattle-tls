@@ -28,3 +28,37 @@ pub use stream::{
     TlsWriteFuture, connect_stream,
 };
 pub use x509::{ParsedCert, PubKey, RootCertStore, SigAlg, X509Error};
+
+#[test]
+fn test_tls_cipher_names() {
+    assert_eq!(cipher_name(0x1301), "TLS_AES_128_GCM_SHA256");
+    assert_eq!(cipher_name(0x1302), "TLS_AES_256_GCM_SHA384");
+    assert_eq!(cipher_name(0x1303), "TLS_CHACHA20_POLY1305_SHA256");
+}
+
+#[test]
+fn test_tls_group_names() {
+    assert_eq!(group_name(0x001d), "X25519");
+    assert_eq!(group_name(0x11ec), "X25519MLKEM768");
+}
+
+#[test]
+fn test_tls_alpn_names() {
+    assert_eq!(alpn_name(0), None);
+    assert_eq!(alpn_name(1), Some("http/1.1"));
+    assert_eq!(alpn_name(2), Some("h2"));
+}
+
+#[test]
+fn test_tls_derive_random_deterministic() {
+    assert_eq!(derive_random_32(0x33, 7), derive_random_32(0x33, 7));
+    assert_ne!(derive_random_32(0x33, 7), derive_random_32(0x33, 8));
+}
+
+#[test]
+#[unconfined]
+fn test_tls_client_config_defaults() {
+    let cfg = ClientConfig::new("example.com");
+    let _ = cfg;
+    assert_eq!(rattle_tls_x509::X509_MAX_CHAIN_DEPTH, 8);
+}
