@@ -1,0 +1,63 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_wire::{
+    ClientHelloFullOpts, decode_client_hello_full, decode_new_session_ticket,
+    decode_server_hello_full, encode_client_hello_full, encode_new_session_ticket,
+    encode_server_hello_full,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let n: u64 = 5_000;
+    let mut acc: u8 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        let mut rnd = [0x11u8; 32];
+        rnd[0] = (i as u8) ^ acc;
+        let opts = ClientHelloFullOpts {
+            random: rnd,
+            session_id: vec![0xaa; 32],
+            sni: String::from("example.com"),
+            alpn_mask: 3,
+            offer_aes128: true,
+            offer_aes256: true,
+            offer_chacha: true,
+            offer_pq_hybrid: true,
+            key_share_group: 0x001d,
+            key_share_bytes: vec![0x22; 32],
+            extra_key_share: None,
+            cookie: None,
+            psk_identity: None,
+            psk_obfuscated_age: 0,
+            psk_binder_len: 0,
+        };
+        let (msg, _) = encode_client_hello_full(&opts);
+        let Ok(parsed) = decode_client_hello_full(&msg[4..]) else { panic!("decode_client_hello_full failed"); };
+        assert_eq!(parsed.random, rnd);
+        acc ^= parsed.random[0];
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH client_hello_roundtrip {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < n {
+        let mut rnd = [0x33u8; 32];
+        rnd[0] = (j as u8) ^ acc;
+        let sh = encode_server_hello_full(&rnd, &[0xbb; 16], 0x1301, 0x001d, &[0x44; 32], None);
+        let Ok(parsed) = decode_server_hello_full(&sh[4..]) else { panic!("decode_server_hello_full failed"); };
+        assert_eq!(parsed.cipher, 0x1301);
+        let nst = encode_new_session_ticket(3600, j as u32, &[0x01, 0x02], b"ticket-payload");
+        let Ok(pnst) = decode_new_session_ticket(&nst[4..]) else { panic!("decode_new_session_ticket failed"); };
+        assert_eq!(pnst.lifetime, 3600);
+        acc ^= parsed.random[0] ^ pnst.nonce[0];
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / n;
+    println!("BENCH server_hello_nst_roundtrip {}", if ns2 == 0 { 1 } else { ns2 });
+    if acc == 0xff { println!("{}", acc); }
+}

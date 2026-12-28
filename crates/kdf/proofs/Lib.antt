@@ -1,4 +1,286 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, subst, sym
+from RattleGenerated.Prelude use
+    List, [], Bool, true, false, bit_and, bit_or, bit_xor, length, take, drop,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some
+from native.List use get_or, get_elem?, set, replicate
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.core.specs.Traits.Clone use Appends, AreClones, Equal, all_equal, same
+from Rattle.rattle_tls_kdf.specs use
+    xor_nonce_steps, make_record_nonce, build_hkdf_label, TLS13_PREFIX,
+    derive_traffic_key_16, derive_traffic_iv,
+    xor_pad128, hmac_key_block_128, hmac_sha384, hkdf_rounds_384, hkdf_expand_384
+from Rattle.rattle_tls_kdf.crate.needs use
+    make_record_nonce-loop-i-init-goal,
+    make_record_nonce-loop-i-preserved-goal,
+    build_hkdf_label-returns-clause-exact-goal,
+    derive_traffic_keys_16-returns-clause-exact-goal,
+    fill_key_block_128-loop-i-preserved-goal,
+    fill_key_block_128-loop-i-else-len-gt128-preserved-goal,
+    fill_key_block_128-returns-clause-exact-goal,
+    hmac_sha384-loop-i-init-goal,
+    hmac_sha384-loop-i-preserved-goal,
+    hmac_sha384-loop-j-init-goal,
+    hmac_sha384-loop-j-preserved-goal,
+    hmac_sha384-loop-m-preserved-goal,
+    hmac_sha384-returns-clause-exact-goal,
+    hkdf_expand_384-loop-out-init-goal,
+    hkdf_expand_384-loop-out-preserved-goal,
+    hkdf_expand_384-returns-clause-exact-goal
+
+clones-eq : {orig clone : List ℕ} → AreClones (Equal {A = ℕ}) orig clone → clone ≡ orig
+clones-eq {orig} {clone} h = all_equal same orig clone h
+
+appends-eq : {old orig new : List ℕ} → Appends (Equal {A = ℕ}) old orig new → new ≡ old ++ orig
+appends-eq {old} {orig} (clones, ac, eq) = eq ∙ ap (λ xs. old ++ xs) (all_equal same orig clones ac)
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+take-succ : {A : Type 0} (xs : List A) (i : ℕ) (d : A) → i < length xs → take (suc i) xs ≡ take i xs ++ (get_or xs i d ∷ [])
+take-succ [] i d h = absurd (omega only (h))
+take-succ (x ∷ xs) zero d h = refl
+take-succ (x ∷ xs) (suc i) d h = ap (λ t. x ∷ t) (take-succ xs i d (omega only (h)))
+
+take-self : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → take n xs ≡ xs
+take-self [] zero h = refl
+take-self [] (suc n) h = refl
+take-self (x ∷ xs) zero h = absurd (omega only (h))
+take-self (x ∷ xs) (suc n) h = ap (λ t. x ∷ t) (take-self xs n (omega only (h)))
+
+length-take-of-le : {A : Type 0} (xs : List A) (i : ℕ) → i ≤ length xs → length (take i xs) ≡ i
+length-take-of-le xs zero h = refl
+length-take-of-le [] (suc i) h = absurd (omega only (h))
+length-take-of-le (x ∷ xs) (suc i) h = ap suc (length-take-of-le xs i (omega only (h)))
+
+set-append-replicate-zero : (l : List ℕ) (i n v : ℕ) → length l ≡ i → set (l ++ replicate (suc n) 0) i v ≡ (l ++ (v ∷ [])) ++ replicate n 0
+unfolding replicate
+set-append-replicate-zero [] zero n v h = refl
+set-append-replicate-zero [] (suc _) n v h = absurd (omega only (h))
+set-append-replicate-zero (x ∷ xs) zero n v h = absurd (omega only (h))
+set-append-replicate-zero (x ∷ xs) (suc i) n v h = ap (λ t. x ∷ t) (set-append-replicate-zero xs i n v (omega only (h)))
+
+set-take-replicate-step : (cur src : List ℕ) (i total : ℕ) (v : ℕ)
+    → i < total → i < length src → v ≡ get_or src i 0
+    → cur ≡ take i src ++ replicate (total - i) 0
+    → set cur i v ≡ take (suc i) src ++ replicate (total - suc i) 0
+set-take-replicate-step cur src i total v hit his hv hcur =
+    let len_t : length (take i src) ≡ i = length-take-of-le src i (omega only (his)) in
+    let hrep : total - i ≡ suc (total - suc i) = omega only (hit) in
+    let h1 = ap (λ x. set x i v) (hcur ∙ ap (λ k. take i src ++ replicate k 0) hrep) in
+    let h2 = set-append-replicate-zero (take i src) i (total - suc i) v len_t in
+    let h3 : take i src ++ (v ∷ []) ≡ take (suc i) src = ap (λ w. take i src ++ (w ∷ [])) hv ∙ sym (take-succ src i 0 his) in
+    h1 ∙ h2 ∙ ap (λ p. p ++ replicate (total - suc i) 0) h3
+
+pub make_record_nonce-loop-i-init {𝓁} : make_record_nonce-loop-i-init-goal {𝓁}
+unfolding xor_nonce_steps
+make_record_nonce-loop-i-init k = (omega only, refl)
+
+pub make_record_nonce-loop-i-preserved {𝓁} : make_record_nonce-loop-i-preserved-goal {𝓁}
+unfolding xor_nonce_steps
+make_record_nonce-loop-i-preserved k =
+    let gn = elem-get k.loop-i.nonce k.saturating_add-idx.result _ 0 k.element-nonce.is in
+    let gs = elem-get k.to_be_bytes-sb.result k.loop-i.i _ 0 k.element-sb.is in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, gn, gs, k.saturating_add-idx.ensures.value))
+
+pub build_hkdf_label-returns-clause-exact {𝓁} : build_hkdf_label-returns-clause-exact-goal {𝓁}
+unfolding build_hkdf_label TLS13_PREFIX
+build_hkdf_label-returns-clause-exact k =
+    let b8 = bit_and-two-pow-sub-one 8 in
+    let e1 = appends-eq {orig = 116 ∷ 108 ∷ 115 ∷ 49 ∷ 51 ∷ 32 ∷ []} k.extend_from_slice.ensures.value in
+    let e2 = appends-eq {orig = k.args.label.now} k.extend_from_slice-2.ensures.value in
+    let e3 = appends-eq {orig = k.args.context.now} k.extend_from_slice-3.ensures.value in
+    grind (k.with_capacity-info.ensures.value, k.push.ensures.value, k.push-2.ensures.value, k.push-3.ensures.value,
+        e1, e2, k.push-4.ensures.value, e3,
+        k.saturating_add.ensures.value, b8, std.List.append_assoc, std.List.append-nil)
+
+pub derive_traffic_keys_16-returns-clause-exact {𝓁} : derive_traffic_keys_16-returns-clause-exact-goal {𝓁}
+unfolding derive_traffic_key_16 derive_traffic_iv replicate
+derive_traffic_keys_16-returns-clause-exact k =
+    grind (k.hkdf_expand_label-kv.ensures.exact, k.hkdf_expand_label-ivv.ensures.exact)
+
+pub fill_key_block_128-loop-i-preserved {𝓁} : fill_key_block_128-loop-i-preserved-goal {𝓁}
+fill_key_block_128-loop-i-preserved k =
+    let g = elem-get k.sha384-kh.result k.loop-i.i _ 0 k.element-kh.is in
+    let hlen : length k.sha384-kh.result ≡ 48 = grind (k.sha384-kh.ensures.value) in
+    let hstep = set-take-replicate-step k.loop-i.k_blk k.sha384-kh.result k.loop-i.i 128 k.element-kh.value
+         (omega only (k.loop-i.invariant.0, k.loop-i-test.is))
+         (omega only (k.loop-i-test.is, hlen))
+         (sym g) k.loop-i.invariant.1 in
+    let hidx : k.i.result ≡ suc k.loop-i.i = k.i.is ∙ omega only in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     rw hidx hstep)
+
+pub fill_key_block_128-loop-i-else-len-gt128-preserved {𝓁} : fill_key_block_128-loop-i-else-len-gt128-preserved-goal {𝓁}
+fill_key_block_128-loop-i-else-len-gt128-preserved k =
+    let g = elem-get k.args.key.now k.loop-i-else-len-gt128.i _ 0 k.element-key.is in
+    let hlen_le : length k.args.key.now ≤ 128 = omega only (k.if-len-gt128.is, k.len.ensures.value) in
+    let hstep = set-take-replicate-step k.loop-i-else-len-gt128.k_blk k.args.key.now k.loop-i-else-len-gt128.i 128 k.element-key.value
+         (omega only (k.loop-i-else-len-gt128.invariant.0, k.loop-i-else-len-gt128-test.is, k.len-else-len-gt128.ensures.value, hlen_le))
+         (omega only (k.loop-i-else-len-gt128-test.is, k.len-else-len-gt128.ensures.value))
+         (sym g) k.loop-i-else-len-gt128.invariant.1 in
+    let hidx : k.i.result ≡ suc k.loop-i-else-len-gt128.i = k.i.is ∙ omega only in
+    (omega only (k.loop-i-else-len-gt128.invariant.0, k.loop-i-else-len-gt128-test.is, k.len-else-len-gt128.ensures.value, k.i.is),
+     rw hidx hstep)
+
+pub fill_key_block_128-returns-clause-exact {𝓁} : fill_key_block_128-returns-clause-exact-goal {𝓁}
+unfolding hmac_key_block_128
+fill_key_block_128-returns-clause-exact k =
+    elim k.if-len-gt128.branch [
+        inl hgt ↦
+            let hi : hgt.loop-i.i ≡ 48 = omega only (hgt.loop-i.invariant.0, hgt.loop-i-test.is) in
+            let hlen : length hgt.sha384-kh.result ≡ 48 = grind (hgt.sha384-kh.ensures.value) in
+            grind (hgt.if-len-gt128.is, hgt.k_blk-is, hgt.loop-i.invariant.1, hi, hlen, hgt.sha384-kh.ensures.value, take-self hgt.sha384-kh.result 48 (omega only (hlen)))
+      | inr hle ↦
+            let hi : hle.loop-i-else-len-gt128.i ≡ length k.args.key.now = omega only (hle.loop-i-else-len-gt128.invariant.0, hle.loop-i-else-len-gt128-test.is, hle.len-else-len-gt128.ensures.value) in
+            grind (hle.if-len-gt128.is, hle.k_blk-is, hle.loop-i-else-len-gt128.invariant.1, hi, take-self k.args.key.now (length k.args.key.now) (omega only))
+    ]
+
+pub hmac_sha384-loop-i-init {𝓁} : hmac_sha384-loop-i-init-goal {𝓁}
+unfolding xor_pad128
+hmac_sha384-loop-i-init k = (omega only, grind (k.with_capacity-inner.ensures.value))
+
+pub hmac_sha384-loop-i-preserved {𝓁} : hmac_sha384-loop-i-preserved-goal {𝓁}
+unfolding xor_pad128
+hmac_sha384-loop-i-preserved k =
+    let gk = elem-get k.fill_key_block_128-k_blk.result k.loop-i.i _ 0 k.element-k_blk.is in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, gk, k.push.ensures.value))
+
+take-set-prefix : (l : List ℕ) (j : ℕ) (v : ℕ) → j < length l → take (suc j) (set l j v) ≡ take j l ++ (v ∷ [])
+take-set-prefix [] j v h = absurd (omega only (h))
+take-set-prefix (x ∷ xs) zero v h = refl
+take-set-prefix (x ∷ xs) (suc j) v h = ap (λ t. x ∷ t) (take-set-prefix xs j v (omega only (h)))
+
+pub hmac_sha384-loop-j-init {𝓁} : hmac_sha384-loop-j-init-goal {𝓁}
+unfolding xor_pad128
+hmac_sha384-loop-j-init k = (omega only, refl)
+
+pub hmac_sha384-loop-j-preserved {𝓁} : hmac_sha384-loop-j-preserved-goal {𝓁}
+unfolding xor_pad128
+hmac_sha384-loop-j-preserved k =
+    let gk = elem-get k.fill_key_block_128-k_blk.result k.loop-j.j _ 0 k.element-k_blk.is in
+    let ho : length k.loop-j.outer ≡ 176 = k.ranges-loop-j.outer-length in
+    let hj : k.loop-j.j < 128 = omega only (k.loop-j.invariant.0, k.loop-j-test.is) in
+    let hts = take-set-prefix k.loop-j.outer k.loop-j.j (bit_xor k.element-k_blk.value 92) (omega only (hj, ho)) in
+    (omega only (k.loop-j.invariant.0, k.loop-j-test.is, k.j.is),
+     grind (k.loop-j.invariant.1, k.loop-j-test.is, k.j.is, gk, hts))
+
+take-set-mid : (l : List ℕ) (base m : ℕ) (v : ℕ) → base + m < length l → take (base + suc m) (set l (base + m) v) ≡ take (base + m) l ++ (v ∷ [])
+take-set-mid l base m v h =
+    let heq : base + suc m ≡ suc (base + m) = omega only in
+    ap (λ n. take n (set l (base + m) v)) heq ∙ take-set-prefix l (base + m) v h
+
+pub hmac_sha384-loop-m-preserved {𝓁} : hmac_sha384-loop-m-preserved-goal {𝓁}
+hmac_sha384-loop-m-preserved k =
+    let gih = elem-get k.sha384-ih.result k.loop-m.m _ 0 k.element-ih.is in
+    let ho : length k.loop-m.outer ≡ 176 = k.ranges-loop-m.outer-length in
+    let hm : k.loop-m.m < 48 = omega only (k.loop-m.invariant.0, k.loop-m-test.is) in
+    let hlen : length k.sha384-ih.result ≡ 48 = grind (k.sha384-ih.ensures.value) in
+    let hts = take-set-mid k.loop-m.outer 128 k.loop-m.m k.element-ih.value (omega only (hm, ho)) in
+    let htk = take-succ k.sha384-ih.result k.loop-m.m 0 (omega only (hm, hlen)) in
+    (omega only (k.loop-m.invariant.0, k.loop-m-test.is, k.m.is),
+     grind only (k.loop-m.invariant.1, k.loop-m-test.is, k.m.is, gih, hts, htk, std.List.append_assoc))
+
+pub hmac_sha384-returns-clause-exact {𝓁} : hmac_sha384-returns-clause-exact-goal {𝓁}
+unfolding hmac_sha384
+hmac_sha384-returns-clause-exact k =
+    let hi : k.loop-i.i ≡ 128 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    let hm : k.loop-m.m ≡ 48 = omega only (k.loop-m.invariant.0, k.loop-m-test.is) in
+    let hih : length k.sha384-ih.result ≡ 48 = grind (k.sha384-ih.ensures.value) in
+    let ho : length k.loop-m.outer ≡ 176 = k.ranges-loop-m.outer-length in
+    let htk_o = take-self k.loop-m.outer 176 (omega only (ho)) in
+    let htk_i = take-self k.sha384-ih.result 48 (omega only (hih)) in
+    let inner_eq : k.as_slice.result.now ≡ xor_pad128 (hmac_key_block_128 k.args.key.now) 54 128 ++ k.args.msg.now =
+      cc (k.as_slice.ensures.value, appends-eq k.extend_from_slice.ensures.value, k.loop-i.invariant.1, hi, k.fill_key_block_128-k_blk.ensures.exact) in
+    let ih_eq : k.sha384-ih.result ≡ Rattle.rattle_tls_crypto.specs.ed.sha384 (xor_pad128 (hmac_key_block_128 k.args.key.now) 54 128 ++ k.args.msg.now) =
+      cc (k.sha384-ih.ensures.value, inner_eq) in
+    let outer_eq : k.loop-m.outer ≡ xor_pad128 (hmac_key_block_128 k.args.key.now) 92 128 ++ Rattle.rattle_tls_crypto.specs.ed.sha384 (xor_pad128 (hmac_key_block_128 k.args.key.now) 54 128 ++ k.args.msg.now) =
+      cc (k.loop-m.invariant.1, hm, htk_o, htk_i, ih_eq, k.fill_key_block_128-k_blk.ensures.exact) in
+    cc (k.sha384.ensures.value, outer_eq)
+
+hkdf_rounds_384-step : (prk info : List ℕ) (out_len k : ℕ) (out prev : List ℕ)
+    → (out, prev) ≡ hkdf_rounds_384 prk info out_len k
+    → length out < out_len
+    → hkdf_rounds_384 prk info out_len (suc k)
+      ≡ (out ++ take (cond (ltb (out_len - length out) 48) (out_len - length out) 48) (hmac_sha384 prk ((prev ++ info) ++ (suc k ∷ []))),
+         hmac_sha384 prk ((prev ++ info) ++ (suc k ∷ [])))
+unfolding hkdf_rounds_384
+hkdf_rounds_384-step prk info out_len k out prev heq hlt =
+    grind (heq, hlt)
+
+hkdf_rounds_384-done : (prk info : List ℕ) (out_len k n : ℕ)
+    → out_len ≤ length (hkdf_rounds_384 prk info out_len k).0
+    → hkdf_rounds_384 prk info out_len (k + n) ≡ hkdf_rounds_384 prk info out_len k
+unfolding hkdf_rounds_384
+hkdf_rounds_384-done prk info out_len k zero h = ap (hkdf_rounds_384 prk info out_len) (omega only)
+hkdf_rounds_384-done prk info out_len k (suc n) h =
+    let ih = hkdf_rounds_384-done prk info out_len k n h in
+    ap (hkdf_rounds_384 prk info out_len) {x = k + suc n} {y = suc (k + n)} (omega only)
+    ∙ grind (ih, h)
+
+pub hkdf_expand_384-loop-out-init {𝓁} : hkdf_expand_384-loop-out-init-goal {𝓁}
+unfolding hkdf_rounds_384
+hkdf_expand_384-loop-out-init k = (omega only, omega only, cc (k.with_capacity-out.ensures.value, k.new-prev.ensures.value))
+
+pub hkdf_expand_384-loop-out-preserved {𝓁} : hkdf_expand_384-loop-out-preserved-goal {𝓁}
+unfolding hkdf_rounds_384
+hkdf_expand_384-loop-out-preserved k =
+    let inv = k.loop-out.invariant in
+    let c = k.loop-out.ctr in
+    let lt255 : c < 255 = omega only (inv.1, k.if-ctr-eq255.is) in
+    let next : k.saturating_add-ctr.result ≡ c + 1 = omega only (k.saturating_add-ctr.ensures.value, lt255) in
+    let in_eq : k.as_slice-2.result.now ≡ (k.loop-out.prev ++ k.args.info.now) ++ (c ∷ []) =
+      cc (k.as_slice-2.ensures.value, k.push.ensures.value, appends-eq k.extend_from_slice-2.ensures.value,
+        appends-eq k.extend_from_slice.ensures.value, k.as_slice.ensures.value, k.with_capacity-input.ensures.value) in
+    let t_eq : k.hmac_sha384-t.result ≡ hmac_sha384 k.args.prk.now ((k.loop-out.prev ++ k.args.info.now) ++ (c ∷ [])) =
+      cc (k.hmac_sha384-t.ensures.exact, in_eq) in
+    let outlt : length k.loop-out.out < k.args.out_len = grind (k.loop-out-test.is, k.len.ensures.value) in
+    let need_eq : k.saturating_sub-need.result ≡ k.args.out_len - length k.loop-out.out =
+      grind (k.saturating_sub-need.ensures.value, k.len-4.ensures.value) in
+    let take_eq : k.if-need-lt48.take ≡ cond (ltb (k.args.out_len - length k.loop-out.out) 48) (k.args.out_len - length k.loop-out.out) 48 =
+      grind (k.if-need-lt48.branch, need_eq) in
+    let prev_eq : k.to_vec-prev.result ≡ k.hmac_sha384-t.result = clones-eq k.to_vec-prev.ensures.value in
+    let step_idx : k.saturating_add-ctr.result - 1 ≡ suc (c - 1) = omega only (inv.0, next) in
+    let c_eq : suc (c - 1) ≡ c = omega only (inv.0) in
+    (omega only (inv.0, next), omega only (lt255, next),
+     rw step_idx (grind (inv.2, outlt, t_eq, prev_eq, take_eq, c_eq, k.index.ensures.value, appends-eq k.extend_from_slice-3.ensures.value)))
+
+pub hkdf_expand_384-returns-clause-exact {𝓁} : hkdf_expand_384-returns-clause-exact-goal {𝓁}
+unfolding hkdf_expand_384
+hkdf_expand_384-returns-clause-exact k =
+    let inv = k.loop-out.invariant in
+    let c = k.loop-out.ctr in
+    elim k.after-loop-out.branch [
+        inl way ↦
+            let c255 : c ≡ 255 = way.if-ctr-eq255.is in
+            let in_eq : way.as_slice-2.result.now ≡ (k.loop-out.prev ++ k.args.info.now) ++ (255 ∷ []) =
+              cc (way.as_slice-2.ensures.value, way.push.ensures.value, appends-eq way.extend_from_slice-2.ensures.value,
+                appends-eq way.extend_from_slice.ensures.value, way.as_slice.ensures.value, way.with_capacity-input.ensures.value, c255) in
+            let t_eq : way.hmac_sha384-t.result ≡ hmac_sha384 k.args.prk.now ((k.loop-out.prev ++ k.args.info.now) ++ (255 ∷ [])) =
+              cc (way.hmac_sha384-t.ensures.exact, in_eq) in
+            let outlt : length k.loop-out.out < k.args.out_len = grind (way.loop-out-test.is, k.len.ensures.value) in
+            let need_eq : way.saturating_sub-need.result ≡ k.args.out_len - length k.loop-out.out =
+              grind (way.saturating_sub-need.ensures.value, way.len-4.ensures.value) in
+            let take_eq : way.if-need-lt48.take ≡ cond (ltb (k.args.out_len - length k.loop-out.out) 48) (k.args.out_len - length k.loop-out.out) 48 =
+              grind (way.if-need-lt48.branch, need_eq) in
+            let inv254 = inv.2 ∙ ap (hkdf_rounds_384 k.args.prk.now k.args.info.now k.args.out_len) (omega only (c255)) in
+            let step255 = hkdf_rounds_384-step k.args.prk.now k.args.info.now k.args.out_len 254 k.loop-out.out k.loop-out.prev inv254 outlt in
+            cc (way.out-is, appends-eq way.extend_from_slice-3.ensures.value, way.index.ensures.value, step255, t_eq, take_eq)
+      | inr way ↦
+            let ge : k.args.out_len ≤ length k.loop-out.out = grind (way.loop-out-test.is, k.len.ensures.value) in
+            let done = hkdf_rounds_384-done k.args.prk.now k.args.info.now k.args.out_len (c - 1) (255 - (c - 1)) (grind (inv.2, ge)) in
+            let s255 : (c - 1) + (255 - (c - 1)) ≡ 255 = omega only (inv.0, inv.1) in
+            cc (way.out-is, inv.2, done, s255)
+    ]

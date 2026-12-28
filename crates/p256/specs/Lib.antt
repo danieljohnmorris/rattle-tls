@@ -1,0 +1,44 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use
+    List, [], Bool, true, false, bit_and, bit_or, bit_xor, length, take, drop,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, cond, eqb, ltb, Option, Some, None
+from native.List use get_or, set, replicate
+
+abbrev pub ZERO8 : List ℕ
+ZERO8 = replicate 8 0
+
+abbrev pub P_ONE : List ℕ
+P_ONE = 1 ∷ 0 ∷ 0 ∷ 4294967295 ∷ 4294967295 ∷ 4294967295 ∷ 4294967294 ∷ 0 ∷ []
+
+abbrev pub P_GXM : List ℕ
+P_GXM = 413733948 ∷ 2045194452 ∷ 1609414145 ∷ 1975162364 ∷ 2002920720 ∷ 2046522155 ∷ 2771867078 ∷ 412114806 ∷ []
+
+abbrev pub P_GYM : List ℕ
+P_GYM = 3465893386 ∷ 3723645783 ∷ 3122259036 ∷ 2336930020 ∷ 3709989669 ∷ 3538454152 ∷ 629693829 ∷ 2238840600 ∷ []
+
+abbrev pub ct_select8 : List ℕ → List ℕ → ℕ → List ℕ
+ct_select8 a b sel = cond (eqb (sel % 2) 1) b a
+
+unfoldable pub all_zero8 : List ℕ → ℕ → Bool
+all_zero8 a zero = true
+all_zero8 a (suc i) = cond (all_zero8 a i) (eqb (get_or a i 0) 0) false
+
+abbrev pub ct_is_zero8 : List ℕ → ℕ
+ct_is_zero8 a = cond (all_zero8 a 8) 1 0
+
+unfoldable pub all_eq8 : List ℕ → List ℕ → ℕ → Bool
+all_eq8 a b zero = true
+all_eq8 a b (suc i) = cond (all_eq8 a b i) (eqb (get_or a i 0) (get_or b i 0)) false
+
+abbrev pub ct_eq8 : List ℕ → List ℕ → ℕ
+ct_eq8 a b = cond (all_eq8 a b 8) 1 0
+
+abbrev pub der_seq_len_ok : List ℕ → Bool
+der_seq_len_ok bs =
+    cond (ltb (length bs) 2) false
+      (cond (eqb (get_or bs 0 0) 48) true false)
+
+abbrev pub sec1_opt_ok : Option (List ℕ) → Bool
+sec1_opt_ok r = elim r [ Some out ↦ eqb (get_or out 0 0) 4 | None ↦ true ]

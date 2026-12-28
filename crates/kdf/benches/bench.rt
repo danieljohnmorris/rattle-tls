@@ -1,0 +1,63 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_kdf::{
+    compute_verify_data, compute_verify_data_384, derive_traffic_keys_16,
+    derive_traffic_keys_aes256, hkdf_extract_384, hmac_sha384,
+    tls13_app_secrets, tls13_app_secrets_384, tls13_handshake_secrets,
+    tls13_handshake_secrets_384,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let key = [0x0bu8; 32];
+    let mut msg = [0x42u8; 64];
+    let hn: u64 = 2_000;
+    let t0 = Instant::now();
+    let mut acc: u8 = 0;
+    let mut i: u64 = 0;
+    while i < hn {
+        msg[0] = (i as u8) ^ acc;
+        let mac = hmac_sha384(&key, &msg);
+        acc ^= mac[0] ^ mac[47];
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / hn;
+    println!("BENCH hmac_sha384_64b {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let mut ss = [0x11u8; 32];
+    let mut h = [0x22u8; 32];
+    let kn: u64 = 200;
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < kn {
+        ss[0] = (j as u8) ^ acc;
+        h[0] = (j as u8) ^ 0x5a;
+        let hs = tls13_handshake_secrets(&ss, &h);
+        let app = tls13_app_secrets(&hs.handshake_secret, &h);
+        let tk = derive_traffic_keys_16(&app.client_app_traffic);
+        let vd = compute_verify_data(&hs.server_hs_traffic, &h);
+        acc ^= tk.key[0] ^ vd[0];
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / kn;
+    println!("BENCH tls13_key_schedule_sha256 {}", if ns2 == 0 { 1 } else { ns2 });
+
+    let mut h384 = [0x33u8; 48];
+    let t2 = Instant::now();
+    let mut k: u64 = 0;
+    while k < kn {
+        h384[0] = (k as u8) ^ acc;
+        let prk = hkdf_extract_384(&h384, &ss);
+        let hs = tls13_handshake_secrets_384(&prk, &h384);
+        let app = tls13_app_secrets_384(&hs.handshake_secret, &h384);
+        let tk = derive_traffic_keys_aes256(&app.client_app_traffic);
+        let vd = compute_verify_data_384(&hs.server_hs_traffic, &h384);
+        acc ^= tk.key[0] ^ vd[0];
+        k += 1;
+    }
+    let ns3 = (t2.elapsed().as_nanos() as u64) / kn;
+    println!("BENCH tls13_key_schedule_sha384 {}", if ns3 == 0 { 1 } else { ns3 });
+    if acc == 0xff { println!("{}", acc); }
+}

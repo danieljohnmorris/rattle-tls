@@ -1,4 +1,151 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, subst, sym
+from RattleGenerated.Prelude use
+    List, [], Bool, true, false, bit_and, bit_or, bit_xor, length, take, drop,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some
+from native.List use get_or, get_elem?, set, replicate, lengths, elements
+from native.Bits use bit_and-two-pow-sub-one, bit_and-zero, zero-bit_and, bit_or-zero, zero-bit_or, bit_or-eq-zero_iff, bit_xor-eq-zero_iff, bit_or-div-two-pow
+from Rattle.rattle_tls_p256.specs use
+    ZERO8, P_ONE, P_GXM, P_GYM, ct_select8, all_zero8, ct_is_zero8, all_eq8, ct_eq8, sec1_opt_ok
+from Rattle.rattle_tls_p256.crate.needs use
+    p256_ct_select-returns-goal,
+    p256_ct_is_zero-returns-goal,
+    p256_ct_eq-returns-goal,
+    p256_infinity-returns-goal,
+    p256_generator-returns-goal,
+    p256_encode_uncompressed-returns-goal
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+bit_select-0 : (a b : ℕ) → bit_or (bit_and a (2 ^ 32 - 1)) (bit_and b 0) ≡ a % 2 ^ 32
+bit_select-0 a b =
+    ap (λ x. bit_or x (bit_and b 0)) (bit_and-two-pow-sub-one 32 a)
+    ∙ ap (λ y. bit_or (a % 2 ^ 32) y) (bit_and-zero b)
+    ∙ bit_or-zero (a % 2 ^ 32)
+
+bit_select-1 : (a b : ℕ) → bit_or (bit_and a 0) (bit_and b (2 ^ 32 - 1)) ≡ b % 2 ^ 32
+bit_select-1 a b =
+    ap (λ x. bit_or x (bit_and b (2 ^ 32 - 1))) (bit_and-zero a)
+    ∙ ap (λ y. bit_or 0 y) (bit_and-two-pow-sub-one 32 b)
+    ∙ zero-bit_or (b % 2 ^ 32)
+
+list8-eq : (l : List ℕ) → length l ≡ 8
+    → l ≡ get_or l 0 0 ∷ get_or l 1 0 ∷ get_or l 2 0 ∷ get_or l 3 0 ∷ get_or l 4 0 ∷ get_or l 5 0 ∷ get_or l 6 0 ∷ get_or l 7 0 ∷ []
+list8-eq (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ []) h = refl
+list8-eq _ h = absurd (omega only (h))
+
+pub p256_ct_select-returns {𝓁} : p256_ct_select-returns-goal {𝓁}
+unfolding ct_select8
+p256_ct_select-returns k =
+    let s = k.args.sel in
+    let s01 : bit_and s 1 < 2 = subst (λ t. t < 2) (sym (bit_and-two-pow-sub-one 1 s)) (omega only) in
+    let cases : (bit_and s 1 ≡ 0) ⊎ (bit_and s 1 ≡ 1) = omega only (s01) in
+    let ga0 = elem-get k.args.a.now 0 _ 0 k.element-a.is in
+    let ga1 = elem-get k.args.a.now 1 _ 0 k.element-a-2.is in
+    let ga2 = elem-get k.args.a.now 2 _ 0 k.element-a-3.is in
+    let ga3 = elem-get k.args.a.now 3 _ 0 k.element-a-4.is in
+    let ga4 = elem-get k.args.a.now 4 _ 0 k.element-a-5.is in
+    let ga5 = elem-get k.args.a.now 5 _ 0 k.element-a-6.is in
+    let ga6 = elem-get k.args.a.now 6 _ 0 k.element-a-7.is in
+    let ga7 = elem-get k.args.a.now 7 _ 0 k.element-a-8.is in
+    let gb0 = elem-get k.args.b.now 0 _ 0 k.element-b.is in
+    let gb1 = elem-get k.args.b.now 1 _ 0 k.element-b-2.is in
+    let gb2 = elem-get k.args.b.now 2 _ 0 k.element-b-3.is in
+    let gb3 = elem-get k.args.b.now 3 _ 0 k.element-b-4.is in
+    let gb4 = elem-get k.args.b.now 4 _ 0 k.element-b-5.is in
+    let gb5 = elem-get k.args.b.now 5 _ 0 k.element-b-6.is in
+    let gb6 = elem-get k.args.b.now 6 _ 0 k.element-b-7.is in
+    let gb7 = elem-get k.args.b.now 7 _ 0 k.element-b-8.is in
+    let ea = list8-eq k.args.a.now k.ranges.a-length in
+    let eb = list8-eq k.args.b.now k.ranges.b-length in
+    elim cases [
+        inl z ↦
+            let sm : s % 2 ≡ 0 = subst (λ t. t ≡ 0) (bit_and-two-pow-sub-one 1 s) z in
+            let mz : k.wrapping_sub-mask.result ≡ 0 = grind (k.wrapping_sub-mask.ensures.value, z) in
+            let nz : k.nmask.result ≡ 2 ^ 32 - 1 = grind (k.nmask.is, mz) in
+            grind (z, sm, mz, nz, bit_select-0, ea, ga0, ga1, ga2, ga3, ga4, ga5, ga6, ga7, k.ranges.a-items)
+      | inr o ↦
+            let sm : s % 2 ≡ 1 = subst (λ t. t ≡ 1) (bit_and-two-pow-sub-one 1 s) o in
+            let mo : k.wrapping_sub-mask.result ≡ 2 ^ 32 - 1 = grind (k.wrapping_sub-mask.ensures.value, o) in
+            let no : k.nmask.result ≡ 0 = grind (k.nmask.is, mo) in
+            grind (o, sm, mo, no, bit_select-1, eb, gb0, gb1, gb2, gb3, gb4, gb5, gb6, gb7, k.ranges.b-items)
+    ]
+
+nz-bit-32 : (v : ℕ) → v < 2 ^ 32 → bit_and (bit_or v ((2 ^ 32 - v) % 2 ^ 32) / 2 ^ 31) 1 ≡ cond (eqb v 0) 0 1
+nz-bit-32 zero h = refl
+nz-bit-32 (suc v) h =
+    let a = suc v in
+    let b = 2 ^ 32 - a in
+    let neg : b % 2 ^ 32 ≡ b = omega only (h) in
+    let hd = bit_or-div-two-pow 31 a b in
+    let cases : (a < 2 ^ 31) ⊎ (2 ^ 31 ≤ a) = omega only (h) in
+    let top : bit_or a b / 2 ^ 31 ≡ 1 =
+        elim cases [
+            inl lt ↦
+                let da : a / 2 ^ 31 ≡ 0 = omega only (lt) in
+                let db : b / 2 ^ 31 ≡ 1 = omega only (lt, h) in
+                hd ∙ ap (λ x. bit_or x (b / 2 ^ 31)) da ∙ ap (λ y. bit_or 0 y) db
+          | inr ge ↦
+                let da : a / 2 ^ 31 ≡ 1 = omega only (ge, h) in
+                let mid : (a ≡ 2 ^ 31) ⊎ (2 ^ 31 < a) = omega only (ge) in
+                elim mid [
+                    inl eq ↦
+                        let db : b / 2 ^ 31 ≡ 1 = omega only (eq) in
+                        hd ∙ ap (λ x. bit_or x (b / 2 ^ 31)) da ∙ ap (λ y. bit_or 1 y) db
+                  | inr gt ↦
+                        let db : b / 2 ^ 31 ≡ 0 = omega only (gt, h) in
+                        hd ∙ ap (λ x. bit_or x (b / 2 ^ 31)) da ∙ ap (λ y. bit_or 1 y) db
+                ]
+        ] in
+    grind (neg, top, bit_and-two-pow-sub-one 1)
+
+pub p256_ct_is_zero-returns {𝓁} : p256_ct_is_zero-returns-goal {𝓁}
+unfolding ct_is_zero8 all_zero8
+p256_ct_is_zero-returns k =
+    let hv : k.v.result < 2 ^ 32 = k.v.range in
+    let bor_z = bit_or-eq-zero_iff in
+    grind (k.v.is, k.nz.is, k.wrapping_sub.ensures.value, nz-bit-32 k.v.result hv, bor_z,
+           elem-get k.args.a.now 0 _ 0 k.element-a.is, elem-get k.args.a.now 1 _ 0 k.element-a-2.is,
+           elem-get k.args.a.now 2 _ 0 k.element-a-3.is, elem-get k.args.a.now 3 _ 0 k.element-a-4.is,
+           elem-get k.args.a.now 4 _ 0 k.element-a-5.is, elem-get k.args.a.now 5 _ 0 k.element-a-6.is,
+           elem-get k.args.a.now 6 _ 0 k.element-a-7.is, elem-get k.args.a.now 7 _ 0 k.element-a-8.is)
+
+pub p256_ct_eq-returns {𝓁} : p256_ct_eq-returns-goal {𝓁}
+unfolding ct_eq8 all_eq8
+p256_ct_eq-returns k =
+    let hd : k.d.result < 2 ^ 32 = k.d.range in
+    let bor_z = bit_or-eq-zero_iff in
+    let bx_z = bit_xor-eq-zero_iff in
+    grind (k.d.is, k.nz.is, k.wrapping_sub.ensures.value, nz-bit-32 k.d.result hd, bor_z, bx_z,
+           elem-get k.args.a.now 0 _ 0 k.element-a.is, elem-get k.args.a.now 1 _ 0 k.element-a-2.is,
+           elem-get k.args.a.now 2 _ 0 k.element-a-3.is, elem-get k.args.a.now 3 _ 0 k.element-a-4.is,
+           elem-get k.args.a.now 4 _ 0 k.element-a-5.is, elem-get k.args.a.now 5 _ 0 k.element-a-6.is,
+           elem-get k.args.a.now 6 _ 0 k.element-a-7.is, elem-get k.args.a.now 7 _ 0 k.element-a-8.is,
+           elem-get k.args.b.now 0 _ 0 k.element-b.is, elem-get k.args.b.now 1 _ 0 k.element-b-2.is,
+           elem-get k.args.b.now 2 _ 0 k.element-b-3.is, elem-get k.args.b.now 3 _ 0 k.element-b-4.is,
+           elem-get k.args.b.now 4 _ 0 k.element-b-5.is, elem-get k.args.b.now 5 _ 0 k.element-b-6.is,
+           elem-get k.args.b.now 6 _ 0 k.element-b-7.is, elem-get k.args.b.now 7 _ 0 k.element-b-8.is)
+
+pub p256_infinity-returns {𝓁} : p256_infinity-returns-goal {𝓁}
+unfolding ZERO8 P_ONE replicate
+p256_infinity-returns k = (refl, refl, refl)
+
+pub p256_generator-returns {𝓁} : p256_generator-returns-goal {𝓁}
+unfolding P_GXM P_GYM P_ONE
+p256_generator-returns k = (refl, refl, refl)
+
+pub p256_encode_uncompressed-returns {𝓁} : p256_encode_uncompressed-returns-goal {𝓁}
+unfolding sec1_opt_ok replicate
+p256_encode_uncompressed-returns k =
+    grind (k.index.ensures.value, k.index-2.ensures.value, k.copy_from_slice.ensures.value, k.copy_from_slice-2.ensures.value, native.List.get_or-append, native.List.get_or-take, native.List.get_or-drop, native.List.get_or-set-ne)

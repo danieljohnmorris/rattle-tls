@@ -42,19 +42,24 @@ pub struct AppSecrets384 {
 }
 
 #[partial]
-pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12] {
+pub fn make_record_nonce(iv: &[u8; 12], seq: u64) -> [u8; 12]
+    ensures exact { result ≡ specs.make_record_nonce iv.now seq }
+{
     let mut nonce = *iv;
     let sb = seq.to_be_bytes();
     let mut i: usize = 0;
     while i < 8 {
         let idx = 4usize.saturating_add(i);
-        if idx < 12 { nonce[idx] ^= sb[i]; }
-        i = i.saturating_add(1);
+        nonce[idx] ^= sb[i];
+        i += 1;
     }
     nonce
 }
 
-fn build_hkdf_label(label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
+#[total]
+fn build_hkdf_label(label: &[u8], context: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.build_hkdf_label label.now context.now out_len }
+{
     let mut info = Vec::with_capacity(label.len().saturating_add(context.len()).saturating_add(10));
     info.push(((out_len >> 8) & 0xff) as u8);
     info.push((out_len & 0xff) as u8);
@@ -71,13 +76,17 @@ fn build_hkdf_label(label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
 // ---------------------------------------------------------------------------
 
 #[partial]
-pub fn hkdf_expand_label(secret: &[u8; 32], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
+pub fn hkdf_expand_label(secret: &[u8; 32], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.hkdf_expand_label secret.now label.now context.now out_len }
+{
     let info = build_hkdf_label(label, context, out_len);
     hkdf_expand(secret, info.as_slice(), out_len)
 }
 
 #[partial]
-pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]) -> [u8; 32] {
+pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.derive_secret secret.now label.now transcript_hash.now }
+{
     let v = hkdf_expand_label(secret, label, transcript_hash, 32);
     let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
@@ -85,7 +94,9 @@ pub fn derive_secret(secret: &[u8; 32], label: &[u8], transcript_hash: &[u8; 32]
 }
 
 #[partial]
-pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys {
+pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys
+    ensures exact { (result.key ≡ specs.derive_traffic_key traffic_secret.now) × (result.iv ≡ specs.derive_traffic_iv traffic_secret.now) }
+{
     let kv = hkdf_expand_label(traffic_secret, b"key", &[], 32);
     let ivv = hkdf_expand_label(traffic_secret, b"iv", &[], 12);
     let mut key = [0u8; 32];
@@ -96,7 +107,9 @@ pub fn derive_traffic_keys(traffic_secret: &[u8; 32]) -> TrafficKeys {
 }
 
 #[partial]
-pub fn derive_traffic_keys_16(traffic_secret: &[u8; 32]) -> TrafficKeys {
+pub fn derive_traffic_keys_16(traffic_secret: &[u8; 32]) -> TrafficKeys
+    ensures exact { (result.key ≡ specs.derive_traffic_key_16 traffic_secret.now) × (result.iv ≡ specs.derive_traffic_iv traffic_secret.now) }
+{
     let kv = hkdf_expand_label(traffic_secret, b"key", &[], 16);
     let ivv = hkdf_expand_label(traffic_secret, b"iv", &[], 12);
     let mut key = [0u8; 32];
@@ -107,7 +120,9 @@ pub fn derive_traffic_keys_16(traffic_secret: &[u8; 32]) -> TrafficKeys {
 }
 
 #[partial]
-pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32] {
+pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.derive_finished_key base_secret.now }
+{
     let v = hkdf_expand_label(base_secret, b"finished", &[], 32);
     let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
@@ -115,7 +130,9 @@ pub fn derive_finished_key(base_secret: &[u8; 32]) -> [u8; 32] {
 }
 
 #[partial]
-pub fn compute_verify_data(base_secret: &[u8; 32], transcript_hash: &[u8; 32]) -> [u8; 32] {
+pub fn compute_verify_data(base_secret: &[u8; 32], transcript_hash: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.compute_verify_data base_secret.now transcript_hash.now }
+{
     let fk = derive_finished_key(base_secret);
     hmac_sha256(&fk, transcript_hash)
 }
@@ -125,7 +142,15 @@ pub fn tls13_handshake_secrets_with_psk(
     psk: Option<&[u8; 32]>,
     shared_secret: &[u8],
     ch_sh_hash: &[u8; 32],
-) -> HandshakeSecrets {
+) -> HandshakeSecrets
+    ensures exact {
+        (result.handshake_secret, result.client_hs_traffic, result.server_hs_traffic)
+        ≡ elim psk [
+            Some p ↦ specs.tls13_hs_secrets_psk (Some p.now) shared_secret.now ch_sh_hash.now
+          | None ↦ specs.tls13_hs_secrets_psk None shared_secret.now ch_sh_hash.now
+        ]
+    }
+{
     let zero = [0u8; 32];
     let empty_hash = sha256(&[]);
     let early = match psk {
@@ -140,12 +165,22 @@ pub fn tls13_handshake_secrets_with_psk(
 }
 
 #[partial]
-pub fn tls13_handshake_secrets(shared_secret: &[u8; 32], ch_sh_hash: &[u8; 32]) -> HandshakeSecrets {
+pub fn tls13_handshake_secrets(shared_secret: &[u8; 32], ch_sh_hash: &[u8; 32]) -> HandshakeSecrets
+    ensures exact {
+        (result.handshake_secret, result.client_hs_traffic, result.server_hs_traffic)
+        ≡ specs.tls13_hs_secrets_psk None shared_secret.now ch_sh_hash.now
+    }
+{
     tls13_handshake_secrets_with_psk(None, shared_secret, ch_sh_hash)
 }
 
 #[partial]
-pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]) -> AppSecrets {
+pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]) -> AppSecrets
+    ensures exact {
+        (result.master_secret, result.client_app_traffic, result.server_app_traffic)
+        ≡ specs.tls13_app_secrets handshake_secret.now server_fin_hash.now
+    }
+{
     let zero = [0u8; 32];
     let empty_hash = sha256(&[]);
     let derived_hs = derive_secret(handshake_secret, b"derived", &empty_hash);
@@ -156,7 +191,9 @@ pub fn tls13_app_secrets(handshake_secret: &[u8; 32], server_fin_hash: &[u8; 32]
 }
 
 #[partial]
-pub fn tls13_update_traffic_secret(secret: &[u8; 32]) -> [u8; 32] {
+pub fn tls13_update_traffic_secret(secret: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.tls13_update_traffic_secret secret.now }
+{
     let v = hkdf_expand_label(secret, b"traffic upd", &[], 32);
     let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
@@ -164,12 +201,16 @@ pub fn tls13_update_traffic_secret(secret: &[u8; 32]) -> [u8; 32] {
 }
 
 #[partial]
-pub fn derive_resumption_master_secret(master_secret: &[u8; 32], client_fin_hash: &[u8; 32]) -> [u8; 32] {
+pub fn derive_resumption_master_secret(master_secret: &[u8; 32], client_fin_hash: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.derive_resumption_master_secret master_secret.now client_fin_hash.now }
+{
     derive_secret(master_secret, b"res master", client_fin_hash)
 }
 
 #[partial]
-pub fn derive_psk_from_nonce(resumption_master: &[u8; 32], ticket_nonce: &[u8]) -> [u8; 32] {
+pub fn derive_psk_from_nonce(resumption_master: &[u8; 32], ticket_nonce: &[u8]) -> [u8; 32]
+    ensures exact { result ≡ specs.derive_psk_from_nonce resumption_master.now ticket_nonce.now }
+{
     let v = hkdf_expand_label(resumption_master, b"resumption", ticket_nonce, 32);
     let mut out = [0u8; 32];
     if v.len() >= 32 { out.copy_from_slice(&v[..32]); }
@@ -177,7 +218,9 @@ pub fn derive_psk_from_nonce(resumption_master: &[u8; 32], ticket_nonce: &[u8]) 
 }
 
 #[partial]
-pub fn derive_resumption_binder_key(psk: &[u8; 32]) -> [u8; 32] {
+pub fn derive_resumption_binder_key(psk: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.derive_resumption_binder_key psk.now }
+{
     let zero = [0u8; 32];
     let empty_hash = sha256(&[]);
     let early = hkdf_extract(&zero, psk);
@@ -185,7 +228,9 @@ pub fn derive_resumption_binder_key(psk: &[u8; 32]) -> [u8; 32] {
 }
 
 #[partial]
-pub fn compute_psk_binder(psk: &[u8; 32], partial_ch_hash: &[u8; 32]) -> [u8; 32] {
+pub fn compute_psk_binder(psk: &[u8; 32], partial_ch_hash: &[u8; 32]) -> [u8; 32]
+    ensures exact { result ≡ specs.compute_psk_binder psk.now partial_ch_hash.now }
+{
     let bk = derive_resumption_binder_key(psk);
     compute_verify_data(&bk, partial_ch_hash)
 }
@@ -194,40 +239,54 @@ pub fn compute_psk_binder(psk: &[u8; 32], partial_ch_hash: &[u8; 32]) -> [u8; 32
 // SHA-384 HMAC / HKDF / TLS 1.3 Key Schedule (0x1302 TLS_AES_256_GCM_SHA384)
 // ---------------------------------------------------------------------------
 
-/// RFC 2104 HMAC-SHA384 (128-byte block size, 48-byte MAC).
 #[partial]
-pub fn hmac_sha384(key: &[u8], msg: &[u8]) -> [u8; 48] {
+fn fill_key_block_128(key: &[u8]) -> [u8; 128]
+    ensures exact { result ≡ specs.hmac_key_block_128 key.now }
+{
     let mut k_blk = [0u8; 128];
     if key.len() > 128 {
         let kh = sha384(key);
         let mut i: usize = 0;
-        while i < 48 { k_blk[i] = kh[i]; i = i.saturating_add(1); }
+        while i < 48 { k_blk[i] = kh[i]; i += 1; }
     } else {
         let mut i: usize = 0;
-        while i < key.len() && i < 128 { k_blk[i] = key[i]; i = i.saturating_add(1); }
+        while i < key.len() { k_blk[i] = key[i]; i += 1; }
     }
+    k_blk
+}
+
+/// RFC 2104 HMAC-SHA384 (128-byte block size, 48-byte MAC).
+#[partial]
+pub fn hmac_sha384(key: &[u8], msg: &[u8]) -> [u8; 48]
+    ensures exact { result ≡ specs.hmac_sha384 key.now msg.now }
+{
+    let k_blk = fill_key_block_128(key);
     let mut inner = Vec::with_capacity(msg.len().saturating_add(128));
     let mut i: usize = 0;
-    while i < 128 { inner.push(k_blk[i] ^ 0x36); i = i.saturating_add(1); }
+    while i < 128 { inner.push(k_blk[i] ^ 0x36); i += 1; }
     inner.extend_from_slice(msg);
     let ih = sha384(inner.as_slice());
     let mut outer = [0u8; 176];
     let mut j: usize = 0;
-    while j < 128 { outer[j] = k_blk[j] ^ 0x5c; j = j.saturating_add(1); }
+    while j < 128 { outer[j] = k_blk[j] ^ 0x5c; j += 1; }
     let mut m: usize = 0;
-    while m < 48 { outer[128usize.saturating_add(m)] = ih[m]; m = m.saturating_add(1); }
+    while m < 48 { outer[128 + m] = ih[m]; m += 1; }
     sha384(&outer)
 }
 
 /// RFC 5869 HKDF-Extract (SHA-384).
 #[partial]
-pub fn hkdf_extract_384(salt: &[u8], ikm: &[u8]) -> [u8; 48] {
+pub fn hkdf_extract_384(salt: &[u8], ikm: &[u8]) -> [u8; 48]
+    ensures exact { result ≡ specs.hkdf_extract_384 salt.now ikm.now }
+{
     if salt.is_empty() { let z = [0u8; 48]; hmac_sha384(&z, ikm) } else { hmac_sha384(salt, ikm) }
 }
 
 /// RFC 5869 HKDF-Expand (SHA-384).
 #[partial]
-pub fn hkdf_expand_384(prk: &[u8; 48], info: &[u8], out_len: usize) -> Vec<u8> {
+pub fn hkdf_expand_384(prk: &[u8; 48], info: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.hkdf_expand_384 prk.now info.now out_len }
+{
     let mut out = Vec::with_capacity(out_len);
     let mut prev: Vec<u8> = Vec::new();
     let mut ctr: u8 = 1;
@@ -248,13 +307,17 @@ pub fn hkdf_expand_384(prk: &[u8; 48], info: &[u8], out_len: usize) -> Vec<u8> {
 }
 
 #[partial]
-pub fn hkdf_expand_label_384(secret: &[u8; 48], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8> {
+pub fn hkdf_expand_label_384(secret: &[u8; 48], label: &[u8], context: &[u8], out_len: usize) -> Vec<u8>
+    ensures exact { result ≡ specs.hkdf_expand_label_384 secret.now label.now context.now out_len }
+{
     let info = build_hkdf_label(label, context, out_len);
     hkdf_expand_384(secret, info.as_slice(), out_len)
 }
 
 #[partial]
-pub fn derive_secret_384(secret: &[u8; 48], label: &[u8], transcript_hash: &[u8; 48]) -> [u8; 48] {
+pub fn derive_secret_384(secret: &[u8; 48], label: &[u8], transcript_hash: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.derive_secret_384 secret.now label.now transcript_hash.now }
+{
     let v = hkdf_expand_label_384(secret, label, transcript_hash, 48);
     let mut out = [0u8; 48];
     if v.len() >= 48 { out.copy_from_slice(&v[..48]); }
@@ -262,7 +325,9 @@ pub fn derive_secret_384(secret: &[u8; 48], label: &[u8], transcript_hash: &[u8;
 }
 
 #[partial]
-pub fn derive_traffic_keys_aes256(traffic_secret: &[u8; 48]) -> TrafficKeys {
+pub fn derive_traffic_keys_aes256(traffic_secret: &[u8; 48]) -> TrafficKeys
+    ensures exact { (result.key ≡ specs.derive_traffic_key_384 traffic_secret.now) × (result.iv ≡ specs.derive_traffic_iv_384 traffic_secret.now) }
+{
     let kv = hkdf_expand_label_384(traffic_secret, b"key", &[], 32);
     let ivv = hkdf_expand_label_384(traffic_secret, b"iv", &[], 12);
     let mut key = [0u8; 32];
@@ -273,7 +338,9 @@ pub fn derive_traffic_keys_aes256(traffic_secret: &[u8; 48]) -> TrafficKeys {
 }
 
 #[partial]
-pub fn derive_finished_key_384(base_secret: &[u8; 48]) -> [u8; 48] {
+pub fn derive_finished_key_384(base_secret: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.derive_finished_key_384 base_secret.now }
+{
     let v = hkdf_expand_label_384(base_secret, b"finished", &[], 48);
     let mut out = [0u8; 48];
     if v.len() >= 48 { out.copy_from_slice(&v[..48]); }
@@ -281,7 +348,9 @@ pub fn derive_finished_key_384(base_secret: &[u8; 48]) -> [u8; 48] {
 }
 
 #[partial]
-pub fn compute_verify_data_384(base_secret: &[u8; 48], transcript_hash: &[u8; 48]) -> [u8; 48] {
+pub fn compute_verify_data_384(base_secret: &[u8; 48], transcript_hash: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.compute_verify_data_384 base_secret.now transcript_hash.now }
+{
     let fk = derive_finished_key_384(base_secret);
     hmac_sha384(&fk, transcript_hash)
 }
@@ -291,7 +360,15 @@ pub fn tls13_handshake_secrets_with_psk_384(
     psk: Option<&[u8; 48]>,
     shared_secret: &[u8],
     ch_sh_hash: &[u8; 48],
-) -> HandshakeSecrets384 {
+) -> HandshakeSecrets384
+    ensures exact {
+        (result.handshake_secret, result.client_hs_traffic, result.server_hs_traffic)
+        ≡ elim psk [
+            Some p ↦ specs.tls13_hs_secrets_psk_384 (Some p.now) shared_secret.now ch_sh_hash.now
+          | None ↦ specs.tls13_hs_secrets_psk_384 None shared_secret.now ch_sh_hash.now
+        ]
+    }
+{
     let zero = [0u8; 48];
     let empty_hash = sha384(&[]);
     let early = match psk {
@@ -306,12 +383,22 @@ pub fn tls13_handshake_secrets_with_psk_384(
 }
 
 #[partial]
-pub fn tls13_handshake_secrets_384(shared_secret: &[u8], ch_sh_hash: &[u8; 48]) -> HandshakeSecrets384 {
+pub fn tls13_handshake_secrets_384(shared_secret: &[u8], ch_sh_hash: &[u8; 48]) -> HandshakeSecrets384
+    ensures exact {
+        (result.handshake_secret, result.client_hs_traffic, result.server_hs_traffic)
+        ≡ specs.tls13_hs_secrets_psk_384 None shared_secret.now ch_sh_hash.now
+    }
+{
     tls13_handshake_secrets_with_psk_384(None, shared_secret, ch_sh_hash)
 }
 
 #[partial]
-pub fn tls13_app_secrets_384(handshake_secret: &[u8; 48], server_fin_hash: &[u8; 48]) -> AppSecrets384 {
+pub fn tls13_app_secrets_384(handshake_secret: &[u8; 48], server_fin_hash: &[u8; 48]) -> AppSecrets384
+    ensures exact {
+        (result.master_secret, result.client_app_traffic, result.server_app_traffic)
+        ≡ specs.tls13_app_secrets_384 handshake_secret.now server_fin_hash.now
+    }
+{
     let zero = [0u8; 48];
     let empty_hash = sha384(&[]);
     let derived_hs = derive_secret_384(handshake_secret, b"derived", &empty_hash);
@@ -322,7 +409,9 @@ pub fn tls13_app_secrets_384(handshake_secret: &[u8; 48], server_fin_hash: &[u8;
 }
 
 #[partial]
-pub fn tls13_update_traffic_secret_384(secret: &[u8; 48]) -> [u8; 48] {
+pub fn tls13_update_traffic_secret_384(secret: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.tls13_update_traffic_secret_384 secret.now }
+{
     let v = hkdf_expand_label_384(secret, b"traffic upd", &[], 48);
     let mut out = [0u8; 48];
     if v.len() >= 48 { out.copy_from_slice(&v[..48]); }
@@ -330,12 +419,16 @@ pub fn tls13_update_traffic_secret_384(secret: &[u8; 48]) -> [u8; 48] {
 }
 
 #[partial]
-pub fn derive_resumption_master_secret_384(master_secret: &[u8; 48], client_fin_hash: &[u8; 48]) -> [u8; 48] {
+pub fn derive_resumption_master_secret_384(master_secret: &[u8; 48], client_fin_hash: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.derive_resumption_master_secret_384 master_secret.now client_fin_hash.now }
+{
     derive_secret_384(master_secret, b"res master", client_fin_hash)
 }
 
 #[partial]
-pub fn derive_psk_from_nonce_384(resumption_master: &[u8; 48], ticket_nonce: &[u8]) -> [u8; 48] {
+pub fn derive_psk_from_nonce_384(resumption_master: &[u8; 48], ticket_nonce: &[u8]) -> [u8; 48]
+    ensures exact { result ≡ specs.derive_psk_from_nonce_384 resumption_master.now ticket_nonce.now }
+{
     let v = hkdf_expand_label_384(resumption_master, b"resumption", ticket_nonce, 48);
     let mut out = [0u8; 48];
     if v.len() >= 48 { out.copy_from_slice(&v[..48]); }
@@ -343,7 +436,9 @@ pub fn derive_psk_from_nonce_384(resumption_master: &[u8; 48], ticket_nonce: &[u
 }
 
 #[partial]
-pub fn derive_resumption_binder_key_384(psk: &[u8; 48]) -> [u8; 48] {
+pub fn derive_resumption_binder_key_384(psk: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.derive_resumption_binder_key_384 psk.now }
+{
     let zero = [0u8; 48];
     let empty_hash = sha384(&[]);
     let early = hkdf_extract_384(&zero, psk);
@@ -351,7 +446,84 @@ pub fn derive_resumption_binder_key_384(psk: &[u8; 48]) -> [u8; 48] {
 }
 
 #[partial]
-pub fn compute_psk_binder_384(psk: &[u8; 48], partial_ch_hash: &[u8; 48]) -> [u8; 48] {
+pub fn compute_psk_binder_384(psk: &[u8; 48], partial_ch_hash: &[u8; 48]) -> [u8; 48]
+    ensures exact { result ≡ specs.compute_psk_binder_384 psk.now partial_ch_hash.now }
+{
     let bk = derive_resumption_binder_key_384(psk);
     compute_verify_data_384(&bk, partial_ch_hash)
+}
+
+#[test]
+fn test_hmac_sha384_rfc4231_tc2() {
+    // RFC 4231 Test Case 2: key = "Jefe", data = "what do ya want for nothing?"
+    let mac = hmac_sha384(b"Jefe", b"what do ya want for nothing?");
+    let exp = [
+        0xaf,0x45,0xd2,0xe3,0x76,0x48,0x40,0x31,0x61,0x7f,0x78,0xd2,
+        0xb5,0x8a,0x6b,0x1b,0x9c,0x7e,0xf4,0x64,0xf5,0xa0,0x1b,0x47,
+        0xe4,0x2e,0xc3,0x73,0x63,0x22,0x44,0x5e,0x8e,0x22,0x40,0xca,
+        0x5e,0x69,0xe2,0xc7,0x8b,0x32,0x39,0xec,0xfa,0xb2,0x16,0x49,
+    ];
+    assert_eq!(mac, exp);
+}
+
+#[test]
+fn test_hmac_sha384_long_key_rfc4231_tc6() {
+    // RFC 4231 Test Case 6: 131-byte key of 0xaa
+    let key = [0xaau8; 131];
+    let msg = b"Test Using Larger Than Block-Size Key - Hash Key First";
+    let mac = hmac_sha384(&key, msg);
+    let exp = [
+        0x4e,0xce,0x08,0x44,0x85,0x81,0x3e,0x90,0x88,0xd2,0xc6,0x3a,
+        0x04,0x1b,0xc5,0xb4,0x4f,0x9e,0xf1,0x01,0x2a,0x2b,0x58,0x8f,
+        0x3c,0xd1,0x1f,0x05,0x03,0x3a,0xc4,0xc6,0x0c,0x2e,0xf6,0xab,
+        0x40,0x30,0xfe,0x82,0x96,0x24,0x8d,0xf1,0x63,0xf4,0x49,0x52,
+    ];
+    assert_eq!(mac, exp);
+}
+
+#[test]
+fn test_make_record_nonce_rfc8446() {
+    let iv = [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c];
+    assert_eq!(make_record_nonce(&iv, 0), iv);
+    let n1 = make_record_nonce(&iv, 1);
+    assert_eq!(n1[11], 0x0d);
+    assert_eq!(n1[0], 0x01);
+    let n2 = make_record_nonce(&iv, 0x0102_0304_0506_0708);
+    assert_eq!(n2[4], 0x05 ^ 0x01);
+    assert_eq!(n2[11], 0x0c ^ 0x08);
+}
+
+#[test]
+fn test_tls13_key_schedule_sha256_determinism() {
+    let ss = [0x11u8; 32];
+    let h = sha256(b"ch||sh");
+    let hs = tls13_handshake_secrets(&ss, &h);
+    let app = tls13_app_secrets(&hs.handshake_secret, &h);
+    let tk16 = derive_traffic_keys_16(&app.client_app_traffic);
+    let tk32 = derive_traffic_keys(&app.server_app_traffic);
+    assert_eq!(tk16.key[16..32], [0u8; 16]);
+    assert_ne!(tk16.key, tk32.key);
+    let upd = tls13_update_traffic_secret(&app.client_app_traffic);
+    assert_ne!(upd, app.client_app_traffic);
+    let psk = [0x22u8; 32];
+    let b1 = compute_psk_binder(&psk, &h);
+    let b2 = compute_verify_data(&derive_resumption_binder_key(&psk), &h);
+    assert_eq!(b1, b2);
+}
+
+#[test]
+fn test_tls13_key_schedule_sha384_and_resumption() {
+    let ss = [0x33u8; 48];
+    let h = sha384(b"ch||sh");
+    let hs = tls13_handshake_secrets_384(&ss, &h);
+    let app = tls13_app_secrets_384(&hs.handshake_secret, &h);
+    let tk = derive_traffic_keys_aes256(&app.client_app_traffic);
+    let upd = tls13_update_traffic_secret_384(&app.client_app_traffic);
+    assert_ne!(upd, app.client_app_traffic);
+    let rms = derive_resumption_master_secret_384(&app.master_secret, &h);
+    let psk = derive_psk_from_nonce_384(&rms, b"\x00\x01");
+    let b = compute_psk_binder_384(&psk, &h);
+    assert_eq!(b, compute_verify_data_384(&derive_resumption_binder_key_384(&psk), &h));
+    assert_eq!(hkdf_expand_label_384(&app.master_secret, b"test", b"", 60).len(), 60);
+    assert_ne!(tk.key, [0u8; 32]);
 }

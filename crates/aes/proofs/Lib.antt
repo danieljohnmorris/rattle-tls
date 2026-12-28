@@ -1,4 +1,425 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, subst, sym
+from RattleGenerated.Prelude use
+    List, [], Bool, true, false, bit_and, bit_or, bit_xor, length, take, drop,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some
+from native.List use get_or, get_elem?, set, replicate, lengths, elements
+from native.Bits use bit_and-two-pow-sub-one, bit_xor-zero, zero-bit_xor, bit_and-zero, zero-bit_and, bit_or-eq-zero_iff, bit_xor-eq-zero_iff, mul-two-pow-bit_or, bit_or-zero, zero-bit_or
+from Rattle.rattle_tls_aes.specs use
+    xtime, gf256_steps, gf256_mul, list_eq_n, list_eq16, RCON, GF128_R,
+    aes128_tail as aes128_tail-spec, aes128_key_round, aes128_key_rounds,
+    aes256_word_step, aes256_key_words, xor_rk_steps, sub_bytes_steps,
+    shift_rows, mix_cols_steps, aes_round, aes_rounds, gf128_steps, gf128_mul,
+    be16_to_u128, u128_to_be16, inc32_blk,
+    pad_blk16, ghash_blocks, ghash_update, xor_chunk, gctr_blocks, gcm_gctr, gcm_tag
+from Rattle.rattle_tls_aes.crate.needs use
+    xtime-returns-clause-exact-goal,
+    gf256_mul-loop-i-init-goal,
+    gf256_mul-loop-i-preserved-goal,
+    ct_eq_16-loop-i-init-goal,
+    ct_eq_16-loop-i-preserved-goal,
+    aes128_tail-loop-j-init-goal,
+    aes128_tail-loop-j-preserved-goal,
+    aes128_key_round-returns-clause-exact-goal,
+    aes128_expand_key-loop-r-init-goal,
+    aes128_expand_key-loop-r-preserved-goal,
+    aes256_word_step-returns-clause-exact-goal,
+    aes256_expand_key-loop-w-init-goal,
+    aes256_expand_key-loop-w-preserved-goal,
+    xor_rk-loop-m-init-goal,
+    xor_rk-loop-m-preserved-goal,
+    sub_bytes-loop-k-init-goal,
+    sub_bytes-loop-k-preserved-goal,
+    shift_rows-returns-clause-exact-goal,
+    mix_columns-loop-col-init-goal,
+    mix_columns-loop-col-preserved-goal,
+    aes_encrypt_rounds-loop-round-init-goal,
+    aes_encrypt_rounds-loop-round-preserved-goal,
+    gf128_mul-loop-i-init-goal,
+    gf128_mul-loop-i-preserved-goal,
+    u128_from_be16-returns-clause-exact-goal,
+    u128_to_be16-returns-clause-exact-goal,
+    load_pad_blk16-loop-i-init-goal,
+    load_pad_blk16-loop-i-preserved-goal,
+    ghash_update-loop-k-init-goal,
+    ghash_update-loop-k-preserved-goal,
+    ghash_update-returns-clause-exact-goal,
+    inc32_block-returns-clause-exact-goal,
+    push_xor_chunk-loop-i-init-goal,
+    push_xor_chunk-loop-i-preserved-goal,
+    gcm_gctr_raw-loop-k-init-goal,
+    gcm_gctr_raw-loop-k-preserved-goal,
+    gcm_gctr_raw-returns-clause-exact-goal,
+    gcm_tag_raw-returns-clause-exact-goal
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+pub xtime-returns-clause-exact {𝓁} : xtime-returns-clause-exact-goal {𝓁}
+xtime-returns-clause-exact k =
+    let a = k.args.a in
+    let ra : a < 256 = k.ranges.a in
+    let hi : bit_and (a / 128) 1 ≡ a / 128 = bit_and-two-pow-sub-one 1 (a / 128) ∙ omega only (ra) in
+    let cases : (a < 128) ⊎ (128 ≤ a) = omega only (ra) in
+    elim cases [
+        inl lt ↦
+            let d0 : a / 128 ≡ 0 = omega only (lt) in
+            let m0 : (256 - bit_and (a / 128) 1) % 256 ≡ 0 = omega only (hi, d0) in
+            let ba : bit_and 27 0 ≡ 0 = bit_and-two-pow-sub-one 0 27 ∙ omega only in
+            grind (lt, d0, hi, m0, ba, k.wrapping_sub-mask.ensures.value, bit_xor-zero ((a * 2) % 256))
+      | inr ge ↦
+            let d1 : a / 128 ≡ 1 = omega only (ge, ra) in
+            let m1 : (256 - bit_and (a / 128) 1) % 256 ≡ 255 = omega only (hi, d1) in
+            let ba : bit_and 27 255 ≡ 27 = bit_and-two-pow-sub-one 8 27 ∙ omega only in
+            grind (ge, ra, d1, hi, m1, ba, k.wrapping_sub-mask.ensures.value)
+    ]
+
+pub gf256_mul-loop-i-init {𝓁} : gf256_mul-loop-i-init-goal {𝓁}
+unfolding gf256_steps
+gf256_mul-loop-i-init k = (omega only, refl)
+
+pub gf256_mul-loop-i-preserved {𝓁} : gf256_mul-loop-i-preserved-goal {𝓁}
+unfolding gf256_steps
+gf256_mul-loop-i-preserved k =
+    let a = k.loop-i.a in
+    let b = k.loop-i.b in
+    let p = k.loop-i.p in
+    let ra : a < 256 = k.ranges-loop-i.a in
+    let rb : b < 256 = k.ranges-loop-i.b in
+    let b01 : bit_and b 1 < 2 = subst (λ x. x < 2) (sym (bit_and-two-pow-sub-one 1 b)) (omega only) in
+    let cases : (bit_and b 1 ≡ 0) ⊎ (bit_and b 1 ≡ 1) = omega only (b01) in
+    let p_eq : k.p.result ≡ cond (eqb (b % 2) 1) (bit_xor p a) p =
+        elim cases [
+            inl z ↦
+                let bm : b % 2 ≡ 0 = subst (λ x. x ≡ 0) (bit_and-two-pow-sub-one 1 b) z in
+                let mz : k.wrapping_sub-mask.result ≡ 0 = grind (k.wrapping_sub-mask.ensures.value, z) in
+                let ba : bit_and a 0 ≡ 0 = bit_and-two-pow-sub-one 0 a ∙ omega only in
+                grind (k.p.is, z, bm, mz, ba, bit_xor-zero p)
+          | inr o ↦
+                let bm : b % 2 ≡ 1 = subst (λ x. x ≡ 1) (bit_and-two-pow-sub-one 1 b) o in
+                let mo : k.wrapping_sub-mask.result ≡ 255 = grind (k.wrapping_sub-mask.ensures.value, o) in
+                let ba : bit_and a 255 ≡ a = bit_and-two-pow-sub-one 8 a ∙ omega only (ra) in
+                grind (k.p.is, o, bm, mo, ba)
+        ] in
+    (omega only (k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.xtime-a.ensures.exact, k.b.is, k.i.is, p_eq, k.loop-i-test.is))
+
+pub ct_eq_16-loop-i-init {𝓁} : ct_eq_16-loop-i-init-goal {𝓁}
+unfolding list_eq_n
+ct_eq_16-loop-i-init k = (omega only, refl)
+
+bit_or-eq-zero : (a b : ℕ) → eqb (bit_or a b) 0 ≡ cond (eqb a 0) (eqb b 0) false
+bit_or-eq-zero a b =
+    let h = bit_or-eq-zero_iff a b in
+    grind (h.0, h.1)
+
+bit_xor-eq-zero : (a b : ℕ) → eqb (bit_xor a b) 0 ≡ eqb a b
+bit_xor-eq-zero a b =
+    let h = bit_xor-eq-zero_iff a b in
+    grind (h.0, h.1)
+
+pub ct_eq_16-loop-i-preserved {𝓁} : ct_eq_16-loop-i-preserved-goal {𝓁}
+unfolding list_eq_n
+ct_eq_16-loop-i-preserved k =
+    let ga = elem-get k.args.a.now k.loop-i.i _ 0 k.element-a.is in
+    let gb = elem-get k.args.b.now k.loop-i.i _ 0 k.element-b.is in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, k.diff.is, ga, gb, bit_or-eq-zero, bit_xor-eq-zero))
+
+pub aes128_tail-loop-j-init {𝓁} : aes128_tail-loop-j-init-goal {𝓁}
+unfolding aes128_tail-spec
+aes128_tail-loop-j-init k = (omega only, omega only, refl)
+
+pub aes128_tail-loop-j-preserved {𝓁} : aes128_tail-loop-j-preserved-goal {𝓁}
+unfolding aes128_tail-spec
+aes128_tail-loop-j-preserved k =
+    let gp = elem-get k.loop-j.rk k.saturating_add-p.result _ 0 k.element-rk.is in
+    let gc4 = elem-get k.loop-j.rk k.saturating_sub-c4.result _ 0 k.element-rk-2.is in
+    (omega only (k.loop-j.invariant.0, k.loop-j-test.is, k.j.is),
+     omega only (k.loop-j.invariant.1, k.loop-j-test.is, k.j.is),
+     grind (k.loop-j.invariant.2, k.loop-j-test.is, k.j.is, gp, gc4, k.args.prev, k.ranges.prev, k.saturating_add-p.ensures.value, k.saturating_sub-c4.ensures.value, k.saturating_add-c.ensures.value, k.saturating_add-cur.ensures.value))
+
+pub aes128_key_round-returns-clause-exact {𝓁} : aes128_key_round-returns-clause-exact-goal {𝓁}
+unfolding aes128_key_round RCON
+aes128_key_round-returns-clause-exact k =
+    let grc = elem-get (1 ∷ 2 ∷ 4 ∷ 8 ∷ 16 ∷ 32 ∷ 64 ∷ 128 ∷ 27 ∷ 54 ∷ []) k.args.r _ 0 k.element-value.is in
+    let g1 = elem-get k.args.rk k.saturating_add.result _ 0 k.element-rk.is in
+    let g2 = elem-get k.args.rk k.saturating_add-2.result _ 0 k.element-rk-2.is in
+    let g3 = elem-get k.args.rk k.saturating_add-3.result _ 0 k.element-rk-3.is in
+    let g4 = elem-get k.args.rk k.saturating_add-4.result _ 0 k.element-rk-4.is in
+    let g5 = elem-get k.args.rk k.wrapping_mul-prev.result _ 0 k.element-rk-5.is in
+    let g7 = elem-get _ k.saturating_add-5.result _ 0 k.element-rk-7.is in
+    let g9 = elem-get _ k.saturating_add-7.result _ 0 k.element-rk-9.is in
+    let g11 = elem-get _ k.saturating_add-9.result _ 0 k.element-rk-11.is in
+    grind (grc, g1, g2, g3, g4, g5, g7, g9, g11, k.aes128_tail.ensures.exact, k.aes_sbox.ensures.exact, k.aes_sbox-t1.ensures.exact, k.aes_sbox-t2.ensures.exact, k.aes_sbox-t3.ensures.exact, k.wrapping_mul-prev.ensures.value, k.saturating_add-cur.ensures.value, k.saturating_add.ensures.value, k.saturating_add-2.ensures.value, k.saturating_add-3.ensures.value, k.saturating_add-4.ensures.value, k.saturating_add-5.ensures.value, k.saturating_add-6.ensures.value, k.saturating_add-7.ensures.value, k.saturating_add-8.ensures.value, k.saturating_add-9.ensures.value, k.saturating_add-10.ensures.value)
+
+pub aes128_expand_key-loop-r-init {𝓁} : aes128_expand_key-loop-r-init-goal {𝓁}
+unfolding aes128_key_rounds replicate
+aes128_expand_key-loop-r-init k = (omega only, grind (k.copy_from_slice.ensures.value, k.index.ensures.value))
+
+pub aes128_expand_key-loop-r-preserved {𝓁} : aes128_expand_key-loop-r-preserved-goal {𝓁}
+unfolding aes128_key_rounds
+aes128_expand_key-loop-r-preserved k =
+    (omega only (k.loop-r.invariant.0, k.loop-r-test.is, k.r.is),
+     grind (k.loop-r.invariant.1, k.aes128_key_round-rk.ensures.exact, k.r.is, k.loop-r-test.is))
+
+pub aes256_word_step-returns-clause-exact {𝓁} : aes256_word_step-returns-clause-exact-goal {𝓁}
+unfolding aes256_word_step RCON
+aes256_word_step-returns-clause-exact k =
+    let g1 = elem-get k.args.rk k.wrapping_mul-prev.result _ 0 k.element-rk.is in
+    let g2 = elem-get k.args.rk k.saturating_add.result _ 0 k.element-rk-2.is in
+    let g3 = elem-get k.args.rk k.saturating_add-2.result _ 0 k.element-rk-3.is in
+    let g4 = elem-get k.args.rk k.saturating_add-3.result _ 0 k.element-rk-4.is in
+    let g5 = elem-get k.args.rk k.wrapping_mul-back8.result _ 0 k.element-rk-5.is in
+    let g7 = elem-get _ k.saturating_add-4.result _ 0 k.element-rk-7.is in
+    let g9 = elem-get _ k.saturating_add-6.result _ 0 k.element-rk-9.is in
+    let g11 = elem-get _ k.saturating_add-8.result _ 0 k.element-rk-11.is in
+    elim k.if-rem-eq0.branch [
+        inl h0 ↦
+            let grc = elem-get (1 ∷ 2 ∷ 4 ∷ 8 ∷ 16 ∷ 32 ∷ 64 ∷ 128 ∷ 27 ∷ 54 ∷ []) h0.saturating_sub-rc_idx.result _ 0 h0.element-value.is in
+            grind (grc, g1, g2, g3, g4, g5, g7, g9, g11, h0.saturating_sub-rc_idx.ensures.value, k.requires.bound, h0.if-rem-eq0.is, h0.t0-is, h0.t1-is, h0.t2-is, h0.t3-is, h0.aes_sbox-nt1.ensures.exact, h0.aes_sbox-nt2.ensures.exact, h0.aes_sbox-nt3.ensures.exact, h0.aes_sbox.ensures.exact, k.wrapping_mul-cur.ensures.value, k.wrapping_mul-prev.ensures.value, k.wrapping_mul-back8.ensures.value, k.saturating_sub.ensures.value, k.saturating_sub-2.ensures.value, k.saturating_add.ensures.value, k.saturating_add-2.ensures.value, k.saturating_add-3.ensures.value, k.saturating_add-4.ensures.value, k.saturating_add-5.ensures.value, k.saturating_add-6.ensures.value, k.saturating_add-7.ensures.value, k.saturating_add-8.ensures.value, k.saturating_add-9.ensures.value, bit_and-two-pow-sub-one 3)
+      | inr hne0 ↦
+            elim hne0.if-rem-eq4.branch [
+                inl h4 ↦
+                    grind (g1, g2, g3, g4, g5, g7, g9, g11, k.requires.bound, hne0.if-rem-eq0.is, h4.if-rem-eq4.is, h4.t0-is, h4.t1-is, h4.t2-is, h4.t3-is, h4.aes_sbox-t0.ensures.exact, h4.aes_sbox-t1.ensures.exact, h4.aes_sbox-t2.ensures.exact, h4.aes_sbox-t3.ensures.exact, k.wrapping_mul-cur.ensures.value, k.wrapping_mul-prev.ensures.value, k.wrapping_mul-back8.ensures.value, k.saturating_sub.ensures.value, k.saturating_sub-2.ensures.value, k.saturating_add.ensures.value, k.saturating_add-2.ensures.value, k.saturating_add-3.ensures.value, k.saturating_add-4.ensures.value, k.saturating_add-5.ensures.value, k.saturating_add-6.ensures.value, k.saturating_add-7.ensures.value, k.saturating_add-8.ensures.value, k.saturating_add-9.ensures.value, bit_and-two-pow-sub-one 3)
+              | inr hother ↦
+                    grind (g1, g2, g3, g4, g5, g7, g9, g11, k.requires.bound, hne0.if-rem-eq0.is, hother.if-rem-eq4.is, hother.t0-is, hother.t1-is, hother.t2-is, hother.t3-is, k.wrapping_mul-cur.ensures.value, k.wrapping_mul-prev.ensures.value, k.wrapping_mul-back8.ensures.value, k.saturating_sub.ensures.value, k.saturating_sub-2.ensures.value, k.saturating_add.ensures.value, k.saturating_add-2.ensures.value, k.saturating_add-3.ensures.value, k.saturating_add-4.ensures.value, k.saturating_add-5.ensures.value, k.saturating_add-6.ensures.value, k.saturating_add-7.ensures.value, k.saturating_add-8.ensures.value, k.saturating_add-9.ensures.value, bit_and-two-pow-sub-one 3)
+            ]
+    ]
+
+aes256-step-unfold : (rk : List ℕ) (w : ℕ) → 8 ≤ w → aes256_key_words rk ((w + 1) - 8) ≡ aes256_word_step (aes256_key_words rk (w - 8)) w
+unfolding aes256_key_words
+aes256-step-unfold rk w hw =
+    let h1 : (w + 1) - 8 ≡ suc (w - 8) = omega only (hw) in
+    let h2 : (w - 8) + 8 ≡ w = omega only (hw) in
+    ap (aes256_key_words rk) h1
+    ∙ refl
+    ∙ ap (aes256_word_step (aes256_key_words rk (w - 8))) h2
+
+pub aes256_expand_key-loop-w-init {𝓁} : aes256_expand_key-loop-w-init-goal {𝓁}
+unfolding aes256_key_words replicate
+aes256_expand_key-loop-w-init k = (omega only, omega only, grind only (k.copy_from_slice.ensures.value, k.index.ensures.value))
+
+pub aes256_expand_key-loop-w-preserved {𝓁} : aes256_expand_key-loop-w-preserved-goal {𝓁}
+aes256_expand_key-loop-w-preserved k =
+    let init = k.args.key.now ++ replicate 208 0 in
+    let h_step = aes256-step-unfold init k.loop-w.w k.loop-w.invariant.0 in
+    (omega only (k.loop-w.invariant.0, k.loop-w-test.is, k.w.is),
+     omega only (k.loop-w.invariant.1, k.loop-w-test.is, k.w.is),
+     subst (λ x. x ≡ aes256_key_words init (k.w.result - 8))
+       (sym k.aes256_word_step-rk.ensures.exact)
+       (ap (λ r. aes256_word_step r k.loop-w.w) k.loop-w.invariant.2
+        ∙ sym h_step
+        ∙ ap (λ nw. aes256_key_words init (nw - 8)) (sym k.w.is)))
+
+pub xor_rk-loop-m-init {𝓁} : xor_rk-loop-m-init-goal {𝓁}
+unfolding xor_rk_steps
+xor_rk-loop-m-init k = (omega only, refl)
+
+pub xor_rk-loop-m-preserved {𝓁} : xor_rk-loop-m-preserved-goal {𝓁}
+unfolding xor_rk_steps
+xor_rk-loop-m-preserved k =
+    let m = k.loop-m.m in
+    let off = k.args.off in
+    let inv = k.loop-m.invariant.1 in
+    (omega only (k.loop-m.invariant.0, k.loop-m-test.is, k.m.is),
+     elim k.if-ri-len.branch [
+         inl h_lt ↦
+             let grk = elem-get k.args.rk.now k.saturating_add-ri.result _ 0 h_lt.element-rk.is in
+             let gs = elem-get k.loop-m.s m _ 0 h_lt.element-s.is in
+             grind (inv, k.m.is, h_lt.if-ri-len.is, h_lt.s-is, grk, gs, k.saturating_add-ri.ensures.value)
+       | inr h_ge ↦
+             grind (inv, k.m.is, h_ge.if-ri-len.is, h_ge.s-is, k.saturating_add-ri.ensures.value)
+     ])
+
+pub sub_bytes-loop-k-init {𝓁} : sub_bytes-loop-k-init-goal {𝓁}
+unfolding sub_bytes_steps
+sub_bytes-loop-k-init k = (omega only, refl)
+
+pub sub_bytes-loop-k-preserved {𝓁} : sub_bytes-loop-k-preserved-goal {𝓁}
+unfolding sub_bytes_steps
+sub_bytes-loop-k-preserved k =
+    let gs = elem-get k.loop-k.s k.loop-k.k _ 0 k.element-s.is in
+    (omega only (k.loop-k.invariant.0, k.loop-k-test.is, k.k.is),
+     grind (k.loop-k.invariant.1, k.aes_sbox-s.ensures.exact, k.k.is, k.loop-k-test.is, gs))
+
+pub shift_rows-returns-clause-exact {𝓁} : shift_rows-returns-clause-exact-goal {𝓁}
+shift_rows-returns-clause-exact k = grind
+
+pub mix_columns-loop-col-init {𝓁} : mix_columns-loop-col-init-goal {𝓁}
+unfolding mix_cols_steps
+mix_columns-loop-col-init k = (omega only, refl)
+
+pub mix_columns-loop-col-preserved {𝓁} : mix_columns-loop-col-preserved-goal {𝓁}
+unfolding mix_cols_steps
+mix_columns-loop-col-preserved k =
+    let c = k.wrapping_mul-c.result in
+    let g0 = elem-get k.loop-col.s c _ 0 k.element-s.is in
+    let g1 = elem-get k.loop-col.s (c + 1) _ 0 k.element-s-2.is in
+    let g2 = elem-get k.loop-col.s (c + 2) _ 0 k.element-s-3.is in
+    let g3 = elem-get k.loop-col.s (c + 3) _ 0 k.element-s-4.is in
+    (omega only (k.loop-col.invariant.0, k.loop-col-test.is, k.col.is),
+     grind (k.loop-col.invariant.1, k.xtime.ensures.exact, k.xtime-2.ensures.exact, k.xtime-3.ensures.exact, k.xtime-4.ensures.exact, k.col.is, k.loop-col-test.is, k.wrapping_mul-c.ensures.value, g0, g1, g2, g3))
+
+pub aes_encrypt_rounds-loop-round-init {𝓁} : aes_encrypt_rounds-loop-round-init-goal {𝓁}
+unfolding aes_rounds
+aes_encrypt_rounds-loop-round-init k = (omega only, omega only, grind (k.xor_rk-s.ensures.exact))
+
+pub aes_encrypt_rounds-loop-round-preserved {𝓁} : aes_encrypt_rounds-loop-round-preserved-goal {𝓁}
+unfolding aes_rounds aes_round
+aes_encrypt_rounds-loop-round-preserved k =
+    (omega only (k.loop-round.invariant.0, k.round.is),
+     omega only (k.loop-round.invariant.1, k.loop-round-test.is, k.round.is),
+     elim k.if-round-nr.branch [
+         inl h_lt ↦
+             grind (k.loop-round.invariant.2, k.loop-round-test.is, k.round.is, k.sub_bytes.ensures.exact, k.shift_rows-s.ensures.exact, k.xor_rk-s-2.ensures.exact, h_lt.if-round-nr.is, h_lt.mix_columns-s.ensures.exact, h_lt.s-is)
+       | inr h_ge ↦
+             grind (k.loop-round.invariant.2, k.loop-round-test.is, k.round.is, k.sub_bytes.ensures.exact, k.shift_rows-s.ensures.exact, k.xor_rk-s-2.ensures.exact, h_ge.if-round-nr.is, h_ge.s-is)
+     ])
+
+pub gf128_mul-loop-i-init {𝓁} : gf128_mul-loop-i-init-goal {𝓁}
+unfolding gf128_steps
+gf128_mul-loop-i-init k = (omega only, refl)
+
+pub gf128_mul-loop-i-preserved {𝓁} : gf128_mul-loop-i-preserved-goal {𝓁}
+unfolding gf128_steps GF128_R
+gf128_mul-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let x = k.args.x in
+    let v = k.loop-i.v in
+    let z = k.loop-i.z in
+    let rx : x < 2 ^ 128 = k.ranges.x in
+    let rv : v < 2 ^ 128 = k.ranges-loop-i.v in
+    let ri : i < 128 = omega only (k.loop-i.invariant.0, k.loop-i-test.is) in
+    let b01 : bit_and (x / 2 ^ (127 - i)) 1 < 2 = subst (λ t. t < 2) (sym (bit_and-two-pow-sub-one 1 (x / 2 ^ (127 - i)))) (omega only) in
+    let z_cases : (bit_and (x / 2 ^ (127 - i)) 1 ≡ 0) ⊎ (bit_and (x / 2 ^ (127 - i)) 1 ≡ 1) = omega only (b01) in
+    let l01 : bit_and v 1 < 2 = subst (λ t. t < 2) (sym (bit_and-two-pow-sub-one 1 v)) (omega only) in
+    let v_cases : (bit_and v 1 ≡ 0) ⊎ (bit_and v 1 ≡ 1) = omega only (l01) in
+    let z_eq : k.z.result ≡ cond (eqb ((x / 2 ^ (127 - i)) % 2) 1) (bit_xor z v) z =
+        elim z_cases [
+            inl zz ↦
+                let bm : (x / 2 ^ (127 - i)) % 2 ≡ 0 = subst (λ t. t ≡ 0) (bit_and-two-pow-sub-one 1 (x / 2 ^ (127 - i))) zz in
+                let mz : k.wrapping_sub-zmask.result ≡ 0 = grind (k.wrapping_sub-zmask.ensures.value, zz) in
+                let ba : bit_and v 0 ≡ 0 = bit_and-two-pow-sub-one 0 v ∙ omega only in
+                grind (k.z.is, zz, bm, mz, ba, bit_xor-zero z)
+          | inr zo ↦
+                let bm : (x / 2 ^ (127 - i)) % 2 ≡ 1 = subst (λ t. t ≡ 1) (bit_and-two-pow-sub-one 1 (x / 2 ^ (127 - i))) zo in
+                let mo : k.wrapping_sub-zmask.result ≡ 2 ^ 128 - 1 = grind (k.wrapping_sub-zmask.ensures.value, zo) in
+                let ba : bit_and v (2 ^ 128 - 1) ≡ v = bit_and-two-pow-sub-one 128 v ∙ omega only (rv) in
+                grind (k.z.is, zo, bm, mo, ba)
+        ] in
+    let v_eq : k.v.result ≡ cond (eqb (v % 2) 1) (bit_xor (v / 2) (225 * 2 ^ 120)) (v / 2) =
+        elim v_cases [
+            inl vz ↦
+                let lm : v % 2 ≡ 0 = subst (λ t. t ≡ 0) (bit_and-two-pow-sub-one 1 v) vz in
+                let mz : k.wrapping_sub-vmask.result ≡ 0 = grind (k.wrapping_sub-vmask.ensures.value, vz) in
+                let ba : bit_and (225 * 2 ^ 120) 0 ≡ 0 = bit_and-two-pow-sub-one 0 (225 * 2 ^ 120) ∙ omega only in
+                grind (k.v.is, vz, lm, mz, ba, bit_xor-zero (v / 2))
+          | inr vo ↦
+                let lm : v % 2 ≡ 1 = subst (λ t. t ≡ 1) (bit_and-two-pow-sub-one 1 v) vo in
+                let mo : k.wrapping_sub-vmask.result ≡ 2 ^ 128 - 1 = grind (k.wrapping_sub-vmask.ensures.value, vo) in
+                let ba : bit_and (225 * 2 ^ 120) (2 ^ 128 - 1) ≡ 225 * 2 ^ 120 = bit_and-two-pow-sub-one 128 (225 * 2 ^ 120) ∙ omega only in
+                grind (k.v.is, vo, lm, mo, ba)
+        ] in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, z_eq, v_eq, k.saturating_sub-shift.ensures.value, k.bit.is, k.lsb.is))
+
+pub u128_from_be16-returns-clause-exact {𝓁} : u128_from_be16-returns-clause-exact-goal {𝓁}
+unfolding be16_to_u128
+u128_from_be16-returns-clause-exact k =
+    let hhi : k.hi.result < 2 ^ 64 = omega only (k.hi.is, k.from_be_bytes.range) in
+    let hlo : k.lo.result < 2 ^ 64 = omega only (k.lo.is, k.from_be_bytes-2.range) in
+    let bor : bit_or ((k.hi.result * 2 ^ 64) % 2 ^ 128) k.lo.result ≡ k.hi.result * 2 ^ 64 + k.lo.result =
+        subst (λ x. bit_or x k.lo.result ≡ k.hi.result * 2 ^ 64 + k.lo.result)
+          (sym (omega only (hhi))) (mul-two-pow-bit_or 64 k.hi.result k.lo.result hlo) in
+    grind (k.hi.is, k.lo.is, bor, k.from_be_bytes.ensures.value, k.from_be_bytes-2.ensures.value)
+
+pub u128_to_be16-returns-clause-exact {𝓁} : u128_to_be16-returns-clause-exact-goal {𝓁}
+unfolding u128_to_be16
+u128_to_be16-returns-clause-exact k =
+    grind (bit_and-two-pow-sub-one 64, k.ranges.v, k.to_be_bytes-hi.ensures.value, k.to_be_bytes-lo.ensures.value)
+
+pub load_pad_blk16-loop-i-init {𝓁} : load_pad_blk16-loop-i-init-goal {𝓁}
+unfolding pad_blk16
+load_pad_blk16-loop-i-init k = (omega only, refl)
+
+pub load_pad_blk16-loop-i-preserved {𝓁} : load_pad_blk16-loop-i-preserved-goal {𝓁}
+unfolding pad_blk16
+load_pad_blk16-loop-i-preserved k =
+    let gd = elem-get k.args.data.now k.saturating_add.result _ 0 k.element-data.is in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, gd, k.saturating_add.ensures.value, k.requires.bound))
+
+pub ghash_update-loop-k-init {𝓁} : ghash_update-loop-k-init-goal {𝓁}
+unfolding ghash_blocks
+ghash_update-loop-k-init k = (omega only, refl)
+
+pub ghash_update-loop-k-preserved {𝓁} : ghash_update-loop-k-preserved-goal {𝓁}
+unfolding ghash_blocks
+ghash_update-loop-k-preserved k =
+    (omega only (k.loop-k.invariant.0, k.loop-k-test.is, k.k.is),
+     grind (k.loop-k.invariant.1, k.loop-k-test.is, k.k.is, k.load_pad_blk16-blk.ensures.exact, k.u128_from_be16.ensures.exact, k.gf128_mul-y.ensures.exact, k.wrapping_mul-off.ensures.value, k.saturating_sub-rem.ensures.value))
+
+pub ghash_update-returns-clause-exact {𝓁} : ghash_update-returns-clause-exact-goal {𝓁}
+unfolding ghash_update
+ghash_update-returns-clause-exact k =
+    let eqk : k.loop-k.k ≡ k.blocks.result = omega only (k.loop-k.invariant.0, k.loop-k-test.is) in
+    let band = bit_and-two-pow-sub-one 4 (length k.args.data.now) in
+    let eqb : k.blocks.result ≡ (length k.args.data.now + 15) / 16 = omega (k.blocks.is, k.ranges.data-length, band) in
+    grind only (k.loop-k.invariant.1, eqk, eqb)
+
+pub inc32_block-returns-clause-exact {𝓁} : inc32_block-returns-clause-exact-goal {𝓁}
+unfolding inc32_blk
+inc32_block-returns-clause-exact k = grind
+
+pub push_xor_chunk-loop-i-init {𝓁} : push_xor_chunk-loop-i-init-goal {𝓁}
+unfolding xor_chunk
+push_xor_chunk-loop-i-init k = (omega only, grind (std.List.append-nil k.args.out.old))
+
+pub push_xor_chunk-loop-i-preserved {𝓁} : push_xor_chunk-loop-i-preserved-goal {𝓁}
+unfolding xor_chunk
+push_xor_chunk-loop-i-preserved k =
+    let gd = elem-get k.args.data.now k.saturating_add.result _ 0 k.element-data.is in
+    let gk = elem-get k.args.ks.now k.loop-i.i _ 0 k.element-ks.is in
+    (omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.i.is),
+     grind (k.loop-i.invariant.1, k.loop-i-test.is, k.i.is, gd, gk, k.saturating_add.ensures.value, k.push.ensures.value, std.List.append_assoc))
+
+pub gcm_gctr_raw-loop-k-init {𝓁} : gcm_gctr_raw-loop-k-init-goal {𝓁}
+unfolding gctr_blocks
+gcm_gctr_raw-loop-k-init k = (omega only, grind (k.with_capacity-out.ensures.value))
+
+pub gcm_gctr_raw-loop-k-preserved {𝓁} : gcm_gctr_raw-loop-k-preserved-goal {𝓁}
+unfolding gctr_blocks
+gcm_gctr_raw-loop-k-preserved k =
+    (omega only (k.loop-k.invariant.0, k.loop-k-test.is, k.k.is),
+     grind (k.loop-k.invariant.1, k.loop-k-test.is, k.k.is, k.aes_encrypt_rounds-ks.ensures.exact, k.push_xor_chunk.ensures.exact, k.inc32_block-cb.ensures.exact, k.wrapping_mul-off.ensures.value, k.saturating_sub-rem.ensures.value))
+
+pub gcm_gctr_raw-returns-clause-exact {𝓁} : gcm_gctr_raw-returns-clause-exact-goal {𝓁}
+unfolding gcm_gctr
+gcm_gctr_raw-returns-clause-exact k =
+    let eqk : k.loop-k.k ≡ k.blocks.result = omega only (k.loop-k.invariant.0, k.loop-k-test.is) in
+    let band = bit_and-two-pow-sub-one 4 (length k.args.data.now) in
+    let eqb : k.blocks.result ≡ (length k.args.data.now + 15) / 16 = omega (k.blocks.is, k.ranges.data-length, band) in
+    grind only (k.loop-k.invariant.1, eqk, eqb)
+
+pub gcm_tag_raw-returns-clause-exact {𝓁} : gcm_tag_raw-returns-clause-exact-goal {𝓁}
+unfolding gcm_tag replicate
+gcm_tag_raw-returns-clause-exact k =
+    let aad_ok = k.wrapping_mul-aad_bits.ensures.value in
+    let ct_ok = k.wrapping_mul-ct_bits.ensures.value in
+    let ab : k.wrapping_mul-aad_bits.result < 2 ^ 64 = omega only (aad_ok) in
+    let cb : k.wrapping_mul-ct_bits.result < 2 ^ 64 = omega only (ct_ok) in
+    let bor : bit_or (k.wrapping_mul-aad_bits.result * 2 ^ 64 % 2 ^ 128) k.wrapping_mul-ct_bits.result ≡ k.wrapping_mul-aad_bits.result * 2 ^ 64 + k.wrapping_mul-ct_bits.result =
+        subst (λ x. bit_or x k.wrapping_mul-ct_bits.result ≡ k.wrapping_mul-aad_bits.result * 2 ^ 64 + k.wrapping_mul-ct_bits.result)
+          (sym (omega only (ab))) (mul-two-pow-bit_or 64 k.wrapping_mul-aad_bits.result k.wrapping_mul-ct_bits.result cb) in
+    grind (k.aes_encrypt_rounds-h_blk.ensures.exact, k.u128_from_be16-h.ensures.exact, k.ghash_update-y.ensures.exact, k.ghash_update-y-2.ensures.exact, k.gf128_mul-y.ensures.exact, k.aes_encrypt_rounds.ensures.exact, k.u128_from_be16-s_mask.ensures.exact, k.u128_to_be16.ensures.exact, aad_ok, ct_ok, bor)

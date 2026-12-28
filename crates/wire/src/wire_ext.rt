@@ -40,7 +40,9 @@ fn rd_u32(b: &[u8], off: usize) -> Result<u32, WireError> {
 pub fn is_hrr_random(random: &[u8; 32]) -> bool { *random == HRR_MAGIC_RANDOM }
 
 /// RFC 8446 §4.4.1 synthetic `message_hash` handshake message (`[254, 0, 0, hash_len] || H(CH1)`).
-pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8> {
+pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8>
+    ensures { specs.hs_tag_eq result 254 ≡ true }
+{
     wrap_handshake(HS_MESSAGE_HASH, ch1_hash)
 }
 
@@ -57,17 +59,23 @@ pub fn build_cert_verify_input_slice(server: bool, transcript_hash: &[u8]) -> Ve
     out
 }
 
-pub fn encode_finished_slice(verify_data: &[u8]) -> Vec<u8> {
+pub fn encode_finished_slice(verify_data: &[u8]) -> Vec<u8>
+    ensures { specs.hs_tag_eq result 20 ≡ true }
+{
     wrap_handshake(HS_FINISHED, verify_data)
 }
 
-pub fn decode_finished_len(body: &[u8], expected_len: usize) -> Result<Vec<u8>, WireError> {
+pub fn decode_finished_len(body: &[u8], expected_len: usize) -> Result<Vec<u8>, WireError>
+    ensures { elim result [ Ok v ↦ length v ≡ expected_len | Err _ ↦ ⊤ ] }
+{
     if body.len() != expected_len { return Err(WireError::InvalidHandshake); }
     Ok(body.to_vec())
 }
 
 /// Encode RFC 8446 §4.3.2 `CertificateRequest` (for mutual TLS).
-pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8> {
+pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8>
+    ensures { specs.hs_tag_eq result 13 ≡ true }
+{
     let clen = if ctx.len() > 255 { 255 } else { ctx.len() };
     let mut body: Vec<u8> = Vec::with_capacity(clen.saturating_add(24));
     body.push(clen as u8);
@@ -87,7 +95,9 @@ pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8> {
 }
 
 /// Decode RFC 8446 §4.3.2 `CertificateRequest` -> `certificate_request_context`.
-pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError> {
+pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError>
+    ensures { elim result [ Ok v ↦ length v ≤ 255 | Err _ ↦ ⊤ ] }
+{
     if body.len() < 3 { return Err(WireError::Truncated); }
     let clen = body[0] as usize;
     let cend = clen.saturating_add(1);
@@ -99,7 +109,9 @@ pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError> {
 
 /// Encode RFC 8446 §4.4.2 `Certificate` echoing `certificate_request_context` (supports empty chain).
 #[partial]
-pub fn encode_certificate_with_ctx(ctx: &[u8], certs: &[Vec<u8>]) -> Vec<u8> {
+pub fn encode_certificate_with_ctx(ctx: &[u8], certs: &[Vec<u8>]) -> Vec<u8>
+    ensures { specs.hs_tag_eq result 11 ≡ true }
+{
     let mut entries: Vec<u8> = Vec::new();
     let mut i: usize = 0;
     while i < certs.len() {
@@ -127,7 +139,9 @@ pub struct ParsedNewSessionTicket {
 }
 
 /// Encode RFC 8446 §4.6.1 `NewSessionTicket`.
-pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], ticket: &[u8]) -> Vec<u8> {
+pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], ticket: &[u8]) -> Vec<u8>
+    ensures { specs.hs_tag_eq result 4 ≡ true }
+{
     let nlen = if nonce.len() > 255 { 255 } else { nonce.len() };
     let tlen = if ticket.len() > 65_535 { 65_535 } else { ticket.len() };
     let mut body: Vec<u8> = Vec::with_capacity(nlen.saturating_add(tlen).saturating_add(16));
@@ -142,7 +156,9 @@ pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], tick
 }
 
 /// Decode RFC 8446 §4.6.1 `NewSessionTicket`.
-pub fn decode_new_session_ticket(body: &[u8]) -> Result<ParsedNewSessionTicket, WireError> {
+pub fn decode_new_session_ticket(body: &[u8]) -> Result<ParsedNewSessionTicket, WireError>
+    ensures { elim result [ Ok v ↦ (length v.nonce ≤ 255) × (1 ≤ length v.ticket) | Err _ ↦ ⊤ ] }
+{
     if body.len() < 13 { return Err(WireError::Truncated); }
     let lifetime = rd_u32(body, 0)?;
     let age_add = rd_u32(body, 4)?;
