@@ -1,0 +1,34 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_sig::{BigUint, MontCtx};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let m_bytes = [
+        0xffu8,0xff,0xff,0xff,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+        0x00,0x00,0x00,0x00,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,
+    ];
+    let m = BigUint::from_be_bytes(&m_bytes);
+    let mc = match MontCtx::new(&m) {
+        Some(c) => c,
+        None => panic!("MontCtx::new failed"),
+    };
+    let a = mc.one_mont();
+    let mut b = mc.one_mont();
+    let n: u64 = 10_000;
+    let mut acc: u64 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        b = mc.mont_add(b.as_slice(), a.as_slice());
+        let p = mc.mont_mul(b.as_slice(), a.as_slice());
+        assert!(!p.is_empty());
+        acc = acc.wrapping_add(p[0] as u64);
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH sig_p256_mont_add_mul {}", if ns1 == 0 { 1 } else { ns1 });
+    if acc == 0xdead_beef_cafe_babe { println!("{}", acc); }
+}
