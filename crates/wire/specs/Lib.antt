@@ -1,0 +1,8 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, List, true, false, length, ◌≡◌, ◌≤◌, eqb, ltb, cond
+from native.List use get_or
+
+abbrev pub hs_tag_eq : List ℕ → ℕ → Bool
+hs_tag_eq bs tag = eqb (get_or bs 0 0) tag

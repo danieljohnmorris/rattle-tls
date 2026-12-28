@@ -1,0 +1,256 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use
+    List, [], Bool, true, false, bit_and, bit_or, bit_xor, length, take, drop, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, cond, eqb, ltb, Option, Some, None
+from native.List use get_or, set, replicate
+
+unfoldable pub list_eq_n : List ℕ → List ℕ → ℕ → Bool
+list_eq_n a b zero = true
+list_eq_n a b (suc n) = cond (list_eq_n a b n) (eqb (get_or a n 0) (get_or b n 0)) false
+
+abbrev pub list_eq16 : List ℕ → List ℕ → Bool
+list_eq16 a b = cond (eqb (length a) 16) (cond (eqb (length b) 16) (list_eq_n a b 16) false) false
+
+abbrev pub RCON : List ℕ
+RCON = 1 ∷ 2 ∷ 4 ∷ 8 ∷ 16 ∷ 32 ∷ 64 ∷ 128 ∷ 27 ∷ 54 ∷ []
+
+abbrev pub xtime : ℕ → ℕ
+xtime a = cond (ltb a 128) ((a * 2) % 256) (bit_xor ((a * 2) % 256) 27)
+
+unfoldable pub gf256_steps : ℕ → ℕ → ℕ → ℕ → ℕ × ℕ × ℕ
+gf256_steps a b p zero = (a, b, p)
+gf256_steps a b p (suc i) =
+    let st = gf256_steps a b p i in
+    let p1 = cond (eqb (st.1 % 2) 1) (bit_xor st.2 st.0) st.2 in
+    (xtime st.0, st.1 / 2, p1)
+
+abbrev pub gf256_mul : ℕ → ℕ → ℕ
+gf256_mul a b = (gf256_steps a b 0 8).2
+
+abbrev pub rotl8 : ℕ → ℕ → ℕ
+rotl8 x k = bit_or ((x * 2 ^ (k % 8)) % 256) (x / 2 ^ ((8 - k) % 8))
+
+abbrev pub aes_sbox : ℕ → ℕ
+aes_sbox x =
+    let a2 = gf256_mul x x in
+    let a3 = gf256_mul a2 x in
+    let a6 = gf256_mul a3 a3 in
+    let a12 = gf256_mul a6 a6 in
+    let a15 = gf256_mul a12 a3 in
+    let a30 = gf256_mul a15 a15 in
+    let a60 = gf256_mul a30 a30 in
+    let a120 = gf256_mul a60 a60 in
+    let a126 = gf256_mul a120 a6 in
+    let a127 = gf256_mul a126 x in
+    let inv = gf256_mul a127 a127 in
+    bit_xor (bit_xor (bit_xor (bit_xor (bit_xor inv (rotl8 inv 1)) (rotl8 inv 2)) (rotl8 inv 3)) (rotl8 inv 4)) 99
+
+unfoldable pub aes128_tail : List ℕ → ℕ → ℕ → List ℕ
+aes128_tail rk prev zero = rk
+aes128_tail rk prev (suc j) =
+    let s = aes128_tail rk prev j in
+    let c = prev + 16 + (j + 4) in
+    set s c (bit_xor (get_or s (prev + (j + 4)) 0) (get_or s (c - 4) 0))
+
+abbrev pub aes128_key_round : List ℕ → ℕ → List ℕ
+aes128_key_round rk r =
+    let prev = r * 16 in
+    let cur = prev + 16 in
+    let t0 = bit_xor (aes_sbox (get_or rk (prev + 13) 0)) (get_or RCON r 0) in
+    let t1 = aes_sbox (get_or rk (prev + 14) 0) in
+    let t2 = aes_sbox (get_or rk (prev + 15) 0) in
+    let t3 = aes_sbox (get_or rk (prev + 12) 0) in
+    let s0 = set rk cur (bit_xor (get_or rk prev 0) t0) in
+    let s1 = set s0 (cur + 1) (bit_xor (get_or s0 (prev + 1) 0) t1) in
+    let s2 = set s1 (cur + 2) (bit_xor (get_or s1 (prev + 2) 0) t2) in
+    let s3 = set s2 (cur + 3) (bit_xor (get_or s2 (prev + 3) 0) t3) in
+    aes128_tail s3 prev 12
+
+unfoldable pub aes128_key_rounds : List ℕ → ℕ → List ℕ
+aes128_key_rounds rk zero = rk
+aes128_key_rounds rk (suc r) = aes128_key_round (aes128_key_rounds rk r) r
+
+abbrev pub aes128_expand_key : List ℕ → List ℕ
+aes128_expand_key key = aes128_key_rounds (key ++ replicate 160 0) 10
+
+abbrev pub aes256_word_step : List ℕ → ℕ → List ℕ
+aes256_word_step rk w =
+    let prev = (w - 1) * 4 in
+    let back8 = (w - 8) * 4 in
+    let cur = w * 4 in
+    let a0 = get_or rk prev 0 in
+    let a1 = get_or rk (prev + 1) 0 in
+    let a2 = get_or rk (prev + 2) 0 in
+    let a3 = get_or rk (prev + 3) 0 in
+    let rem = w % 8 in
+    let t0 = cond (eqb rem 0) (bit_xor (aes_sbox a1) (get_or RCON (w / 8 - 1) 0)) (cond (eqb rem 4) (aes_sbox a0) a0) in
+    let t1 = cond (eqb rem 0) (aes_sbox a2) (cond (eqb rem 4) (aes_sbox a1) a1) in
+    let t2 = cond (eqb rem 0) (aes_sbox a3) (cond (eqb rem 4) (aes_sbox a2) a2) in
+    let t3 = cond (eqb rem 0) (aes_sbox a0) (cond (eqb rem 4) (aes_sbox a3) a3) in
+    let s0 = set rk cur (bit_xor (get_or rk back8 0) t0) in
+    let s1 = set s0 (cur + 1) (bit_xor (get_or s0 (back8 + 1) 0) t1) in
+    let s2 = set s1 (cur + 2) (bit_xor (get_or s1 (back8 + 2) 0) t2) in
+    set s2 (cur + 3) (bit_xor (get_or s2 (back8 + 3) 0) t3)
+
+unfoldable pub aes256_key_words : List ℕ → ℕ → List ℕ
+aes256_key_words rk zero = rk
+aes256_key_words rk (suc k) = aes256_word_step (aes256_key_words rk k) (k + 8)
+
+abbrev pub aes256_expand_key : List ℕ → List ℕ
+aes256_expand_key key = aes256_key_words (key ++ replicate 208 0) 52
+
+unfoldable pub xor_rk_steps : List ℕ → List ℕ → ℕ → ℕ → List ℕ
+xor_rk_steps s rk off zero = s
+xor_rk_steps s rk off (suc i) =
+    let prev = xor_rk_steps s rk off i in
+    cond (ltb (off + i) (length rk)) (set prev i (bit_xor (get_or prev i 0) (get_or rk (off + i) 0))) prev
+
+unfoldable pub sub_bytes_steps : List ℕ → ℕ → List ℕ
+sub_bytes_steps s zero = s
+sub_bytes_steps s (suc i) =
+    let prev = sub_bytes_steps s i in
+    set prev i (aes_sbox (get_or prev i 0))
+
+abbrev pub shift_rows : List ℕ → List ℕ
+shift_rows s =
+    let s1 = set (set (set (set s 1 (get_or s 5 0)) 5 (get_or s 9 0)) 9 (get_or s 13 0)) 13 (get_or s 1 0) in
+    let s2 = set (set (set (set s1 2 (get_or s1 10 0)) 6 (get_or s1 14 0)) 10 (get_or s1 2 0)) 14 (get_or s1 6 0) in
+    set (set (set (set s2 15 (get_or s2 11 0)) 11 (get_or s2 7 0)) 7 (get_or s2 3 0)) 3 (get_or s2 15 0)
+
+unfoldable pub mix_cols_steps : List ℕ → ℕ → List ℕ
+mix_cols_steps s zero = s
+mix_cols_steps s (suc col) =
+    let prev = mix_cols_steps s col in
+    let c = col * 4 in
+    let a0 = get_or prev c 0 in
+    let a1 = get_or prev (c + 1) 0 in
+    let a2 = get_or prev (c + 2) 0 in
+    let a3 = get_or prev (c + 3) 0 in
+    let t = bit_xor (bit_xor (bit_xor a0 a1) a2) a3 in
+    let s0 = set prev c (bit_xor (bit_xor a0 t) (xtime (bit_xor a0 a1))) in
+    let s1 = set s0 (c + 1) (bit_xor (bit_xor a1 t) (xtime (bit_xor a1 a2))) in
+    let s2 = set s1 (c + 2) (bit_xor (bit_xor a2 t) (xtime (bit_xor a2 a3))) in
+    set s2 (c + 3) (bit_xor (bit_xor a3 t) (xtime (bit_xor a3 a0)))
+
+abbrev pub aes_round : List ℕ → ℕ → List ℕ → ℕ → List ℕ
+aes_round rk nr s r =
+    let s1 = shift_rows (sub_bytes_steps s 16) in
+    let s2 = cond (ltb r nr) (mix_cols_steps s1 4) s1 in
+    xor_rk_steps s2 rk (r * 16) 16
+
+unfoldable pub aes_rounds : List ℕ → ℕ → List ℕ → ℕ → List ℕ
+aes_rounds rk nr s zero = s
+aes_rounds rk nr s (suc k) = aes_round rk nr (aes_rounds rk nr s k) (suc k)
+
+abbrev pub aes_encrypt_rounds : List ℕ → ℕ → List ℕ → List ℕ
+aes_encrypt_rounds rk nr block = aes_rounds rk nr (xor_rk_steps block rk 0 16) nr
+
+abbrev pub aes128_encrypt_block : List ℕ → List ℕ → List ℕ
+aes128_encrypt_block rk block = aes_encrypt_rounds rk 10 block
+
+abbrev pub aes256_encrypt_block : List ℕ → List ℕ → List ℕ
+aes256_encrypt_block rk block = aes_encrypt_rounds rk 14 block
+
+abbrev pub GF128_R : ℕ
+GF128_R = 225 * 2 ^ 120
+
+unfoldable pub gf128_steps : ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+gf128_steps x y z zero = (z, y)
+gf128_steps x y z (suc i) =
+    let st = gf128_steps x y z i in
+    let bit = (x / 2 ^ (127 - i)) % 2 in
+    let z1 = cond (eqb bit 1) (bit_xor st.0 st.1) st.0 in
+    let v1 = cond (eqb (st.1 % 2) 1) (bit_xor (st.1 / 2) GF128_R) (st.1 / 2) in
+    (z1, v1)
+
+abbrev pub gf128_mul : ℕ → ℕ → ℕ
+gf128_mul x y = (gf128_steps x y 0 128).0
+
+abbrev pub be16_to_u128 : List ℕ → ℕ
+be16_to_u128 b =
+    get_or b 0 0 * 2 ^ 120 + get_or b 1 0 * 2 ^ 112 + get_or b 2 0 * 2 ^ 104 + get_or b 3 0 * 2 ^ 96
+    + get_or b 4 0 * 2 ^ 88 + get_or b 5 0 * 2 ^ 80 + get_or b 6 0 * 2 ^ 72 + get_or b 7 0 * 2 ^ 64
+    + get_or b 8 0 * 2 ^ 56 + get_or b 9 0 * 2 ^ 48 + get_or b 10 0 * 2 ^ 40 + get_or b 11 0 * 2 ^ 32
+    + get_or b 12 0 * 2 ^ 24 + get_or b 13 0 * 2 ^ 16 + get_or b 14 0 * 2 ^ 8 + get_or b 15 0
+
+abbrev pub u128_to_be16 : ℕ → List ℕ
+u128_to_be16 v =
+    ((v / 2 ^ 120) % 256) ∷ ((v / 2 ^ 112) % 256) ∷ ((v / 2 ^ 104) % 256) ∷ ((v / 2 ^ 96) % 256) ∷
+    ((v / 2 ^ 88) % 256) ∷ ((v / 2 ^ 80) % 256) ∷ ((v / 2 ^ 72) % 256) ∷ ((v / 2 ^ 64) % 256) ∷
+    ((v / 2 ^ 56) % 256) ∷ ((v / 2 ^ 48) % 256) ∷ ((v / 2 ^ 40) % 256) ∷ ((v / 2 ^ 32) % 256) ∷
+    ((v / 2 ^ 24) % 256) ∷ ((v / 2 ^ 16) % 256) ∷ ((v / 2 ^ 8) % 256) ∷ (v % 256) ∷ []
+
+unfoldable pub pad_blk16 : List ℕ → ℕ → ℕ → List ℕ
+pad_blk16 bs off zero = replicate 16 0
+pad_blk16 bs off (suc i) =
+    let prev = pad_blk16 bs off i in
+    cond (ltb (off + i) (length bs)) (set prev i (get_or bs (off + i) 0)) prev
+
+unfoldable pub ghash_blocks : ℕ → ℕ → List ℕ → ℕ → ℕ
+ghash_blocks y h bs zero = y
+ghash_blocks y h bs (suc k) =
+    let prev = ghash_blocks y h bs k in
+    let off = k * 16 in
+    let rem = length bs - off in
+    let n = cond (ltb rem 16) rem 16 in
+    gf128_mul (bit_xor prev (be16_to_u128 (pad_blk16 bs off n))) h
+
+abbrev pub ghash_update : ℕ → ℕ → List ℕ → ℕ
+ghash_update y h bs = ghash_blocks y h bs ((length bs + 15) / 16)
+
+abbrev pub inc32_blk : List ℕ → List ℕ
+inc32_blk j0 =
+    let c = (get_or j0 12 0 * 2 ^ 24 + get_or j0 13 0 * 2 ^ 16 + get_or j0 14 0 * 2 ^ 8 + get_or j0 15 0 + 1) % 2 ^ 32 in
+    set (set (set (set j0 12 ((c / 2 ^ 24) % 256)) 13 ((c / 2 ^ 16) % 256)) 14 ((c / 2 ^ 8) % 256)) 15 (c % 256)
+
+unfoldable pub xor_chunk : List ℕ → List ℕ → ℕ → ℕ → List ℕ
+xor_chunk bs ks off zero = []
+xor_chunk bs ks off (suc i) =
+    xor_chunk bs ks off i ++ (bit_xor (get_or bs (off + i) 0) (get_or ks i 0) ∷ [])
+
+unfoldable pub gctr_blocks : List ℕ → ℕ → List ℕ → List ℕ → ℕ → List ℕ × List ℕ
+gctr_blocks rk nr icb bs zero = ([], icb)
+gctr_blocks rk nr icb bs (suc k) =
+    let st = gctr_blocks rk nr icb bs k in
+    let off = k * 16 in
+    let rem = length bs - off in
+    let n = cond (ltb rem 16) rem 16 in
+    let ks = aes_encrypt_rounds rk nr st.1 in
+    (st.0 ++ xor_chunk bs ks off n, inc32_blk st.1)
+
+abbrev pub gcm_gctr : List ℕ → ℕ → List ℕ → List ℕ → List ℕ
+gcm_gctr rk nr icb bs = (gctr_blocks rk nr icb bs ((length bs + 15) / 16)).0
+
+abbrev pub make_j0 : List ℕ → List ℕ
+make_j0 nonce = nonce ++ (0 ∷ 0 ∷ 0 ∷ 1 ∷ [])
+
+abbrev pub gcm_tag : List ℕ → ℕ → List ℕ → List ℕ → List ℕ → List ℕ
+gcm_tag rk nr j0 aad ct =
+    let h = be16_to_u128 (aes_encrypt_rounds rk nr (replicate 16 0)) in
+    let y1 = ghash_update 0 h aad in
+    let y2 = ghash_update y1 h ct in
+    let aad_bits = (length aad % 2 ^ 64 * 8) % 2 ^ 64 in
+    let ct_bits = (length ct % 2 ^ 64 * 8) % 2 ^ 64 in
+    let len_blk = aad_bits * 2 ^ 64 + ct_bits in
+    let y3 = gf128_mul (bit_xor y2 len_blk) h in
+    let s_mask = be16_to_u128 (aes_encrypt_rounds rk nr j0) in
+    u128_to_be16 (bit_xor y3 s_mask)
+
+abbrev pub aes_gcm_seal : ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ
+aes_gcm_seal nr rk nonce aad pt =
+    let j0 = make_j0 nonce in
+    let ct = gcm_gctr rk nr (inc32_blk j0) pt in
+    ct ++ gcm_tag rk nr j0 aad ct
+
+abbrev pub aes_gcm_open : ℕ → List ℕ → List ℕ → List ℕ → List ℕ → Option (List ℕ)
+aes_gcm_open nr rk nonce aad ct_tag =
+    cond (ltb (length ct_tag) 16) None
+      (let ct_len = length ct_tag - 16 in
+       let ct = take ct_len ct_tag in
+       let tag = drop ct_len ct_tag in
+       let j0 = make_j0 nonce in
+       let expected = gcm_tag rk nr j0 aad ct in
+       cond (list_eq16 tag expected)
+         (Some (gcm_gctr rk nr (inc32_blk j0) ct))
+         None)

@@ -59,7 +59,10 @@ const ZERO8: [u32; 8] = [0u32; 8];
 const ONE_RAW: [u32; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
 
 /// Branchless constant-time 256-bit select: returns `b` if `sel == 1`, `a` if `sel == 0`.
-pub fn p256_ct_select(a: &[u32; 8], b: &[u32; 8], sel: u32) -> [u32; 8] {
+#[total]
+pub fn p256_ct_select(a: &[u32; 8], b: &[u32; 8], sel: u32) -> [u32; 8]
+    ensures { result ≡ specs.ct_select8 a.now b.now sel }
+{
     let mask = 0u32.wrapping_sub(sel & 1);
     let nmask = !mask;
     [
@@ -75,14 +78,20 @@ pub fn p256_ct_select(a: &[u32; 8], b: &[u32; 8], sel: u32) -> [u32; 8] {
 }
 
 /// Branchless constant-time check for zero (`1` if `a == 0`, `0` otherwise).
-pub fn p256_ct_is_zero(a: &[u32; 8]) -> u32 {
+#[total]
+pub fn p256_ct_is_zero(a: &[u32; 8]) -> u32
+    ensures { result ≡ specs.ct_is_zero8 a.now }
+{
     let v = a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7];
     let nz = (v | v.wrapping_neg()) >> 31;
     1u32.wrapping_sub(nz & 1)
 }
 
 /// Branchless constant-time equality (`1` if `a == b`, `0` otherwise).
-pub fn p256_ct_eq(a: &[u32; 8], b: &[u32; 8]) -> u32 {
+#[total]
+pub fn p256_ct_eq(a: &[u32; 8], b: &[u32; 8]) -> u32
+    ensures { result ≡ specs.ct_eq8 a.now b.now }
+{
     let d = (a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])
         | (a[4] ^ b[4]) | (a[5] ^ b[5]) | (a[6] ^ b[6]) | (a[7] ^ b[7]);
     let nz = (d | d.wrapping_neg()) >> 31;
@@ -98,7 +107,7 @@ fn ct_add_raw(a: &[u32; 8], b: &[u32; 8]) -> ([u32; 8], u32) {
         let s = (a[i] as u64).wrapping_add(b[i] as u64).wrapping_add(carry);
         out[i] = (s & 0xffff_ffff) as u32;
         carry = s >> 32;
-        i = i.saturating_add(1);
+        i += 1;
     }
     (out, (carry & 1) as u32)
 }
@@ -114,7 +123,7 @@ fn ct_sub_raw(a: &[u32; 8], b: &[u32; 8]) -> ([u32; 8], u32) {
         let sub = lhs.wrapping_sub(rhs);
         out[i] = (sub & 0xffff_ffff) as u32;
         borrow = (sub >> 63) & 1;
-        i = i.saturating_add(1);
+        i += 1;
     }
     (out, (borrow & 1) as u32)
 }
@@ -156,7 +165,7 @@ fn ct_mont_mul(a: &[u32; 8], b: &[u32; 8], m: &[u32; 8], m0_inv: u32) -> [u32; 8
                 .wrapping_add(carry);
             t[j] = (prod & 0xffff_ffff) as u32;
             carry = prod >> 32;
-            j = j.saturating_add(1);
+            j += 1;
         }
         let s8 = (t[8] as u64).wrapping_add(carry);
         t[8] = (s8 & 0xffff_ffff) as u32;
@@ -171,13 +180,13 @@ fn ct_mont_mul(a: &[u32; 8], b: &[u32; 8], m: &[u32; 8], m0_inv: u32) -> [u32; 8
                 .wrapping_add(rcarry);
             t[k.saturating_sub(1)] = (red & 0xffff_ffff) as u32;
             rcarry = red >> 32;
-            k = k.saturating_add(1);
+            k += 1;
         }
         let r8 = (t[8] as u64).wrapping_add(rcarry);
         t[7] = (r8 & 0xffff_ffff) as u32;
         t[8] = (((t[9] as u64).wrapping_add(r8 >> 32)) & 0xffff_ffff) as u32;
         t[9] = 0;
-        i = i.saturating_add(1);
+        i += 1;
     }
     let lo = [t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]];
     let (diff, borrow) = ct_sub_raw(&lo, m);
@@ -227,7 +236,7 @@ fn fe_to_be(a: &[u32; 8]) -> [u8; 32] {
             out[off.saturating_add(2)] = bb[2];
             out[off.saturating_add(3)] = bb[3];
         }
-        i = i.saturating_add(1);
+        i += 1;
     }
     out
 }
@@ -260,16 +269,29 @@ pub struct P256Point {
     pub z: [u32; 8],
 }
 
-pub fn p256_infinity() -> P256Point {
+#[total]
+pub fn p256_infinity() -> P256Point
+    ensures { (result.x ≡ specs.ZERO8) × (result.y ≡ specs.P_ONE) × (result.z ≡ specs.ZERO8) }
+{
     P256Point { x: ZERO8, y: P_ONE, z: ZERO8 }
 }
 
-pub fn p256_generator() -> P256Point {
+#[total]
+pub fn p256_generator() -> P256Point
+    ensures { (result.x ≡ specs.P_GXM) × (result.y ≡ specs.P_GYM) × (result.z ≡ specs.P_ONE) }
+{
     P256Point { x: P_GXM, y: P_GYM, z: P_ONE }
 }
 
 /// Branchless constant-time P-256 projective point select.
-pub fn p256_pt_cselect(a: P256Point, b: P256Point, sel: u32) -> P256Point {
+#[total]
+pub fn p256_pt_cselect(a: P256Point, b: P256Point, sel: u32) -> P256Point
+    ensures {
+        (result.x ≡ specs.ct_select8 a.x b.x sel)
+        × (result.y ≡ specs.ct_select8 a.y b.y sel)
+        × (result.z ≡ specs.ct_select8 a.z b.z sel)
+    }
+{
     P256Point {
         x: p256_ct_select(&a.x, &b.x, sel),
         y: p256_ct_select(&a.y, &b.y, sel),
@@ -340,7 +362,7 @@ pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point {
         let sum = p256_complete_add(acc, cur);
         acc = p256_pt_cselect(acc, sum, b);
         cur = p256_complete_add(cur, cur);
-        bit = bit.saturating_add(1);
+        bit += 1;
     }
     acc
 }
@@ -377,7 +399,9 @@ pub fn p256_decode_uncompressed(bytes: &[u8]) -> Option<P256Point> {
 
 /// Encode a projective P-256 point to SEC1 uncompressed `0x04 || X || Y` (rejects infinity).
 #[partial]
-pub fn p256_encode_uncompressed(pt: P256Point) -> Option<[u8; 65]> {
+pub fn p256_encode_uncompressed(pt: P256Point) -> Option<[u8; 65]>
+    ensures { specs.sec1_opt_ok result ≡ true }
+{
     if p256_ct_is_zero(&pt.z) == 1 { return None; }
     let zi = fp_inv(&pt.z);
     let xa = fp_from_mont(&fp_mul(&pt.x, &zi));
@@ -442,7 +466,9 @@ fn der_encode_pos_int(be32: &[u8; 32]) -> Vec<u8> {
 
 /// Canonical DER `SEQUENCE { INTEGER r, INTEGER s }` encoder for ECDSA P-256 signatures.
 #[partial]
-pub fn encode_der_ecdsa_sig(r_be: &[u8; 32], s_be: &[u8; 32]) -> Vec<u8> {
+pub fn encode_der_ecdsa_sig(r_be: &[u8; 32], s_be: &[u8; 32]) -> Vec<u8>
+    ensures { specs.der_seq_len_ok result ≡ true }
+{
     let ri = der_encode_pos_int(r_be);
     let si = der_encode_pos_int(s_be);
     let body_len = ri.len().saturating_add(si.len());
@@ -596,4 +622,97 @@ pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]> {
         }
     }
     parse_sec1_ec_key(der)
+}
+
+#[test]
+fn test_p256_ct_primitives() {
+    let a = [1, 2, 3, 4, 5, 6, 7, 8];
+    let b = [9, 8, 7, 6, 5, 4, 3, 2];
+    assert_eq!(p256_ct_select(&a, &b, 0), a);
+    assert_eq!(p256_ct_select(&a, &b, 1), b);
+    assert_eq!(p256_ct_is_zero(&ZERO8), 1);
+    assert_eq!(p256_ct_is_zero(&a), 0);
+    assert_eq!(p256_ct_eq(&a, &a), 1);
+    assert_eq!(p256_ct_eq(&a, &b), 0);
+    let zero_be = [0u8; 32];
+    assert!(!p256_is_valid_scalar(&zero_be));
+    let mut one_be = [0u8; 32]; one_be[31] = 1;
+    assert!(p256_is_valid_scalar(&one_be));
+    let n_be = fe_to_be(&N);
+    assert!(!p256_is_valid_scalar(&n_be));
+}
+
+#[test]
+fn test_p256_generator_and_complete_add() {
+    let g = p256_generator();
+    let enc = p256_encode_uncompressed(g).unwrap();
+    // FIPS 186-4 NIST P-256 base point G
+    let exp_gx = [
+        0x6b,0x17,0xd1,0xf2,0xe1,0x2c,0x42,0x47,0xf8,0xbc,0xe6,0xe5,0x63,0xa4,0x40,0xf2,
+        0x77,0x03,0x7d,0x81,0x2d,0xeb,0x33,0xa0,0xf4,0xa1,0x39,0x45,0xd8,0x98,0xc2,0x96,
+    ];
+    let exp_gy = [
+        0x4f,0xe3,0x42,0xe2,0xfe,0x1a,0x7f,0x9b,0x8e,0xe7,0xeb,0x4a,0x7c,0x0f,0x9e,0x16,
+        0x2b,0xce,0x33,0x57,0x6b,0x31,0x5e,0xce,0xcb,0xb6,0x40,0x68,0x37,0xbf,0x51,0xf5,
+    ];
+    assert_eq!(enc[0], 0x04);
+    assert_eq!(&enc[1..33], &exp_gx);
+    assert_eq!(&enc[33..65], &exp_gy);
+    assert!(p256_decode_uncompressed(&enc).is_some());
+    assert!(p256_encode_uncompressed(p256_infinity()).is_none());
+    let g_plus_o = p256_complete_add(g, p256_infinity());
+    assert_eq!(p256_encode_uncompressed(g_plus_o).unwrap(), enc);
+    let two_g = p256_complete_add(g, g);
+    let mut two_be = [0u8; 32]; two_be[31] = 2;
+    assert_eq!(p256_encode_uncompressed(two_g).unwrap(), p256_ecdhe_public_key(&two_be).unwrap());
+}
+
+#[test]
+fn test_p256_ecdhe_key_agreement() {
+    let (priv_a, pub_a) = p256_derive_keypair_from_seed(&[0x11u8; 32]);
+    let (priv_b, pub_b) = p256_derive_keypair_from_seed(&[0x22u8; 32]);
+    let ss_a = p256_ecdhe_shared_secret(&priv_a, &pub_b).unwrap();
+    let ss_b = p256_ecdhe_shared_secret(&priv_b, &pub_a).unwrap();
+    assert_eq!(ss_a, ss_b);
+    let mut bad_pub = pub_b;
+    bad_pub[64] ^= 1;
+    assert!(p256_ecdhe_shared_secret(&priv_a, &bad_pub).is_none());
+    assert!(p256_ecdhe_shared_secret(&[0u8; 32], &pub_b).is_none());
+}
+
+#[test]
+fn test_p256_ecdsa_rfc6979_determinism() {
+    let (priv_k, _) = p256_derive_keypair_from_seed(&[0x33u8; 32]);
+    let sig1 = ecdsa_p256_sign(&priv_k, b"hello rattle-tls-p256").unwrap();
+    let sig2 = ecdsa_p256_sign(&priv_k, b"hello rattle-tls-p256").unwrap();
+    assert_eq!(sig1, sig2);
+    assert!(sig1.len() >= 2);
+    assert_eq!(sig1[0], 0x30);
+    assert_eq!(sig1[1] as usize + 2, sig1.len());
+    let sig3 = ecdsa_p256_sign(&priv_k, b"different message").unwrap();
+    assert_ne!(sig1, sig3);
+    assert!(ecdsa_p256_sign_hash_raw(&[0u8; 32], &[0xaa; 32]).is_none());
+}
+
+#[test]
+fn test_p256_parse_sec1_and_pkcs8() {
+    let (priv_k, _) = p256_derive_keypair_from_seed(&[0x55u8; 32]);
+    // SEC1: SEQUENCE { INTEGER(1), OCTET STRING(32) }
+    let mut sec1 = Vec::new();
+    sec1.extend_from_slice(&[0x30, 0x25, 0x02, 0x01, 0x01, 0x04, 0x20]);
+    sec1.extend_from_slice(&priv_k);
+    assert_eq!(parse_p256_private_key(sec1.as_slice()).unwrap(), priv_k);
+    // PKCS#8 wrapping SEC1
+    let mut pkcs8 = Vec::new();
+    pkcs8.extend_from_slice(&[
+        0x30, 0x41, 0x02, 0x01, 0x00,
+        0x30, 0x13,
+        0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+        0x04, 0x27,
+    ]);
+    pkcs8.extend_from_slice(sec1.as_slice());
+    assert_eq!(parse_p256_private_key(pkcs8.as_slice()).unwrap(), priv_k);
+    assert!(sec1.len() >= 10);
+    assert!(parse_p256_private_key(&sec1[..10]).is_none());
 }

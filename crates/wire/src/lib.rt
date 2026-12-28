@@ -15,3 +15,107 @@ pub use wire_ext::{
     encode_client_hello_full, encode_finished_slice, encode_hrr, encode_new_session_ticket,
     encode_server_hello_full, is_hrr_random,
 };
+
+#[test]
+fn test_client_hello_full_roundtrip() {
+    let rnd = [0x42u8; 32];
+    let opts = ClientHelloFullOpts {
+        random: rnd,
+        session_id: vec![0xaa; 16],
+        sni: String::from("example.com"),
+        alpn_mask: 3,
+        offer_aes128: true,
+        offer_aes256: true,
+        offer_chacha: true,
+        offer_pq_hybrid: true,
+        key_share_group: GROUP_X25519MLKEM768,
+        key_share_bytes: vec![0x11; X25519MLKEM768_CLI_LEN],
+        extra_key_share: Some((0x001d, vec![0x22; 32])),
+        cookie: Some(vec![0x01, 0x02, 0x03]),
+        psk_identity: Some(b"psk-id".to_vec()),
+        psk_obfuscated_age: 1234,
+        psk_binder_len: 32,
+    };
+    let (msg, tail_len) = encode_client_hello_full(&opts);
+    assert!(msg.len() >= 4);
+    assert_eq!(msg[0], 1);
+    assert_eq!(tail_len, 35);
+    let parsed = decode_client_hello_full(&msg[4..]).unwrap();
+    assert_eq!(parsed.random, rnd);
+    assert_eq!(parsed.sni, "example.com");
+    assert_eq!(parsed.alpn_mask, 3);
+    assert!(parsed.offered_aes128 && parsed.offered_aes256 && parsed.offered_chacha);
+    assert!(parsed.supports_pq_hybrid && parsed.supports_x25519 && parsed.supports_p256);
+    assert!(parsed.has_psk_dhe_ke);
+    assert_eq!(parsed.x25519mlkem768_pub.unwrap().len(), X25519MLKEM768_CLI_LEN);
+    assert_eq!(parsed.x25519_pub.unwrap(), [0x22u8; 32]);
+    assert_eq!(parsed.cookie.unwrap(), vec![0x01, 0x02, 0x03]);
+    assert_eq!(parsed.psk_obfuscated_age, 1234);
+    assert_eq!(parsed.psk_binders_tail_len, 35);
+}
+
+#[test]
+fn test_server_hello_and_hrr_roundtrip() {
+    let rnd = [0x55u8; 32];
+    let sh = encode_server_hello_full(&rnd, &[0xbb; 16], 0x1302, GROUP_X25519MLKEM768, &[0x33; X25519MLKEM768_SRV_LEN], Some(0));
+    assert!(sh.len() >= 4);
+    let psh = decode_server_hello_full(&sh[4..]).unwrap();
+    assert!(!psh.is_hrr);
+    assert_eq!(psh.cipher, 0x1302);
+    assert_eq!(psh.key_share_group, GROUP_X25519MLKEM768);
+    assert_eq!(psh.key_share_bytes.len(), X25519MLKEM768_SRV_LEN);
+    assert_eq!(psh.selected_psk, Some(0));
+
+    let hrr = encode_hrr(&[0xcc; 8], 0x1301, 0x0017, Some(b"ck"));
+    assert!(hrr.len() >= 4);
+    let phrr = decode_server_hello_full(&hrr[4..]).unwrap();
+    assert!(phrr.is_hrr);
+    assert!(is_hrr_random(&phrr.random));
+    assert_eq!(phrr.hrr_group, 0x0017);
+    assert_eq!(phrr.hrr_cookie.unwrap(), b"ck".to_vec());
+}
+
+#[test]
+fn test_new_session_ticket_roundtrip() {
+    let nst = encode_new_session_ticket(7200, 0xdead_beef, &[0x01, 0x02], b"session-ticket-data");
+    assert!(nst.len() >= 12);
+    assert_eq!(nst[0], 4);
+    let parsed = decode_new_session_ticket(&nst[4..]).unwrap();
+    assert_eq!(parsed.lifetime, 7200);
+    assert_eq!(parsed.age_add, 0xdead_beef);
+    assert_eq!(parsed.nonce, vec![0x01, 0x02]);
+    assert_eq!(parsed.ticket, b"session-ticket-data".to_vec());
+    assert!(decode_new_session_ticket(&nst[4..12]).is_err());
+}
+
+#[test]
+fn test_cert_request_and_cert_with_ctx() {
+    let cr = encode_certificate_request(b"mtls-ctx");
+    assert!(cr.len() >= 4);
+    assert_eq!(cr[0], 13);
+    let ctx = decode_certificate_request(&cr[4..]).unwrap();
+    assert_eq!(ctx, b"mtls-ctx".to_vec());
+    assert!(decode_certificate_request(&[0x05, 0x01]).is_err());
+    let cert_msg = encode_certificate_with_ctx(b"mtls-ctx", &[b"der-cert".to_vec()]);
+    assert!(cert_msg.len() >= 13);
+    assert_eq!(cert_msg[0], 11);
+    assert_eq!(cert_msg[4], 8);
+    assert_eq!(&cert_msg[5..13], b"mtls-ctx");
+}
+
+#[test]
+fn test_cert_verify_finished_and_message_hash() {
+    let cv_srv = build_cert_verify_input_slice(true, &[0xaa; 32]);
+    assert_eq!(cv_srv.len(), 64 + 33 + 1 + 32);
+    assert_eq!(cv_srv[63], 0x20);
+    assert_eq!(cv_srv[64 + 33], 0x00);
+    let cv_cli = build_cert_verify_input_slice(false, &[0xbb; 48]);
+    assert_eq!(cv_cli.len(), 64 + 33 + 1 + 48);
+    let fin = encode_finished_slice(&[0x77; 32]);
+    assert!(fin.len() >= 4);
+    assert_eq!(decode_finished_len(&fin[4..], 32).unwrap().len(), 32);
+    assert!(decode_finished_len(&fin[4..], 48).is_err());
+    let mh = build_hrr_message_hash(&[0x99; 32]);
+    assert_eq!(mh.len(), 36);
+    assert_eq!(mh[0], 254);
+}

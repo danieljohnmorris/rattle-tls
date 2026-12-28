@@ -1,0 +1,48 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_tls_p256::{
+    ecdsa_p256_sign, p256_derive_keypair_from_seed, p256_ecdhe_public_key,
+    p256_ecdhe_shared_secret,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let mut seed_a = [0x11u8; 32];
+    let seed_b = [0x22u8; 32];
+    let (_, pub_b) = p256_derive_keypair_from_seed(&seed_b);
+    let (priv_b, _) = p256_derive_keypair_from_seed(&seed_b);
+    let n: u64 = 50;
+    let mut acc: u8 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        seed_a[0] = (i as u8) ^ acc;
+        let (priv_a, pub_a) = p256_derive_keypair_from_seed(&seed_a);
+        let Some(ss_a) = p256_ecdhe_shared_secret(&priv_a, &pub_b) else { panic!("p256_ecdhe_shared_secret a failed"); };
+        let Some(ss_b) = p256_ecdhe_shared_secret(&priv_b, &pub_a) else { panic!("p256_ecdhe_shared_secret b failed"); };
+        assert_eq!(ss_a, ss_b);
+        acc ^= ss_a[0] ^ ss_b[31];
+        i += 1;
+    }
+    let ns1 = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH p256_ecdhe_roundtrip {}", if ns1 == 0 { 1 } else { ns1 });
+
+    let Some(pub_check) = p256_ecdhe_public_key(&priv_b) else { panic!("p256_ecdhe_public_key failed"); };
+    assert_eq!(pub_check, pub_b);
+    let mut msg = [0x42u8; 64];
+    let sn: u64 = 50;
+    let t1 = Instant::now();
+    let mut j: u64 = 0;
+    while j < sn {
+        msg[0] = (j as u8) ^ acc;
+        let Some(sig) = ecdsa_p256_sign(&priv_b, &msg) else { panic!("ecdsa_p256_sign failed"); };
+        assert!(sig.len() >= 8);
+        acc ^= sig[sig.len() - 1];
+        j += 1;
+    }
+    let ns2 = (t1.elapsed().as_nanos() as u64) / sn;
+    println!("BENCH ecdsa_p256_sign {}", if ns2 == 0 { 1 } else { ns2 });
+    if acc == 0xff { println!("{}", acc); }
+}

@@ -1,0 +1,38 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use length, take, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌≤◌, ◌<◌, ◌++◌
+from native.List use replicate
+from Rattle.rattle_tls_kdf.specs use xor_nonce_steps, xor_pad128, hkdf_rounds_384
+from Rattle.rattle_tls_kdf.crate.given use
+    make_record_nonce-given,
+    fill_key_block_128-given,
+    hmac_sha384-given,
+    hkdf_expand_384-given
+
+abbrev pub make_record_nonce {𝓁} : make_record_nonce-given {𝓁, _}
+make_record_nonce = record {
+    loop-i = λ now. (now.i ≤ 8) × (now.nonce ≡ xor_nonce_steps now.args.iv.now now.sb now.i);
+}
+
+abbrev pub fill_key_block_128 {𝓁} : fill_key_block_128-given {𝓁, _}
+fill_key_block_128 = record {
+    loop-i = λ now. (now.i ≤ 48) × (now.k_blk ≡ (take now.i now.kh) ++ replicate (128 - now.i) 0);
+    loop-i-else-len-gt128 = λ now. (now.i ≤ length now.args.key.now) × (now.k_blk ≡ (take now.i now.args.key.now) ++ replicate (128 - now.i) 0);
+}
+
+abbrev pub hmac_sha384 {𝓁} : hmac_sha384-given {𝓁, _}
+hmac_sha384 = record {
+    loop-i = λ now. (now.i ≤ 128) × (now.inner ≡ xor_pad128 now.k_blk 54 now.i);
+    loop-j = λ now. (now.j ≤ 128) × (take now.j now.outer ≡ xor_pad128 now.k_blk 92 now.j);
+    loop-m = λ now. (now.m ≤ 48) × (take (128 + now.m) now.outer ≡ xor_pad128 now.k_blk 92 128 ++ take now.m now.ih);
+}
+
+abbrev pub hkdf_expand_384 {𝓁} : hkdf_expand_384-given {𝓁, _}
+hkdf_expand_384 = record {
+    loop-out = λ now. (1 ≤ now.ctr) × (now.ctr ≤ 255)
+        × ((now.out, now.prev) ≡ hkdf_rounds_384 now.args.prk.now now.args.info.now now.args.out_len (now.ctr - 1));
+}

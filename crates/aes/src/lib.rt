@@ -13,7 +13,10 @@ pub const AES_GCM_TAG_LEN: usize = 16;
 const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
 /// Branchless GF(2^8) multiply-by-x (mod x^8 + x^4 + x^3 + x + 1).
-pub fn xtime(a: u8) -> u8 {
+#[total]
+pub fn xtime(a: u8) -> u8
+    ensures exact { result ≡ specs.xtime a }
+{
     let hi = (a >> 7) & 1;
     let mask = 0u8.wrapping_sub(hi);
     (a << 1) ^ (0x1b & mask)
@@ -21,7 +24,9 @@ pub fn xtime(a: u8) -> u8 {
 
 /// Branchless GF(2^8) multiplication (fixed 8 iterations, zero secret branches).
 #[partial]
-pub fn gf256_mul(mut a: u8, mut b: u8) -> u8 {
+pub fn gf256_mul(mut a: u8, mut b: u8) -> u8
+    ensures exact { result ≡ specs.gf256_mul a b }
+{
     let mut p: u8 = 0;
     let mut i: u8 = 0;
     while i < 8 {
@@ -29,19 +34,25 @@ pub fn gf256_mul(mut a: u8, mut b: u8) -> u8 {
         p ^= a & mask;
         a = xtime(a);
         b >>= 1;
-        i = i.saturating_add(1);
+        i += 1;
     }
     p
 }
 
-fn rotl8(x: u8, k: u8) -> u8 {
+#[total]
+fn rotl8(x: u8, k: u8) -> u8
+    requires bound { k ≤ 8 }
+    ensures exact { result ≡ specs.rotl8 x k }
+{
     (x.wrapping_shl(k as u32)) | (x.wrapping_shr((8u8.saturating_sub(k)) as u32))
 }
 
 /// Branchless algebraic FIPS 197 AES S-Box (GF(2^8) inverse `x^254` + affine transform).
 /// Zero lookup tables, zero secret-dependent branches.
 #[partial]
-pub fn aes_sbox(x: u8) -> u8 {
+pub fn aes_sbox(x: u8) -> u8
+    ensures exact { result ≡ specs.aes_sbox x }
+{
     let a2 = gf256_mul(x, x);
     let a3 = gf256_mul(a2, x);
     let a6 = gf256_mul(a3, a3);
@@ -57,11 +68,16 @@ pub fn aes_sbox(x: u8) -> u8 {
 }
 
 #[partial]
-fn ct_eq_16(a: &[u8], b: &[u8; 16]) -> bool {
+fn ct_eq_16(a: &[u8], b: &[u8; 16]) -> bool
+    ensures exact { result ≡ specs.list_eq16 a.now b.now }
+{
     if a.len() != 16 { return false; }
     let mut diff: u8 = 0;
     let mut i: usize = 0;
-    while i < 16 { diff |= a[i] ^ b[i]; i = i.saturating_add(1); }
+    while i < 16 {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
     diff == 0
 }
 
@@ -71,135 +87,196 @@ fn zeroize_slice(buf: &mut [u8]) {
     while i < buf.len() { buf[i] = 0; i = i.saturating_add(1); }
 }
 
+#[partial]
+fn aes128_tail(mut rk: [u8; 176], prev: usize) -> [u8; 176]
+    requires bound { prev ≤ 144 }
+    ensures exact { result ≡ specs.aes128_tail rk prev 12 }
+{
+    let cur = prev.saturating_add(16);
+    let mut j: usize = 4;
+    while j < 16 {
+        let c = cur.saturating_add(j);
+        let p = prev.saturating_add(j);
+        let c4 = c.saturating_sub(4);
+        rk[c] = rk[p] ^ rk[c4];
+        j += 1;
+    }
+    rk
+}
+
+#[partial]
+fn aes128_key_round(mut rk: [u8; 176], r: usize) -> [u8; 176]
+    requires bound { r < 10 }
+    ensures exact { result ≡ specs.aes128_key_round rk r }
+{
+    let prev = r.wrapping_mul(16);
+    let cur = prev.saturating_add(16);
+    let t0 = aes_sbox(rk[prev.saturating_add(13)]) ^ RCON[r];
+    let t1 = aes_sbox(rk[prev.saturating_add(14)]);
+    let t2 = aes_sbox(rk[prev.saturating_add(15)]);
+    let t3 = aes_sbox(rk[prev.saturating_add(12)]);
+    rk[cur] = rk[prev] ^ t0;
+    rk[cur.saturating_add(1)] = rk[prev.saturating_add(1)] ^ t1;
+    rk[cur.saturating_add(2)] = rk[prev.saturating_add(2)] ^ t2;
+    rk[cur.saturating_add(3)] = rk[prev.saturating_add(3)] ^ t3;
+    aes128_tail(rk, prev)
+}
+
 /// FIPS 197 AES-128 key schedule (16-byte key -> 11 round keys = 176 bytes).
 #[partial]
-pub fn aes128_expand_key(key: &[u8; 16]) -> [u8; 176] {
+pub fn aes128_expand_key(key: &[u8; 16]) -> [u8; 176]
+    ensures exact { result ≡ specs.aes128_expand_key key.now }
+{
     let mut rk = [0u8; 176];
-    let mut i: usize = 0;
-    while i < 16 { rk[i] = key[i]; i = i.saturating_add(1); }
+    rk[..16].copy_from_slice(key);
     let mut r: usize = 0;
     while r < 10 {
-        let prev = r.wrapping_mul(16);
-        let cur = prev.saturating_add(16);
-        if prev.saturating_add(15) < 176 && cur.saturating_add(15) < 176 {
-            let t0 = aes_sbox(rk[prev.saturating_add(13)]) ^ RCON[r];
-            let t1 = aes_sbox(rk[prev.saturating_add(14)]);
-            let t2 = aes_sbox(rk[prev.saturating_add(15)]);
-            let t3 = aes_sbox(rk[prev.saturating_add(12)]);
-            rk[cur] = rk[prev] ^ t0;
-            rk[cur.saturating_add(1)] = rk[prev.saturating_add(1)] ^ t1;
-            rk[cur.saturating_add(2)] = rk[prev.saturating_add(2)] ^ t2;
-            rk[cur.saturating_add(3)] = rk[prev.saturating_add(3)] ^ t3;
-            let mut j: usize = 4;
-            while j < 16 {
-                let c = cur.saturating_add(j);
-                let p = prev.saturating_add(j);
-                let c4 = c.saturating_sub(4);
-                if c < 176 && p < 176 && c4 < 176 { rk[c] = rk[p] ^ rk[c4]; }
-                j = j.saturating_add(1);
-            }
-        }
-        r = r.saturating_add(1);
+        rk = aes128_key_round(rk, r);
+        r += 1;
     }
+    rk
+}
+
+#[partial]
+fn aes256_word_step(mut rk: [u8; 240], w: usize) -> [u8; 240]
+    requires bound { (8 ≤ w) × (w < 60) }
+    ensures exact { result ≡ specs.aes256_word_step rk w }
+{
+    let prev = w.saturating_sub(1).wrapping_mul(4);
+    let back8 = w.saturating_sub(8).wrapping_mul(4);
+    let cur = w.wrapping_mul(4);
+    let mut t0 = rk[prev];
+    let mut t1 = rk[prev.saturating_add(1)];
+    let mut t2 = rk[prev.saturating_add(2)];
+    let mut t3 = rk[prev.saturating_add(3)];
+    let rem = w & 7;
+    if rem == 0 {
+        let rc_idx = (w >> 3).saturating_sub(1);
+        let rc = RCON[rc_idx];
+        let nt0 = aes_sbox(t1) ^ rc;
+        let nt1 = aes_sbox(t2);
+        let nt2 = aes_sbox(t3);
+        let nt3 = aes_sbox(t0);
+        t0 = nt0; t1 = nt1; t2 = nt2; t3 = nt3;
+    } else if rem == 4 {
+        t0 = aes_sbox(t0);
+        t1 = aes_sbox(t1);
+        t2 = aes_sbox(t2);
+        t3 = aes_sbox(t3);
+    }
+    rk[cur] = rk[back8] ^ t0;
+    rk[cur.saturating_add(1)] = rk[back8.saturating_add(1)] ^ t1;
+    rk[cur.saturating_add(2)] = rk[back8.saturating_add(2)] ^ t2;
+    rk[cur.saturating_add(3)] = rk[back8.saturating_add(3)] ^ t3;
     rk
 }
 
 /// FIPS 197 §5.2 AES-256 key schedule (32-byte key -> 15 round keys = 240 bytes).
 #[partial]
-pub fn aes256_expand_key(key: &[u8; 32]) -> [u8; 240] {
+pub fn aes256_expand_key(key: &[u8; 32]) -> [u8; 240]
+    ensures exact { result ≡ specs.aes256_expand_key key.now }
+{
     let mut rk = [0u8; 240];
-    let mut i: usize = 0;
-    while i < 32 { rk[i] = key[i]; i = i.saturating_add(1); }
+    rk[..32].copy_from_slice(key);
     let mut w: usize = 8;
     while w < 60 {
-        let prev = w.saturating_sub(1).wrapping_mul(4);
-        let back8 = w.saturating_sub(8).wrapping_mul(4);
-        let cur = w.wrapping_mul(4);
-        if prev.saturating_add(3) < 240 && back8.saturating_add(3) < 240 && cur.saturating_add(3) < 240 {
-            let mut t0 = rk[prev];
-            let mut t1 = rk[prev.saturating_add(1)];
-            let mut t2 = rk[prev.saturating_add(2)];
-            let mut t3 = rk[prev.saturating_add(3)];
-            let rem = w & 7;
-            if rem == 0 {
-                let rc_idx = (w >> 3).saturating_sub(1);
-                let rc = if rc_idx < 10 { RCON[rc_idx] } else { 0 };
-                let nt0 = aes_sbox(t1) ^ rc;
-                let nt1 = aes_sbox(t2);
-                let nt2 = aes_sbox(t3);
-                let nt3 = aes_sbox(t0);
-                t0 = nt0; t1 = nt1; t2 = nt2; t3 = nt3;
-            } else if rem == 4 {
-                t0 = aes_sbox(t0);
-                t1 = aes_sbox(t1);
-                t2 = aes_sbox(t2);
-                t3 = aes_sbox(t3);
-            }
-            rk[cur] = rk[back8] ^ t0;
-            rk[cur.saturating_add(1)] = rk[back8.saturating_add(1)] ^ t1;
-            rk[cur.saturating_add(2)] = rk[back8.saturating_add(2)] ^ t2;
-            rk[cur.saturating_add(3)] = rk[back8.saturating_add(3)] ^ t3;
-        }
-        w = w.saturating_add(1);
+        rk = aes256_word_step(rk, w);
+        w += 1;
     }
     rk
 }
 
 #[partial]
-fn aes_encrypt_rounds(rk: &[u8], nr: usize, block: &[u8; 16]) -> [u8; 16] {
-    let mut s = *block;
-    let mut i: usize = 0;
-    while i < 16 && i < rk.len() { s[i] ^= rk[i]; i = i.saturating_add(1); }
+fn xor_rk(mut s: [u8; 16], rk: &[u8], off: usize) -> [u8; 16]
+    requires bound { off ≤ 240 }
+    ensures exact { result ≡ specs.xor_rk_steps s rk.now off 16 }
+{
+    let mut m: usize = 0;
+    while m < 16 {
+        let ri = off.saturating_add(m);
+        if ri < rk.len() { s[m] ^= rk[ri]; }
+        m += 1;
+    }
+    s
+}
 
+#[partial]
+fn sub_bytes(mut s: [u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.sub_bytes_steps s 16 }
+{
+    let mut k: usize = 0;
+    while k < 16 {
+        s[k] = aes_sbox(s[k]);
+        k += 1;
+    }
+    s
+}
+
+#[total]
+fn shift_rows(mut s: [u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.shift_rows s }
+{
+    let t1 = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t1;
+    let t2 = s[2]; let t6 = s[6]; s[2] = s[10]; s[6] = s[14]; s[10] = t2; s[14] = t6;
+    let t15 = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = t15;
+    s
+}
+
+#[partial]
+fn mix_columns(mut s: [u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.mix_cols_steps s 4 }
+{
+    let mut col: usize = 0;
+    while col < 4 {
+        let c = col.wrapping_mul(4);
+        let a0 = s[c]; let a1 = s[c + 1]; let a2 = s[c + 2]; let a3 = s[c + 3];
+        let t = a0 ^ a1 ^ a2 ^ a3;
+        s[c] = a0 ^ t ^ xtime(a0 ^ a1);
+        s[c + 1] = a1 ^ t ^ xtime(a1 ^ a2);
+        s[c + 2] = a2 ^ t ^ xtime(a2 ^ a3);
+        s[c + 3] = a3 ^ t ^ xtime(a3 ^ a0);
+        col += 1;
+    }
+    s
+}
+
+#[partial]
+fn aes_encrypt_rounds(rk: &[u8], nr: usize, block: &[u8; 16]) -> [u8; 16]
+    requires bound { nr ≤ 14 }
+    ensures exact { result ≡ specs.aes_encrypt_rounds rk.now nr block.now }
+{
+    let mut s = xor_rk(*block, rk, 0);
     let mut round: usize = 1;
     while round <= nr {
-        let mut k: usize = 0;
-        while k < 16 { s[k] = aes_sbox(s[k]); k = k.saturating_add(1); }
-        let t1 = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t1;
-        let t2 = s[2]; let t6 = s[6]; s[2] = s[10]; s[6] = s[14]; s[10] = t2; s[14] = t6;
-        let t15 = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = t15;
-        if round < nr {
-            let mut col: usize = 0;
-            while col < 4 {
-                let c = col.wrapping_mul(4);
-                if c.saturating_add(3) < 16 {
-                    let a0 = s[c]; let a1 = s[c + 1]; let a2 = s[c + 2]; let a3 = s[c + 3];
-                    let t = a0 ^ a1 ^ a2 ^ a3;
-                    s[c] = a0 ^ t ^ xtime(a0 ^ a1);
-                    s[c + 1] = a1 ^ t ^ xtime(a1 ^ a2);
-                    s[c + 2] = a2 ^ t ^ xtime(a2 ^ a3);
-                    s[c + 3] = a3 ^ t ^ xtime(a3 ^ a0);
-                }
-                col = col.saturating_add(1);
-            }
-        }
-        let off = round.wrapping_mul(16);
-        let mut m: usize = 0;
-        while m < 16 {
-            let ri = off.saturating_add(m);
-            if ri < rk.len() { s[m] ^= rk[ri]; }
-            m = m.saturating_add(1);
-        }
-        round = round.saturating_add(1);
+        s = shift_rows(sub_bytes(s));
+        if round < nr { s = mix_columns(s); }
+        s = xor_rk(s, rk, round.wrapping_mul(16));
+        round += 1;
     }
     s
 }
 
 /// FIPS 197 AES-128 single 16-byte block encryption using expanded round keys.
 #[partial]
-pub fn aes128_encrypt_block(rk: &[u8; 176], block: &[u8; 16]) -> [u8; 16] {
+pub fn aes128_encrypt_block(rk: &[u8; 176], block: &[u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.aes128_encrypt_block rk.now block.now }
+{
     aes_encrypt_rounds(rk, 10, block)
 }
 
 /// FIPS 197 AES-256 single 16-byte block encryption using expanded round keys.
 #[partial]
-pub fn aes256_encrypt_block(rk: &[u8; 240], block: &[u8; 16]) -> [u8; 16] {
+pub fn aes256_encrypt_block(rk: &[u8; 240], block: &[u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.aes256_encrypt_block rk.now block.now }
+{
     aes_encrypt_rounds(rk, 14, block)
 }
 
 /// Branchless GF(2^128) multiplication per NIST SP 800-38D §6.3 (polynomial x^128 + x^7 + x^2 + x + 1).
 #[partial]
-pub fn gf128_mul(x: u128, y: u128) -> u128 {
+pub fn gf128_mul(x: u128, y: u128) -> u128
+    ensures exact { result ≡ specs.gf128_mul x y }
+{
     let mut z: u128 = 0;
     let mut v: u128 = y;
     let r: u128 = 0xe100_0000_0000_0000_0000_0000_0000_0000;
@@ -212,64 +289,116 @@ pub fn gf128_mul(x: u128, y: u128) -> u128 {
         let lsb = v & 1;
         let vmask = 0u128.wrapping_sub(lsb);
         v = (v >> 1) ^ (r & vmask);
-        i = i.saturating_add(1);
+        i += 1;
     }
     z
 }
 
-fn u128_from_be16(b: &[u8; 16]) -> u128 {
+#[total]
+fn u128_from_be16(b: &[u8; 16]) -> u128
+    ensures exact { result ≡ specs.be16_to_u128 b.now }
+{
     let hi = u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as u128;
     let lo = u64::from_be_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]) as u128;
     (hi << 64) | lo
 }
 
-fn u128_to_be16(v: u128) -> [u8; 16] {
+#[total]
+fn u128_to_be16(v: u128) -> [u8; 16]
+    ensures exact { result ≡ specs.u128_to_be16 v }
+{
     let hi = (((v >> 64) & 0xffff_ffff_ffff_ffff) as u64).to_be_bytes();
     let lo = ((v & 0xffff_ffff_ffff_ffff) as u64).to_be_bytes();
     [hi[0], hi[1], hi[2], hi[3], hi[4], hi[5], hi[6], hi[7], lo[0], lo[1], lo[2], lo[3], lo[4], lo[5], lo[6], lo[7]]
 }
 
 #[partial]
-fn ghash_update(mut y: u128, h: u128, data: &[u8]) -> u128 {
-    let mut off: usize = 0;
-    while off < data.len() {
-        let mut blk = [0u8; 16];
+fn load_pad_blk16(data: &[u8], off: usize, n: usize) -> [u8; 16]
+    requires bound { (n ≤ 16) × (off + n ≤ length data.now) }
+    ensures exact { result ≡ specs.pad_blk16 data.now off n }
+{
+    let mut blk = [0u8; 16];
+    let mut i: usize = 0;
+    while i < n {
+        blk[i] = data[off.saturating_add(i)];
+        i += 1;
+    }
+    blk
+}
+
+#[partial]
+fn ghash_update(mut y: u128, h: u128, data: &[u8]) -> u128
+    ensures exact { result ≡ specs.ghash_update y h data.now }
+{
+    let mut k: usize = 0;
+    let blocks = data.len() / 16 + if data.len() % 16 != 0 { 1 } else { 0 };
+    while k < blocks {
+        let off = k.wrapping_mul(16);
         let rem = data.len().saturating_sub(off);
         let n = if rem < 16 { rem } else { 16 };
-        let mut i: usize = 0;
-        while i < n && off.saturating_add(i) < data.len() {
-            blk[i] = data[off.saturating_add(i)];
-            i = i.saturating_add(1);
-        }
+        let blk = load_pad_blk16(data, off, n);
         y = gf128_mul(y ^ u128_from_be16(&blk), h);
-        off = off.saturating_add(16);
+        k += 1;
     }
     y
 }
 
+#[total]
+fn make_j0(nonce: &[u8; 12]) -> [u8; 16]
+    ensures exact { result ≡ specs.make_j0 nonce.now }
+{
+    [nonce[0], nonce[1], nonce[2], nonce[3], nonce[4], nonce[5], nonce[6], nonce[7],
+     nonce[8], nonce[9], nonce[10], nonce[11], 0, 0, 0, 1]
+}
+
+#[total]
+fn inc32_block(j0: &[u8; 16]) -> [u8; 16]
+    ensures exact { result ≡ specs.inc32_blk j0.now }
+{
+    let mut out = *j0;
+    let c = u32::from_be_bytes([j0[12], j0[13], j0[14], j0[15]]).wrapping_add(1).to_be_bytes();
+    out[12] = c[0]; out[13] = c[1]; out[14] = c[2]; out[15] = c[3];
+    out
+}
+
 #[partial]
-fn gcm_gctr_raw(rk: &[u8], nr: usize, icb: &[u8; 16], data: &[u8]) -> Vec<u8> {
+fn push_xor_chunk(out: &mut Vec<u8>, data: &[u8], ks: &[u8; 16], off: usize, n: usize)
+    requires bound { (n ≤ 16) × (off + n ≤ length data.now) }
+    ensures exact { out.new ≡ out.old ++ specs.xor_chunk data.now ks.now off n }
+{
+    let mut i: usize = 0;
+    while i < n {
+        out.push(data[off.saturating_add(i)] ^ ks[i]);
+        i += 1;
+    }
+}
+
+#[partial]
+fn gcm_gctr_raw(rk: &[u8], nr: usize, icb: &[u8; 16], data: &[u8]) -> Vec<u8>
+    requires bound { nr ≤ 14 }
+    ensures exact { result ≡ specs.gcm_gctr rk.now nr icb.now data.now }
+{
     let mut out = Vec::with_capacity(data.len());
     let mut cb = *icb;
-    let mut off: usize = 0;
-    while off < data.len() {
-        let ks = aes_encrypt_rounds(rk, nr, &cb);
+    let blocks = data.len() / 16 + if data.len() % 16 != 0 { 1 } else { 0 };
+    let mut k: usize = 0;
+    while k < blocks {
+        let off = k.wrapping_mul(16);
         let rem = data.len().saturating_sub(off);
         let n = if rem < 16 { rem } else { 16 };
-        let mut i: usize = 0;
-        while i < n && off.saturating_add(i) < data.len() {
-            out.push(data[off.saturating_add(i)] ^ ks[i]);
-            i = i.saturating_add(1);
-        }
-        let ctr = u32::from_be_bytes([cb[12], cb[13], cb[14], cb[15]]).wrapping_add(1).to_be_bytes();
-        cb[12] = ctr[0]; cb[13] = ctr[1]; cb[14] = ctr[2]; cb[15] = ctr[3];
-        off = off.saturating_add(n);
+        let ks = aes_encrypt_rounds(rk, nr, &cb);
+        push_xor_chunk(&mut out, data, &ks, off, n);
+        cb = inc32_block(&cb);
+        k += 1;
     }
     out
 }
 
 #[partial]
-fn gcm_tag_raw(rk: &[u8], nr: usize, j0: &[u8; 16], aad: &[u8], ct: &[u8]) -> [u8; 16] {
+fn gcm_tag_raw(rk: &[u8], nr: usize, j0: &[u8; 16], aad: &[u8], ct: &[u8]) -> [u8; 16]
+    requires bound { nr ≤ 14 }
+    ensures exact { result ≡ specs.gcm_tag rk.now nr j0.now aad.now ct.now }
+{
     let h_blk = aes_encrypt_rounds(rk, nr, &[0u8; 16]);
     let h = u128_from_be16(&h_blk);
     let mut y = ghash_update(0, h, aad);
@@ -282,21 +411,11 @@ fn gcm_tag_raw(rk: &[u8], nr: usize, j0: &[u8; 16], aad: &[u8], ct: &[u8]) -> [u
     u128_to_be16(y ^ s_mask)
 }
 
-fn make_j0(nonce: &[u8; 12]) -> [u8; 16] {
-    [nonce[0], nonce[1], nonce[2], nonce[3], nonce[4], nonce[5], nonce[6], nonce[7],
-     nonce[8], nonce[9], nonce[10], nonce[11], 0, 0, 0, 1]
-}
-
-fn inc32_block(j0: &[u8; 16]) -> [u8; 16] {
-    let mut out = *j0;
-    let c = u32::from_be_bytes([j0[12], j0[13], j0[14], j0[15]]).wrapping_add(1).to_be_bytes();
-    out[12] = c[0]; out[13] = c[1]; out[14] = c[2]; out[15] = c[3];
-    out
-}
-
 /// NIST SP 800-38D AES-128-GCM Seal -> returns `ciphertext || tag[16]`.
 #[partial]
-pub fn aes128_gcm_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+pub fn aes128_gcm_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8>
+    ensures exact { result ≡ specs.aes_gcm_seal 10 (specs.aes128_expand_key key.now) nonce.now aad.now plaintext.now }
+{
     let mut rk = aes128_expand_key(key);
     let j0 = make_j0(nonce);
     let icb = inc32_block(&j0);
@@ -309,7 +428,9 @@ pub fn aes128_gcm_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plaintext: 
 
 /// NIST SP 800-38D AES-128-GCM Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check.
 #[partial]
-pub fn aes128_gcm_open(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> {
+pub fn aes128_gcm_open(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>>
+    ensures exact { result ≡ specs.aes_gcm_open 10 (specs.aes128_expand_key key.now) nonce.now aad.now ct_with_tag.now }
+{
     if ct_with_tag.len() < 16 { return None; }
     let ct_len = ct_with_tag.len() - 16;
     let ct = &ct_with_tag[..ct_len];
@@ -326,7 +447,9 @@ pub fn aes128_gcm_open(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], ct_with_tag
 
 /// NIST SP 800-38D AES-256-GCM Seal -> returns `ciphertext || tag[16]`.
 #[partial]
-pub fn aes256_gcm_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+pub fn aes256_gcm_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8>
+    ensures exact { result ≡ specs.aes_gcm_seal 14 (specs.aes256_expand_key key.now) nonce.now aad.now plaintext.now }
+{
     let mut rk = aes256_expand_key(key);
     let j0 = make_j0(nonce);
     let icb = inc32_block(&j0);
@@ -339,7 +462,9 @@ pub fn aes256_gcm_seal(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], plaintext: 
 
 /// NIST SP 800-38D AES-256-GCM Open (`ct_with_tag` = `ciphertext || tag[16]`). Constant-time tag check.
 #[partial]
-pub fn aes256_gcm_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>> {
+pub fn aes256_gcm_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag: &[u8]) -> Option<Vec<u8>>
+    ensures exact { result ≡ specs.aes_gcm_open 14 (specs.aes256_expand_key key.now) nonce.now aad.now ct_with_tag.now }
+{
     if ct_with_tag.len() < 16 { return None; }
     let ct_len = ct_with_tag.len() - 16;
     let ct = &ct_with_tag[..ct_len];
@@ -352,4 +477,85 @@ pub fn aes256_gcm_open(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct_with_tag
     let pt = gcm_gctr_raw(&rk, 14, &icb, ct);
     zeroize_slice(&mut rk);
     Some(pt)
+}
+
+#[test]
+fn test_aes128_fips197_block() {
+    // FIPS 197 Appendix B
+    let key = [0x2b,0x7e,0x15,0x16,0x28,0xae,0xd2,0xa6,0xab,0xf7,0x15,0x88,0x09,0xcf,0x4f,0x3c];
+    let pt  = [0x32,0x43,0xf6,0xa8,0x88,0x5a,0x30,0x8d,0x31,0x31,0x98,0xa2,0xe0,0x37,0x07,0x34];
+    let exp = [0x39,0x25,0x84,0x1d,0x02,0xdc,0x09,0xfb,0xdc,0x11,0x85,0x97,0x19,0x6a,0x0b,0x32];
+    let rk = aes128_expand_key(&key);
+    assert_eq!(aes128_encrypt_block(&rk, &pt), exp);
+    assert_eq!(aes_sbox(0x00), 0x63);
+    assert_eq!(aes_sbox(0x53), 0xed);
+    assert_eq!(xtime(0x57), 0xae);
+    assert_eq!(xtime(0xae), 0x47);
+    assert_eq!(gf256_mul(0x57, 0x83), 0xc1);
+}
+
+#[test]
+fn test_aes256_fips197_block() {
+    // FIPS 197 Appendix C.3
+    let key = [
+        0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,
+        0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f,
+    ];
+    let pt  = [0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff];
+    let exp = [0x8e,0xa2,0xb7,0xca,0x51,0x67,0x45,0xbf,0xea,0xfc,0x49,0x90,0x4b,0x49,0x60,0x89];
+    let rk = aes256_expand_key(&key);
+    assert_eq!(aes256_encrypt_block(&rk, &pt), exp);
+}
+
+#[test]
+fn test_aes128_gcm_nist_kat() {
+    // NIST SP 800-38D Test Case 2 (zero key, zero nonce, 16-byte zero plaintext, empty AAD)
+    let key = [0u8; 16];
+    let nonce = [0u8; 12];
+    let pt = [0u8; 16];
+    let sealed = aes128_gcm_seal(&key, &nonce, b"", &pt);
+    let exp = [
+        0x03,0x88,0xda,0xce,0x60,0xb6,0xa3,0x92,0xf3,0x28,0xc2,0xb9,0x71,0xb2,0xfe,0x78,
+        0xab,0x6e,0x47,0xd4,0x2c,0xec,0x13,0xbd,0xf5,0x3a,0x67,0xb2,0x12,0x57,0xbd,0xdf,
+    ];
+    assert_eq!(sealed.as_slice(), &exp);
+    let opened = aes128_gcm_open(&key, &nonce, b"", sealed.as_slice()).unwrap();
+    assert_eq!(opened.as_slice(), &pt);
+}
+
+#[test]
+fn test_aes256_gcm_nist_kat() {
+    // NIST SP 800-38D Test Case 14 (AES-256-GCM zero key, zero nonce, 16-byte zero plaintext)
+    let key = [0u8; 32];
+    let nonce = [0u8; 12];
+    let pt = [0u8; 16];
+    let sealed = aes256_gcm_seal(&key, &nonce, b"", &pt);
+    let exp = [
+        0xce,0xa7,0x40,0x3d,0x4d,0x60,0x6b,0x6e,0x07,0x4e,0xc5,0xd3,0xba,0xf3,0x9d,0x18,
+        0xd0,0xd1,0xc8,0xa7,0x99,0x99,0x6b,0xf0,0x26,0x5b,0x98,0xb5,0xd4,0x8a,0xb9,0x19,
+    ];
+    assert_eq!(sealed.as_slice(), &exp);
+    let opened = aes256_gcm_open(&key, &nonce, b"", sealed.as_slice()).unwrap();
+    assert_eq!(opened.as_slice(), &pt);
+}
+
+#[test]
+fn test_gcm_tamper_and_gf128() {
+    let key = [0x42u8; 16];
+    let nonce = [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c];
+    let aad = b"tls-1.3-record-aad";
+    let pt = b"hello aes-gcm world! 0123456789";
+    let sealed = aes128_gcm_seal(&key, &nonce, aad, pt);
+    assert_eq!(aes128_gcm_open(&key, &nonce, aad, sealed.as_slice()).unwrap().as_slice(), pt);
+    let mut bad_ct = sealed.clone(); bad_ct[0] ^= 1;
+    assert!(aes128_gcm_open(&key, &nonce, aad, bad_ct.as_slice()).is_none());
+    let mut bad_tag = sealed.clone(); let last = bad_tag.len() - 1; bad_tag[last] ^= 0x80;
+    assert!(aes128_gcm_open(&key, &nonce, aad, bad_tag.as_slice()).is_none());
+    assert!(aes128_gcm_open(&key, &nonce, b"wrong-aad", sealed.as_slice()).is_none());
+    assert!(aes128_gcm_open(&key, &nonce, aad, &sealed[..15]).is_none());
+    // GF(2^128) identity: x * 1_gcm (0x8000...0000) == x
+    let id: u128 = 0x8000_0000_0000_0000_0000_0000_0000_0000;
+    let v: u128 = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210;
+    assert_eq!(gf128_mul(v, id), v);
+    assert_eq!(gf128_mul(id, v), v);
 }

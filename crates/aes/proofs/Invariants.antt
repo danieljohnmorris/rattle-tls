@@ -1,0 +1,99 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use length, ◌≡◌, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌%◌, ◌++◌, eqb, ⊤
+from native.List use replicate
+from Rattle.rattle_tls_aes.specs use
+    gf256_steps, list_eq_n, aes128_key_rounds, aes256_key_words,
+    xor_rk_steps, sub_bytes_steps, mix_cols_steps, aes_rounds, gf128_steps,
+    pad_blk16, ghash_blocks, xor_chunk, gctr_blocks
+from Rattle.rattle_tls_aes.specs use aes128_tail as aes128_tail-spec
+from Rattle.rattle_tls_aes.crate.given use
+    gf256_mul-given,
+    ct_eq_16-given,
+    aes128_tail-given,
+    aes128_expand_key-given,
+    aes256_expand_key-given,
+    xor_rk-given,
+    sub_bytes-given,
+    mix_columns-given,
+    aes_encrypt_rounds-given,
+    gf128_mul-given,
+    load_pad_blk16-given,
+    ghash_update-given,
+    push_xor_chunk-given,
+    gcm_gctr_raw-given
+
+abbrev pub gf256_mul {𝓁} : gf256_mul-given {𝓁, _}
+gf256_mul = record {
+    loop-i = λ now. (now.i ≤ 8) × ((now.a, now.b, now.p) ≡ gf256_steps now.args.a now.args.b 0 now.i);
+}
+
+abbrev pub ct_eq_16 {𝓁} : ct_eq_16-given {𝓁, _}
+ct_eq_16 = record {
+    loop-i = λ now. (now.i ≤ 16) × (eqb now.diff 0 ≡ list_eq_n now.args.a.now now.args.b.now now.i);
+}
+
+abbrev pub aes128_tail {𝓁} : aes128_tail-given {𝓁, _}
+aes128_tail = record {
+    loop-j = λ now. (4 ≤ now.j) × (now.j ≤ 16) × (now.rk ≡ aes128_tail-spec now.args.rk now.args.prev (now.j - 4));
+}
+
+abbrev pub aes128_expand_key {𝓁} : aes128_expand_key-given {𝓁, _}
+aes128_expand_key = record {
+    loop-r = λ now. (now.r ≤ 10) × (now.rk ≡ aes128_key_rounds (now.args.key.now ++ replicate 160 0) now.r);
+}
+
+abbrev pub aes256_expand_key {𝓁} : aes256_expand_key-given {𝓁, _}
+aes256_expand_key = record {
+    loop-w = λ now. (8 ≤ now.w) × (now.w ≤ 60) × (now.rk ≡ aes256_key_words (now.args.key.now ++ replicate 208 0) (now.w - 8));
+}
+
+abbrev pub xor_rk {𝓁} : xor_rk-given {𝓁, _}
+xor_rk = record {
+    loop-m = λ now. (now.m ≤ 16) × (now.s ≡ xor_rk_steps now.args.s now.args.rk.now now.args.off now.m);
+}
+
+abbrev pub sub_bytes {𝓁} : sub_bytes-given {𝓁, _}
+sub_bytes = record {
+    loop-k = λ now. (now.k ≤ 16) × (now.s ≡ sub_bytes_steps now.args.s now.k);
+}
+
+abbrev pub mix_columns {𝓁} : mix_columns-given {𝓁, _}
+mix_columns = record {
+    loop-col = λ now. (now.col ≤ 4) × (now.s ≡ mix_cols_steps now.args.s now.col);
+}
+
+abbrev pub aes_encrypt_rounds {𝓁} : aes_encrypt_rounds-given {𝓁, _}
+aes_encrypt_rounds = record {
+    loop-round = λ now. (1 ≤ now.round) × (now.round ≤ now.args.nr + 1)
+        × (now.s ≡ aes_rounds now.args.rk.now now.args.nr (xor_rk_steps now.args.block.now now.args.rk.now 0 16) (now.round - 1));
+}
+
+abbrev pub gf128_mul {𝓁} : gf128_mul-given {𝓁, _}
+gf128_mul = record {
+    loop-i = λ now. (now.i ≤ 128) × ((now.z, now.v) ≡ gf128_steps now.args.x now.args.y 0 now.i);
+}
+
+abbrev pub load_pad_blk16 {𝓁} : load_pad_blk16-given {𝓁, _}
+load_pad_blk16 = record {
+    loop-i = λ now. (now.i ≤ now.args.n) × (now.blk ≡ pad_blk16 now.args.data.now now.args.off now.i);
+}
+
+abbrev pub ghash_update {𝓁} : ghash_update-given {𝓁, _}
+ghash_update = record {
+    loop-k = λ now. (now.k ≤ now.blocks) × (now.y ≡ ghash_blocks now.args.y now.args.h now.args.data.now now.k);
+}
+
+abbrev pub push_xor_chunk {𝓁} : push_xor_chunk-given {𝓁, _}
+push_xor_chunk = record {
+    loop-i = λ now. (now.i ≤ now.args.n) × (now.out.old ≡ now.args.out.old ++ xor_chunk now.args.data.now now.args.ks.now now.args.off now.i);
+}
+
+abbrev pub gcm_gctr_raw {𝓁} : gcm_gctr_raw-given {𝓁, _}
+gcm_gctr_raw = record {
+    loop-k = λ now. (now.k ≤ now.blocks) × ((now.out, now.cb) ≡ gctr_blocks now.args.rk.now now.args.nr now.args.icb.now now.args.data.now now.k);
+}
