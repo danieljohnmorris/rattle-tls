@@ -114,12 +114,20 @@ pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireEr
 {
     if payload.len() > (MAX_RECORD_CIPHERTEXT as usize) { return Err(WireError::RecordOverflow); }
     let clen = payload.len() as u32;
-    if validate_record_lengths(if content_type == CT_APPLICATION_DATA { 0 } else { clen }, clen) == 0 { return Err(WireError::RecordOverflow); }
+    if validate_record_lengths(0, clen) == 0 { return Err(WireError::RecordOverflow); }
     let mut out = Vec::with_capacity(payload.len().saturating_add(5));
     out.push(content_type); out.push(0x03); out.push(0x03);
     push_u16(&mut out, payload.len() as u16);
     out.extend_from_slice(payload);
     Ok(out)
+}
+
+/// Frame a TLS 1.3 plaintext record enforcing RFC 8446 §5.1 (<= 16,384 B for non-application-data).
+pub fn encode_plaintext_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireError> {
+    if content_type != CT_APPLICATION_DATA && payload.len() > (MAX_RECORD_PLAINTEXT as usize) {
+        return Err(WireError::RecordOverflow);
+    }
+    encode_record(content_type, payload)
 }
 
 /// Build the 5-byte additional authenticated data (AAD) for an RFC 8446 §5.2 encrypted record.

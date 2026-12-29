@@ -6,7 +6,7 @@
 
 use rattle_tls_core::{
     CT_HANDSHAKE, SIG_RSA_PKCS1_SHA256, SIG_RSA_PKCS1_SHA384, WireError, decode_certificate_chain,
-    encode_certificate_chain, encode_client_hello_ext_checked, encode_record,
+    encode_certificate_chain, encode_client_hello_ext_checked, encode_record, encode_plaintext_record,
 };
 use rattle_tls_crypto::{hkdf_expand_checked, sha384};
 use rattle_tls_kdf::tls13_update_traffic_secret;
@@ -85,7 +85,7 @@ fn main() {
     let enc17 = encode_certificate_chain(chain17.as_slice());
     assert_eq!(decode_certificate_chain(&enc17[4..]), Err(WireError::InvalidHandshake));
     let big_plain = vec![0u8; 16385];
-    assert_eq!(encode_record(CT_HANDSHAKE, big_plain.as_slice()), Err(WireError::RecordOverflow));
+    assert_eq!(encode_plaintext_record(CT_HANDSHAKE, big_plain.as_slice()), Err(WireError::RecordOverflow));
     println!("  [4/4] OS RootCertStore ({} trusted roots loaded) + KeyUpdate + security regressions PASS", store.len());
     println!("PASS: rattle_tls_sig & rattle_tls_x509 unit/KAT suite");
 }
