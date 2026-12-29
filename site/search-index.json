@@ -1653,6 +1653,13 @@
   },
   {
     "kind": "api",
+    "title": "rattle_tls_core::encode_client_hello_ext_checked",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-client-hello-ext-checked",
+    "text": "pub fn encode_client_hello_ext_checked( random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32], alpn_mask: u8, offer_aes128: bool, offer_chacha: bool, ) -> Result<Vec<u8>, WireError> "
+  },
+  {
+    "kind": "api",
     "title": "rattle_tls_core::encode_client_hello_ext",
     "meta": "fn in crates/core/src/wire.rt",
     "href": "api.html#rattle-tls-core-encode-client-hello-ext",
@@ -2714,6 +2721,13 @@
     "meta": "fn in crates/crypto/src/sha256.rt",
     "href": "api.html#rattle-tls-crypto-hkdf-expand",
     "text": "pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> RFC 5869 HKDF-Expand (SHA-256)."
+  },
+  {
+    "kind": "api",
+    "title": "rattle_tls_crypto::hkdf_expand_checked",
+    "meta": "fn in crates/crypto/src/sha256.rt",
+    "href": "api.html#rattle-tls-crypto-hkdf-expand-checked",
+    "text": "pub fn hkdf_expand_checked(prk: &[u8; 32], info: &[u8], out_len: usize) -> Option<Vec<u8>> RFC 5869 HKDF-Expand (SHA-256), returning `None` if `out_len > 255 * 32` (8160 B)."
   },
   {
     "kind": "api",

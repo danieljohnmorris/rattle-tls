@@ -94,6 +94,8 @@ def render_header(rel_path: str, active_nav: str) -> str:
         nav_html.append(f'<a href="{p}{href}"{cls}>{label}</a>')
     return f"""<div class="stack-bar" role="navigation" aria-label="Rattle ecosystem">
   <div class="stack-bar-inner">
+    <a class="stack-brand" href="https://x.com/danielmorris" target="_blank" rel="noopener noreferrer">@danielmorris</a>
+    <nav class="stack-links">
     <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
     <a href="https://danieljohnmorris.github.io/rattle-tls/" class="is-active">rattle-tls</a>
     <a href="https://danieljohnmorris.github.io/rattle-pg/">rattle-pg</a>
@@ -102,6 +104,7 @@ def render_header(rel_path: str, active_nav: str) -> str:
     <a href="https://github.com/danieljohnmorris/rattle-probe">rattle-probe</a>
     <a href="https://maraca.dev">maraca.dev</a>
     <a href="https://rattle-lang.org">rattle-lang.org</a>
+    </nav>
   </div>
 </div>
 <header class="site-header">
