@@ -1604,6 +1604,13 @@
   },
   {
     "kind": "api",
+    "title": "rattle_tls_core::encode_plaintext_record",
+    "meta": "fn in crates/core/src/wire.rt",
+    "href": "api.html#rattle-tls-core-encode-plaintext-record",
+    "text": "pub fn encode_plaintext_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireError> Frame a TLS 1.3 plaintext record enforcing RFC 8446 \u00a75.1 (<= 16,384 B for non-application-data)."
+  },
+  {
+    "kind": "api",
     "title": "rattle_tls_core::build_record_aad",
     "meta": "fn in crates/core/src/wire.rt",
     "href": "api.html#rattle-tls-core-build-record-aad",

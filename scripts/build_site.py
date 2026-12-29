@@ -99,9 +99,11 @@ def render_header(rel_path: str, active_nav: str) -> str:
     <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
     <a href="https://danieljohnmorris.github.io/rattle-tls/" class="is-active">rattle-tls</a>
     <a href="https://danieljohnmorris.github.io/rattle-pg/">rattle-pg</a>
-    <a href="https://github.com/danieljohnmorris/rattle-jobs">rattle-jobs</a>
-    <a href="https://github.com/danieljohnmorris/rattle-migrate">rattle-migrate</a>
-    <a href="https://github.com/danieljohnmorris/rattle-probe">rattle-probe</a>
+    <a href="https://danieljohnmorris.github.io/rattle-migrate/">rattle-migrate</a>
+    <a href="https://danieljohnmorris.github.io/rattle-jobs/">rattle-jobs</a>
+    <a href="https://danieljohnmorris.github.io/rattle-probe/">rattle-probe</a>
+    <a href="https://danieljohnmorris.github.io/rattle-prop/">rattle-prop</a>
+    <a href="https://danieljohnmorris.github.io/rattle-cli/">rattle-cli</a>
     <a href="https://maraca.dev">maraca.dev</a>
     <a href="https://rattle-lang.org">rattle-lang.org</a>
     </nav>
