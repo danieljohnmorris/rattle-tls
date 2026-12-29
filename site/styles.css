@@ -78,6 +78,56 @@ body {
 .skip-link:focus { left: 12px; }
 
 /* Header */
+.stack-bar {
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.stack-bar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 7px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.stack-bar-inner::-webkit-scrollbar { display: none; }
+.stack-bar .stack-brand {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.stack-bar .stack-brand:hover {
+  color: var(--accent);
+}
+.stack-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.stack-bar a {
+  color: var(--ink-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.stack-bar a:hover {
+  color: var(--ink);
+}
+.stack-bar a.is-active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .site-header {
   position: relative;
   z-index: 100;
