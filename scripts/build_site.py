@@ -92,24 +92,7 @@ def render_header(rel_path: str, active_nav: str) -> str:
     for href, label, key in links:
         cls = ' class="is-active"' if key == active_nav else ""
         nav_html.append(f'<a href="{p}{href}"{cls}>{label}</a>')
-    return f"""<div class="stack-bar" role="navigation" aria-label="Rattle ecosystem">
-  <div class="stack-bar-inner">
-    <a class="stack-brand" href="https://x.com/danielmorris" target="_blank" rel="noopener noreferrer">@danielmorris</a>
-    <nav class="stack-links">
-    <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async</a>
-    <a href="https://danieljohnmorris.github.io/rattle-tls/" class="is-active">rattle-tls</a>
-    <a href="https://danieljohnmorris.github.io/rattle-pg/">rattle-pg</a>
-    <a href="https://danieljohnmorris.github.io/rattle-migrate/">rattle-migrate</a>
-    <a href="https://danieljohnmorris.github.io/rattle-jobs/">rattle-jobs</a>
-    <a href="https://danieljohnmorris.github.io/rattle-probe/">rattle-probe</a>
-    <a href="https://danieljohnmorris.github.io/rattle-prop/">rattle-prop</a>
-    <a href="https://danieljohnmorris.github.io/rattle-cli/">rattle-cli</a>
-    <a href="https://maraca.dev">maraca.dev</a>
-    <a href="https://rattle-lang.org">rattle-lang.org</a>
-    </nav>
-  </div>
-</div>
-<header class="site-header">
+    return f"""<header class="site-header">
   <div class="header-inner">
     <a class="brand" href="{p}index.html" aria-label="rattle-tls home">
       <img class="brand-logo logo-light" src="{p}assets/logo.svg" alt="rattle-tls" height="28">
@@ -164,15 +147,17 @@ def render_footer(rel_path: str) -> str:
     </div>
     <div class="footer-col">
       <div class="footer-heading">Ecosystem</div>
-      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async runtime</a>
-      <a href="https://danieljohnmorris.github.io/rattle-pg/">rattle-pg (PostgreSQL)</a>
-      <a href="https://github.com/danieljohnmorris/rattle-jobs">rattle-jobs (Job Queue)</a>
-      <a href="https://github.com/danieljohnmorris/rattle-migrate">rattle-migrate (Migrations)</a>
-      <a href="https://github.com/danieljohnmorris/rattle-probe">rattle-probe (TLS/PQ CLI)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-async/">rattle-async (Async Runtime)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-pg/">rattle-pg (PostgreSQL v3)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-migrate/">rattle-migrate (SQL Migrations)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-jobs/">rattle-jobs (Job Queue)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-probe/">rattle-probe (TLS/PQ Audit CLI)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-prop/">rattle-prop (Property Testing)</a>
+      <a href="https://danieljohnmorris.github.io/rattle-cli/">rattle-cli (CLI Parser)</a>
       <a href="https://maraca.dev">maraca.dev registry</a>
       <a href="https://rattle-lang.org">rattle-lang.org</a>
       <a href="https://github.com/danieljohnmorris/rattle-tls">GitHub repository</a>
-      <a href="https://github.com/danieljohnmorris/rattle-tls/releases">Releases</a>
+      <a href="https://x.com/danielmorris" target="_blank" rel="noopener noreferrer">@danielmorris</a>
     </div>
   </div>
 </footer>"""
