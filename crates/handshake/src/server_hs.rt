@@ -190,9 +190,8 @@ pub async fn run_server_handshake<S: AsyncRead + AsyncWrite>(
                         let exp = compute_psk_binder(&p32, &sha256(pbuf.as_slice()));
                         if ct_eq(got_binder.as_slice(), &exp) { 1 } else { 0 }
                     } else { 0 };
-                    if psk_ticket_valid(age, lifetime as u64, binder_ok, cmatch) == 1 {
-                        psk_bytes = Some(psk);
-                    }
+                    if cmatch == 1 && binder_ok == 0 { send_fatal_alert(&pin mut *stream, None, ALERT_DECRYPT_ERROR).await; return Err(TlsError::HandshakeFailed); }
+                    if psk_ticket_valid(age, lifetime as u64, binder_ok, cmatch) == 1 { psk_bytes = Some(psk); }
                 }
             }
         }

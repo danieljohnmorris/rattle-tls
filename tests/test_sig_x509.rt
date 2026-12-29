@@ -4,11 +4,16 @@
 //! Offline KAT + unit tests for `rattle_tls_sig` (SHA-384, CIOS Montgomery BigUint, ECDSA P-256/P-384,
 //! RSA-PKCS#1/RSA-PSS) and `rattle_tls_x509` (RFC 6125 wildcards, system RootCertStore, KeyUpdate).
 
-use rattle_tls_crypto::sha384;
+use rattle_tls_core::{
+    CT_HANDSHAKE, SIG_RSA_PKCS1_SHA256, SIG_RSA_PKCS1_SHA384, WireError, decode_certificate_chain,
+    encode_certificate_chain, encode_client_hello_ext_checked, encode_record,
+};
+use rattle_tls_crypto::{hkdf_expand_checked, sha384};
 use rattle_tls_kdf::tls13_update_traffic_secret;
 use rattle_tls_sig::{BigUint, MontCtx};
 use rattle_tls_x509::{
-    RootCertStore, TLS_MAX_KEY_EPOCH, hostname_matches_pattern, key_update_step,
+    ParsedCert, PubKey, RootCertStore, SigAlg, TLS_MAX_KEY_EPOCH, hostname_matches_pattern,
+    key_update_step, verify_tls_cert_verify,
 };
 
 #[partial]
@@ -44,6 +49,8 @@ fn main() {
     assert!(!hostname_matches_pattern("foo.com", "*.com"));
     assert!(!hostname_matches_pattern("abc.github.com", "a*.github.com"));
     assert!(!hostname_matches_pattern("foo.bar.com", "*.*.com"));
+    assert!(!hostname_matches_pattern("127.0.0.1", "*.0.0.1"));
+    assert!(!hostname_matches_pattern("10.0.0.1", "*.0.0.1"));
     println!("  [3/4] RFC 6125 AnTT-wired wildcard hostname matcher PASS");
 
     // 4. OS Root CA store loading & KeyUpdate law
@@ -56,6 +63,29 @@ fn main() {
     let s0 = [0x42u8; 32];
     let s1 = tls13_update_traffic_secret(&s0);
     assert_ne!(s0, s1);
-    println!("  [4/4] OS RootCertStore ({} trusted roots loaded) + KeyUpdate PASS", store.len());
+
+    // 5. Security regressions
+    let dummy_rsa = ParsedCert {
+        tbs_der: Vec::new(), sig_alg: SigAlg::RsaPssSha256, signature: Vec::new(),
+        issuer_der: Vec::new(), subject_der: Vec::new(), not_before: 0, not_after: 1,
+        pubkey: PubKey::Rsa { n: vec![1u8; 256], e: vec![1, 0, 1] },
+        san_dns: Vec::new(), has_san_ext: false, common_name: String::new(),
+        is_ca: false, path_len: None, has_key_usage: false,
+        ku_digital_signature: true, ku_key_cert_sign: false,
+        has_eku: false, eku_server_auth: true, eku_client_auth: false,
+    };
+    assert!(!verify_tls_cert_verify(&dummy_rsa, SIG_RSA_PKCS1_SHA256, b"msg", &[0u8; 256]));
+    assert!(!verify_tls_cert_verify(&dummy_rsa, SIG_RSA_PKCS1_SHA384, b"msg", &[0u8; 256]));
+    assert!(hkdf_expand_checked(&s0, b"info", 8161).is_none());
+    assert_eq!(hkdf_expand_checked(&s0, b"info", 42).unwrap().len(), 42);
+    assert_eq!(encode_client_hello_ext_checked(&s0, &[], "example.com", &s0, 0, false, false), Err(WireError::UnsupportedCipher));
+    let mut chain17: Vec<Vec<u8>> = Vec::new();
+    let mut ci: usize = 0;
+    while ci < 17 { chain17.push(vec![0x30, 0x00]); ci += 1; }
+    let enc17 = encode_certificate_chain(chain17.as_slice());
+    assert_eq!(decode_certificate_chain(&enc17[4..]), Err(WireError::InvalidHandshake));
+    let big_plain = vec![0u8; 16385];
+    assert_eq!(encode_record(CT_HANDSHAKE, big_plain.as_slice()), Err(WireError::RecordOverflow));
+    println!("  [4/4] OS RootCertStore ({} trusted roots loaded) + KeyUpdate + security regressions PASS", store.len());
     println!("PASS: rattle_tls_sig & rattle_tls_x509 unit/KAT suite");
 }

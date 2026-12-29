@@ -114,7 +114,7 @@ pub fn encode_record(content_type: u8, payload: &[u8]) -> Result<Vec<u8>, WireEr
 {
     if payload.len() > (MAX_RECORD_CIPHERTEXT as usize) { return Err(WireError::RecordOverflow); }
     let clen = payload.len() as u32;
-    if validate_record_lengths(0, clen) == 0 { return Err(WireError::RecordOverflow); }
+    if validate_record_lengths(if content_type == CT_APPLICATION_DATA { 0 } else { clen }, clen) == 0 { return Err(WireError::RecordOverflow); }
     let mut out = Vec::with_capacity(payload.len().saturating_add(5));
     out.push(content_type); out.push(0x03); out.push(0x03);
     push_u16(&mut out, payload.len() as u16);
@@ -216,6 +216,14 @@ pub fn encode_client_hello(random: &[u8; 32], session_id: &[u8], sni: &str, x255
     ensures exact { (38 ≤ length result) × (specs.get_or result 0 0 ≡ 1) × (take 32 (drop 6 result) ≡ random.now) }
 { encode_client_hello_ext(random, session_id, sni, x25519_pub, 0, true, true) }
 
+pub fn encode_client_hello_ext_checked(
+    random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32],
+    alpn_mask: u8, offer_aes128: bool, offer_chacha: bool,
+) -> Result<Vec<u8>, WireError> {
+    if !offer_aes128 && !offer_chacha { return Err(WireError::UnsupportedCipher); }
+    Ok(encode_client_hello_ext(random, session_id, sni, x25519_pub, alpn_mask, offer_aes128, offer_chacha))
+}
+
 pub fn encode_client_hello_ext(
     random: &[u8; 32], session_id: &[u8], sni: &str, x25519_pub: &[u8; 32],
     alpn_mask: u8, offer_aes128: bool, offer_chacha: bool,
@@ -228,7 +236,7 @@ pub fn encode_client_hello_ext(
     body.extend_from_slice(&session_id[..sid_len]);
     let mut suites: Vec<u16> = Vec::with_capacity(2);
     if offer_aes128 { suites.push(CIPHER_AES_128_GCM_SHA256); }
-    if offer_chacha || suites.is_empty() { suites.push(CIPHER_CHACHA20_POLY1305_SHA256); }
+    if offer_chacha { suites.push(CIPHER_CHACHA20_POLY1305_SHA256); }
     push_u16(&mut body, ((suites.len().saturating_mul(2)) & 0xffff) as u16);
     if suites.len() > 0 { push_u16(&mut body, suites[0]); }
     if suites.len() > 1 { push_u16(&mut body, suites[1]); }
@@ -652,7 +660,7 @@ pub fn decode_certificate_chain(body: &[u8]) -> Result<Vec<Vec<u8>>, WireError>
         if next_pos > list_end { return Err(WireError::Truncated); }
         pos = next_pos;
     }
-    if certs.is_empty() { return Err(WireError::InvalidHandshake); }
+    if certs.is_empty() || pos != list_end || list_end != body.len() { return Err(WireError::InvalidHandshake); }
     Ok(certs)
 }
 

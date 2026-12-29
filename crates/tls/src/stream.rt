@@ -183,6 +183,14 @@ impl<S: AsyncRead + AsyncWrite> TlsStream<S> {
                                         self.raw_out.extend_from_slice(rec.as_slice());
                                     }
                                     if let Err(e) = self.wr_cipher.key_update() { return self.fail_with(e, None); }
+                                    while self.raw_out_pos < self.raw_out.len() {
+                                        match S::poll_write(self.inner.as_mut(), cx, &self.raw_out[self.raw_out_pos..]) {
+                                            Poll::Ready(Ok(n)) if n > 0 => { self.raw_out_pos = self.raw_out_pos.saturating_add(n); }
+                                            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                                            _ => break,
+                                        }
+                                    }
+                                    if self.raw_out_pos >= self.raw_out.len() { self.raw_out.clear(); self.raw_out_pos = 0; }
                                 }
                             }
                         }
@@ -267,10 +275,10 @@ impl<S: AsyncRead + AsyncWrite> TlsStream<S> {
 
     #[partial]
     fn poll_shutdown_unpinned(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.role <= 1 && self.fsm_state <= 7 && can_exchange_app_data(self.role, self.fsm_state) == 1 && self.raw_out.is_empty() {
+        if self.role <= 1 && self.fsm_state <= 7 && can_exchange_app_data(self.role, self.fsm_state) == 1 {
             let al = encode_alert(ALERT_WARNING, ALERT_CLOSE_NOTIFY);
             if let Ok(rec) = self.wr_cipher.encrypt_record(CT_ALERT, &al) {
-                self.raw_out = rec; self.raw_out_pos = 0;
+                self.raw_out.extend_from_slice(rec.as_slice());
             }
             self.fsm_state = on_fatal_alert(self.role);
         }

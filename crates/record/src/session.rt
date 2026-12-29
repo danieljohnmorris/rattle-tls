@@ -199,10 +199,16 @@ impl TlsRecordCipher {
         };
         let Some(mut plain) = opt_plain else { return Err(TlsError::BadRecordMac); };
         self.seq = step.next_seq;
+        if plain.len() > (rattle_tls_core::MAX_RECORD_CIPHERTEXT as usize).saturating_sub(16) {
+            return Err(TlsError::Wire(WireError::RecordOverflow));
+        }
         let (ct, plen) = match strip_inner_plaintext(plain.as_slice()) {
             Ok(x) => x,
             Err(e) => return Err(TlsError::Wire(e)),
         };
+        if plen > (rattle_tls_core::MAX_RECORD_PLAINTEXT as usize) {
+            return Err(TlsError::Wire(WireError::RecordOverflow));
+        }
         plain.truncate(plen);
         Ok((ct, plain))
     }

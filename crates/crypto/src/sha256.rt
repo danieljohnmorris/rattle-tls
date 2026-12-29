@@ -146,3 +146,10 @@ pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], out_len: usize) -> Vec<u8> ensur
     }
     out
 }
+
+/// RFC 5869 HKDF-Expand (SHA-256), returning `None` if `out_len > 255 * 32` (8160 B).
+#[partial]
+pub fn hkdf_expand_checked(prk: &[u8; 32], info: &[u8], out_len: usize) -> Option<Vec<u8>> {
+    if out_len > 8160 { return None; }
+    Some(hkdf_expand(prk, info, out_len))
+}

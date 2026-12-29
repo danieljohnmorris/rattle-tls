@@ -9,9 +9,8 @@ use crate::laws::{
     X509_MAX_CHAIN_DEPTH, ca_constraint_ok, chain_depth_ok, validity_window_ok, wildcard_pattern_ok,
 };
 use rattle_tls_core::{
-    SIG_ECDSA_P256_SHA256, SIG_ECDSA_P384_SHA384, SIG_ED25519, SIG_RSA_PKCS1_SHA256,
-    SIG_RSA_PKCS1_SHA384, SIG_RSA_PSS_RSAE_SHA256, SIG_RSA_PSS_RSAE_SHA384, x509_eku_ok,
-    x509_key_usage_ok,
+    SIG_ECDSA_P256_SHA256, SIG_ECDSA_P384_SHA384, SIG_ED25519, SIG_RSA_PSS_RSAE_SHA256,
+    SIG_RSA_PSS_RSAE_SHA384, x509_eku_ok, x509_key_usage_ok,
 };
 use rattle_tls_crypto::ed25519_verify;
 use rattle_tls_sig::{
@@ -79,7 +78,10 @@ pub fn hostname_matches_pattern(hostname: &str, pattern: &str) -> bool {
     if star_count == 0 {
         return eq_icase(h, p);
     }
-    // Wildcard pattern `*.rest`: match exactly ONE non-empty leftmost label in `h`.
+    // Wildcard pattern `*.rest`: match exactly ONE non-empty leftmost label in `h`, never IP literals.
+    let mut all_num = true;
+    for b in h { if *b != b'.' && (*b < b'0' || *b > b'9') { all_num = false; break; } }
+    if all_num { return false; }
     let mut dot_pos = h.len();
     let mut k: usize = 0;
     while k < h.len() {
@@ -134,8 +136,6 @@ pub fn verify_tls_cert_verify(leaf: &ParsedCert, sig_scheme: u16, msg: &[u8], si
         (SIG_ECDSA_P384_SHA384, PubKey::EcdsaP384(pk)) => ecdsa_p384_verify(pk.as_slice(), msg, sig),
         (SIG_RSA_PSS_RSAE_SHA256, PubKey::Rsa { n, e }) => rsa_pss_sha256_verify(n.as_slice(), e.as_slice(), msg, sig),
         (SIG_RSA_PSS_RSAE_SHA384, PubKey::Rsa { n, e }) => rsa_pss_sha384_verify(n.as_slice(), e.as_slice(), msg, sig),
-        (SIG_RSA_PKCS1_SHA256, PubKey::Rsa { n, e }) => rsa_pkcs1_sha256_verify(n.as_slice(), e.as_slice(), msg, sig),
-        (SIG_RSA_PKCS1_SHA384, PubKey::Rsa { n, e }) => rsa_pkcs1_sha384_verify(n.as_slice(), e.as_slice(), msg, sig),
         (SIG_ED25519, PubKey::Ed25519(pk)) => {
             if sig.len() != 64 { return false; }
             let mut s64 = [0u8; 64];
@@ -282,6 +282,8 @@ impl RootCertStore {
             if ca_constraint_ok(0, next_ca, idx_u32, has_pl, pl) == 0 { return Err(X509Error::InvalidCaConstraints); }
             let next_ku = x509_key_usage_ok(1, if chain[next_idx].has_key_usage { 1 } else { 0 }, if chain[next_idx].ku_key_cert_sign { 1 } else { 0 }, if chain[next_idx].ku_digital_signature { 1 } else { 0 });
             if next_ku == 0 { return Err(X509Error::InvalidKeyUsage); }
+            let next_eku = x509_eku_ok(if is_server_cert { 1 } else { 0 }, if chain[next_idx].has_eku { 1 } else { 0 }, if chain[next_idx].eku_server_auth { 1 } else { 0 }, if chain[next_idx].eku_client_auth { 1 } else { 0 });
+            if next_eku == 0 { return Err(X509Error::InvalidExtendedKeyUsage); }
             if !verify_cert_signature(&chain[idx], &chain[next_idx]) { return Err(X509Error::BadSignature); }
             idx = next_idx;
         }

@@ -249,18 +249,19 @@ pub async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
         transcript.extend_from_slice(build_hrr_message_hash(ch1_hash.as_slice()).as_slice());
         transcript.extend_from_slice(&sh_msg[..sh_tot]);
 
+        if parsed.hrr_group == ks_group { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::HandshakeFailed); }
         ks_group = parsed.hrr_group;
         if ks_group == GROUP_SECP256R1 {
             let (dp, pp) = p256_derive_keypair_from_seed(&derive_domain_32(&hs_root, 5));
             eph_p_priv = dp; ks_bytes = pp.to_vec(); pq_dk = None;
-        } else if ks_group == GROUP_X25519MLKEM768 {
+        } else if ks_group == GROUP_X25519MLKEM768 && cfg.offer_pq_hybrid {
             eph_x_priv = derive_domain_32(&hs_root, 6);
             let (share, dk) = x25519mlkem768_client_keygen(&derive_domain_32(&hs_root, 9), &derive_domain_32(&hs_root, 10), &eph_x_priv);
             pq_dk = Some(dk); ks_bytes = share;
-        } else {
+        } else if ks_group == GROUP_X25519 {
             eph_x_priv = derive_domain_32(&hs_root, 6);
             ks_bytes = x25519_public_key(&eph_x_priv).to_vec(); pq_dk = None;
-        }
+        } else { send_fatal_alert(&pin mut *stream, None, ALERT_HANDSHAKE_FAILURE).await; return Err(TlsError::HandshakeFailed); }
         ch_opts.key_share_group = ks_group;
         ch_opts.key_share_bytes = ks_bytes.clone();
         ch_opts.extra_key_share = None;
@@ -294,7 +295,7 @@ pub async fn run_client_handshake<S: AsyncRead + AsyncWrite>(
             Some(dk) => x25519mlkem768_client_decaps(dk.as_slice(), &eph_x_priv, sh.key_share_bytes.as_slice()).map(|s| s.to_vec()),
             None => None,
         }
-    } else if sh.key_share_group == GROUP_X25519 && sh.key_share_bytes.len() == 32 && (ks_group == GROUP_X25519 || pq_dk.is_some()) {
+    } else if sh.key_share_group == GROUP_X25519 && sh.key_share_bytes.len() == 32 && (ks_group == GROUP_X25519 || ch_opts.extra_key_share.is_some()) {
         let mut peer = [0u8; 32];
         peer.copy_from_slice(sh.key_share_bytes.as_slice());
         x25519_checked(&eph_x_priv, &peer).map(|s| s.to_vec())
