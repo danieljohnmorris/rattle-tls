@@ -1,7 +1,7 @@
 module(
-    name = "rattle_tls",
-    version = "0.5.9",
+    name = "rattle_tls13",
+    version = "0.5.10",
 )
 
 bazel_dep(name = "rattle", version = "0.1.0")
-bazel_dep(name = "rattle_async", version = "0.8.8")
+bazel_dep(name = "rattle_async", version = "0.8.9")
