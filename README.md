@@ -16,7 +16,10 @@
 We maintain a [roadmap](ROADMAP.md) for upcoming work and a [benchmarking guide](BENCHMARKING.md) for measuring handshake and record throughput on your own hardware. If you would like to contribute, please read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![CI](https://github.com/danieljohnmorris/rattle-tls/actions/workflows/ci.yml/badge.svg)](https://github.com/danieljohnmorris/rattle-tls/actions/workflows/ci.yml)
-[![maraca.dev](https://img.shields.io/badge/maraca.dev-0.5.0-0f766e)](https://maraca.dev)
+[![rattle_tls_crypto proof](https://maraca.dev/badge/rattle_tls_crypto.svg)](https://maraca.dev/#/seeds/rattle_tls_crypto)
+[![rattle_tls_crypto score](https://maraca.dev/badge/rattle_tls_crypto.svg?metric=score)](https://maraca.dev/#/seeds/rattle_tls_crypto)
+[![rattle_tls proof](https://maraca.dev/badge/rattle_tls.svg)](https://maraca.dev/#/seeds/rattle_tls)
+[![rattle_tls score](https://maraca.dev/badge/rattle_tls.svg?metric=score)](https://maraca.dev/#/seeds/rattle_tls)
 [![Docs](https://img.shields.io/badge/docs-rattle--tls-0f766e)](https://danieljohnmorris.github.io/rattle-tls/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-555)](LICENSE)
 

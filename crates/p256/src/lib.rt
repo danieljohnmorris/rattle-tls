@@ -302,7 +302,9 @@ pub fn p256_pt_cselect(a: P256Point, b: P256Point, sel: u32) -> P256Point
 /// Renes-Costello-Batina (2015, Algorithm 4) complete addition for prime-order curves with `a = -3`.
 /// 100% branchless, zero exceptional cases (handles `P + O`, `O + Q`, `P + P`, `P - P`, `O + O`).
 #[partial]
-pub fn p256_complete_add(p1: P256Point, p2: P256Point) -> P256Point {
+pub fn p256_complete_add(p1: P256Point, p2: P256Point) -> P256Point
+    ensures { specs.pt_ok result.x result.y result.z ≡ true }
+{
     let mut t0 = fp_mul(&p1.x, &p2.x);
     let mut t1 = fp_mul(&p1.y, &p2.y);
     let mut t2 = fp_mul(&p1.z, &p2.z);
@@ -351,7 +353,9 @@ pub fn p256_complete_add(p1: P256Point, p2: P256Point) -> P256Point {
 
 /// Branchless constant-time scalar multiplication `scalar * pt` (fixed 256 iterations).
 #[partial]
-pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point {
+pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point
+    ensures { specs.pt_ok result.x result.y result.z ≡ true }
+{
     let s = fe_from_be(scalar_be);
     let mut acc = p256_infinity();
     let mut cur = pt;
@@ -369,14 +373,20 @@ pub fn p256_scalar_mul_ct(pt: P256Point, scalar_be: &[u8; 32]) -> P256Point {
 
 /// Validate scalar `1 <= s < n` (constant-time).
 #[partial]
-pub fn p256_is_valid_scalar(scalar_be: &[u8; 32]) -> bool {
+pub fn p256_is_valid_scalar(scalar_be: &[u8; 32]) -> bool
+    ensures { (result ≡ true → specs.be32_nz scalar_be.now ≡ true) }
+{
+    let any_nz = scalar_be[0] | scalar_be[1] | scalar_be[2] | scalar_be[3] | scalar_be[4] | scalar_be[5] | scalar_be[6] | scalar_be[7] | scalar_be[8] | scalar_be[9] | scalar_be[10] | scalar_be[11] | scalar_be[12] | scalar_be[13] | scalar_be[14] | scalar_be[15] | scalar_be[16] | scalar_be[17] | scalar_be[18] | scalar_be[19] | scalar_be[20] | scalar_be[21] | scalar_be[22] | scalar_be[23] | scalar_be[24] | scalar_be[25] | scalar_be[26] | scalar_be[27] | scalar_be[28] | scalar_be[29] | scalar_be[30] | scalar_be[31];
+    if any_nz == 0 { return false; }
     let s = fe_from_be(scalar_be);
     p256_ct_is_zero(&s) == 0 && ct_lt(&s, &N) == 1
 }
 
 /// Decode SEC1 uncompressed P-256 point `0x04 || X(32) || Y(32)` with strict range & on-curve check.
 #[partial]
-pub fn p256_decode_uncompressed(bytes: &[u8]) -> Option<P256Point> {
+pub fn p256_decode_uncompressed(bytes: &[u8]) -> Option<P256Point>
+    ensures { elim result [ Some pt ↦ (specs.sec1_hdr_ok bytes.now ≡ true) × (specs.pt_ok pt.x pt.y pt.z ≡ true) | None ↦ specs.sec1_hdr_ok bytes.now ≡ false ⊎ (length bytes.now ≡ 65) ] }
+{
     if bytes.len() != 65 || bytes[0] != 0x04 { return None; }
     let mut xb = [0u8; 32];
     let mut yb = [0u8; 32];
@@ -417,7 +427,9 @@ pub fn p256_encode_uncompressed(pt: P256Point) -> Option<[u8; 65]>
 
 /// Compute P-256 ECDHE public key (`0x04 || X || Y`) from 32-byte big-endian private scalar.
 #[partial]
-pub fn p256_ecdhe_public_key(priv_be: &[u8; 32]) -> Option<[u8; 65]> {
+pub fn p256_ecdhe_public_key(priv_be: &[u8; 32]) -> Option<[u8; 65]>
+    ensures { specs.sec1_opt_ok result ≡ true }
+{
     if !p256_is_valid_scalar(priv_be) { return None; }
     p256_encode_uncompressed(p256_scalar_mul_ct(p256_generator(), priv_be))
 }
@@ -425,7 +437,9 @@ pub fn p256_ecdhe_public_key(priv_be: &[u8; 32]) -> Option<[u8; 65]> {
 /// Compute P-256 ECDHE 32-byte shared secret (`x`-coordinate of `priv * peer_pub`).
 /// Rejects invalid scalars, off-curve peer points, and point at infinity.
 #[partial]
-pub fn p256_ecdhe_shared_secret(priv_be: &[u8; 32], peer_pub: &[u8]) -> Option<[u8; 32]> {
+pub fn p256_ecdhe_shared_secret(priv_be: &[u8; 32], peer_pub: &[u8]) -> Option<[u8; 32]>
+    ensures { elim result [ Some ss ↦ (length ss ≡ 32) × (specs.sec1_hdr_ok peer_pub.now ≡ true) × (specs.be32_nz priv_be.now ≡ true) | None ↦ (specs.sec1_hdr_ok peer_pub.now ≡ false) ⊎ (length peer_pub.now ≡ 65) ] }
+{
     if !p256_is_valid_scalar(priv_be) { return None; }
     let peer_pt = p256_decode_uncompressed(peer_pub)?;
     let shared_pt = p256_scalar_mul_ct(peer_pt, priv_be);
@@ -437,16 +451,17 @@ pub fn p256_ecdhe_shared_secret(priv_be: &[u8; 32], peer_pub: &[u8]) -> Option<[
 
 /// Derive a guaranteed-valid P-256 ephemeral keypair (`1 <= d < n`) from 32 bytes of entropy.
 #[partial]
-pub fn p256_derive_keypair_from_seed(seed32: &[u8; 32]) -> ([u8; 32], [u8; 65]) {
+pub fn p256_derive_keypair_from_seed(seed32: &[u8; 32]) -> ([u8; 32], [u8; 65])
+    ensures { (length result.0 ≡ 32) × (specs.sec1_pair_ok result.1 ≡ true) }
+{
     let mut s = fe_from_be(seed32);
     s = reduce_mod_n(&s);
     if p256_ct_is_zero(&s) == 1 { s = ONE_RAW; }
     let d_be = fe_to_be(&s);
-    let pub_u = match p256_ecdhe_public_key(&d_be) {
-        Some(p) => p,
-        None => [0u8; 65],
-    };
-    (d_be, pub_u)
+    match p256_ecdhe_public_key(&d_be) {
+        Some(p) => (d_be, p),
+        None => (d_be, [0u8; 65]),
+    }
 }
 
 #[partial]
@@ -482,7 +497,9 @@ pub fn encode_der_ecdsa_sig(r_be: &[u8; 32], s_be: &[u8; 32]) -> Vec<u8>
 
 /// RFC 6979 §3.2 deterministic ECDSA P-256 signature over a 32-byte hash -> raw `(r, s)` big-endian.
 #[partial]
-pub fn ecdsa_p256_sign_hash_raw(priv_be: &[u8; 32], hash: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
+pub fn ecdsa_p256_sign_hash_raw(priv_be: &[u8; 32], hash: &[u8; 32]) -> Option<([u8; 32], [u8; 32])>
+    ensures { elim result [ Some pair ↦ (length pair.0 ≡ 32) × (length pair.1 ≡ 32) × (specs.be32_nz priv_be.now ≡ true) | None ↦ (specs.be32_nz priv_be.now ≡ false) ⊎ (1 ≤ length priv_be.now) ] }
+{
     if !p256_is_valid_scalar(priv_be) { return None; }
     let d_raw = fe_from_be(priv_be);
     let z_raw = reduce_mod_n(&fe_from_be(hash));
@@ -541,7 +558,9 @@ pub fn ecdsa_p256_sign_hash_raw(priv_be: &[u8; 32], hash: &[u8; 32]) -> Option<(
 
 /// RFC 6979 deterministic ECDSA P-256 signing (`ecdsa_secp256r1_sha256`, `0x0403`) -> DER signature.
 #[partial]
-pub fn ecdsa_p256_sign(priv_be: &[u8; 32], msg: &[u8]) -> Option<Vec<u8>> {
+pub fn ecdsa_p256_sign(priv_be: &[u8; 32], msg: &[u8]) -> Option<Vec<u8>>
+    ensures { specs.der_opt_ok result ≡ true }
+{
     let h = sha256(msg);
     let (r, s) = ecdsa_p256_sign_hash_raw(priv_be, &h)?;
     Some(encode_der_ecdsa_sig(&r, &s))
@@ -571,7 +590,10 @@ fn read_der_tlv(b: &[u8], off: usize) -> Option<(u8, usize, usize)> {
     if e > b.len() { None } else { Some((tag, s, e)) }
 }
 
-fn parse_sec1_ec_key(der: &[u8]) -> Option<[u8; 32]> {
+fn parse_sec1_ec_key(der: &[u8]) -> Option<[u8; 32]>
+    ensures { elim result [ Some k ↦ (specs.der_seq_len_ok der.now ≡ true) × (specs.be32_nz k ≡ true) | None ↦ (specs.der_seq_len_ok der.now ≡ false) ⊎ (2 ≤ length der.now) ] }
+{
+    if der.len() < 2 || der[0] != 0x30 { return None; }
     let (t0, s0, e0) = read_der_tlv(der, 0)?;
     if t0 != 0x30 || e0 != der.len() { return None; }
     let (tv, sv, ev) = read_der_tlv(der, s0)?;
@@ -591,7 +613,10 @@ const OID_P256: [u8; 8] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 
 /// Parse a P-256 private key from either PKCS#8 (`PRIVATE KEY`) or SEC1 (`EC PRIVATE KEY`) DER.
 #[partial]
-pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]> {
+pub fn parse_p256_private_key(der: &[u8]) -> Option<[u8; 32]>
+    ensures { elim result [ Some k ↦ (specs.der_seq_len_ok der.now ≡ true) × (specs.be32_nz k ≡ true) | None ↦ (specs.der_seq_len_ok der.now ≡ false) ⊎ (2 ≤ length der.now) ] }
+{
+    if der.len() < 2 || der[0] != 0x30 { return None; }
     // Try PKCS#8 first: SEQUENCE { INTEGER(0), SEQUENCE { ecPublicKey, prime256v1 }, OCTET STRING { SEC1 } }
     if let Some((t0, s0, e0)) = read_der_tlv(der, 0) {
         if t0 == 0x30 && e0 == der.len() {

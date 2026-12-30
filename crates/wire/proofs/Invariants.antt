@@ -1,0 +1,14 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌
+from native.List use replicate
+from Rattle.rattle_tls_wire.crate.given use
+    wire_ext-build_cert_verify_input_slice-given
+
+abbrev pub wire_ext-build_cert_verify_input_slice {𝓁} : wire_ext-build_cert_verify_input_slice-given {𝓁, _}
+wire_ext-build_cert_verify_input_slice = record {
+    loop-i = λ now. (now.i ≤ 64) × (now.out ≡ replicate now.i 32);
+}

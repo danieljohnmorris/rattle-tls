@@ -11,7 +11,7 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, refl, cond, eqb, ltb, Some
 from native.List use get_or, get_elem?, set, replicate, lengths, elements
 from native.Bits use bit_and-two-pow-sub-one, bit_and-zero, zero-bit_and, bit_or-zero, zero-bit_or, bit_or-eq-zero_iff, bit_xor-eq-zero_iff, bit_or-div-two-pow
-from Rattle.rattle_tls_p256.specs use
+from Rattle.rattle_tls_p256.specs use sec1_pair_ok, or2, be32_nz, and2,
     ZERO8, P_ONE, P_GXM, P_GYM, ct_select8, all_zero8, ct_is_zero8, all_eq8, ct_eq8, sec1_opt_ok
 from Rattle.rattle_tls_p256.crate.needs use
     p256_ct_select-returns-goal,
@@ -19,7 +19,9 @@ from Rattle.rattle_tls_p256.crate.needs use
     p256_ct_eq-returns-goal,
     p256_infinity-returns-goal,
     p256_generator-returns-goal,
-    p256_encode_uncompressed-returns-goal
+    p256_encode_uncompressed-returns-goal,
+    p256_derive_keypair_from_seed-returns-goal,
+    p256_is_valid_scalar-returns-goal
 
 elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
 unfolding native.List.get_elem? native.List.get_or
@@ -149,3 +151,14 @@ pub p256_encode_uncompressed-returns {𝓁} : p256_encode_uncompressed-returns-g
 unfolding sec1_opt_ok replicate
 p256_encode_uncompressed-returns k =
     grind (k.index.ensures.value, k.index-2.ensures.value, k.copy_from_slice.ensures.value, k.copy_from_slice-2.ensures.value, native.List.get_or-append, native.List.get_or-take, native.List.get_or-drop, native.List.get_or-set-ne)
+
+pub p256_derive_keypair_from_seed-returns {𝓁} : p256_derive_keypair_from_seed-returns-goal {𝓁}
+unfolding sec1_pair_ok sec1_opt_ok or2 replicate
+p256_derive_keypair_from_seed-returns k =
+    grind (k.p256_ecdhe_public_key.ensures.value, k.match-p256_ecdhe_public_key.branch, k.fe_to_be-d_be.range-length)
+
+pub p256_is_valid_scalar-returns {𝓁} : p256_is_valid_scalar-returns-goal {𝓁}
+unfolding be32_nz and2
+p256_is_valid_scalar-returns k =
+    let bor_z = bit_or-eq-zero_iff in
+    grind (bor_z, k.any_nz.is, k.after-if-p256_ct_is_zero-eq0.value, elem-get k.args.scalar_be.now 0 _ 0 k.element-scalar_be.is, elem-get k.args.scalar_be.now 1 _ 0 k.element-scalar_be-2.is, elem-get k.args.scalar_be.now 2 _ 0 k.element-scalar_be-3.is, elem-get k.args.scalar_be.now 3 _ 0 k.element-scalar_be-4.is, elem-get k.args.scalar_be.now 4 _ 0 k.element-scalar_be-5.is, elem-get k.args.scalar_be.now 5 _ 0 k.element-scalar_be-6.is, elem-get k.args.scalar_be.now 6 _ 0 k.element-scalar_be-7.is, elem-get k.args.scalar_be.now 7 _ 0 k.element-scalar_be-8.is, elem-get k.args.scalar_be.now 8 _ 0 k.element-scalar_be-9.is, elem-get k.args.scalar_be.now 9 _ 0 k.element-scalar_be-10.is, elem-get k.args.scalar_be.now 10 _ 0 k.element-scalar_be-11.is, elem-get k.args.scalar_be.now 11 _ 0 k.element-scalar_be-12.is, elem-get k.args.scalar_be.now 12 _ 0 k.element-scalar_be-13.is, elem-get k.args.scalar_be.now 13 _ 0 k.element-scalar_be-14.is, elem-get k.args.scalar_be.now 14 _ 0 k.element-scalar_be-15.is, elem-get k.args.scalar_be.now 15 _ 0 k.element-scalar_be-16.is, elem-get k.args.scalar_be.now 16 _ 0 k.element-scalar_be-17.is, elem-get k.args.scalar_be.now 17 _ 0 k.element-scalar_be-18.is, elem-get k.args.scalar_be.now 18 _ 0 k.element-scalar_be-19.is, elem-get k.args.scalar_be.now 19 _ 0 k.element-scalar_be-20.is, elem-get k.args.scalar_be.now 20 _ 0 k.element-scalar_be-21.is, elem-get k.args.scalar_be.now 21 _ 0 k.element-scalar_be-22.is, elem-get k.args.scalar_be.now 22 _ 0 k.element-scalar_be-23.is, elem-get k.args.scalar_be.now 23 _ 0 k.element-scalar_be-24.is, elem-get k.args.scalar_be.now 24 _ 0 k.element-scalar_be-25.is, elem-get k.args.scalar_be.now 25 _ 0 k.element-scalar_be-26.is, elem-get k.args.scalar_be.now 26 _ 0 k.element-scalar_be-27.is, elem-get k.args.scalar_be.now 27 _ 0 k.element-scalar_be-28.is, elem-get k.args.scalar_be.now 28 _ 0 k.element-scalar_be-29.is, elem-get k.args.scalar_be.now 29 _ 0 k.element-scalar_be-30.is, elem-get k.args.scalar_be.now 30 _ 0 k.element-scalar_be-31.is, elem-get k.args.scalar_be.now 31 _ 0 k.element-scalar_be-32.is)

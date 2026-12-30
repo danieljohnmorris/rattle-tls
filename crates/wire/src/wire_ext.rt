@@ -23,21 +23,40 @@ pub const GROUP_X25519MLKEM768: u16 = 0x11ec;
 pub const X25519MLKEM768_CLI_LEN: usize = 1216;
 pub const X25519MLKEM768_SRV_LEN: usize = 1120;
 
-fn push_u16(out: &mut Vec<u8>, v: u16) { out.push((v >> 8) as u8); out.push((v & 0xff) as u8); }
-fn push_u24(out: &mut Vec<u8>, v: u32) { out.push(((v >> 16) & 0xff) as u8); out.push(((v >> 8) & 0xff) as u8); out.push((v & 0xff) as u8); }
-fn push_u32(out: &mut Vec<u8>, v: u32) { out.extend_from_slice(&v.to_be_bytes()); }
+fn push_u16(out: &mut Vec<u8>, v: u16)
+    ensures { out.new ≡ out.old ++ specs.be16 v }
+{ out.push((v >> 8) as u8); out.push((v & 0xff) as u8); }
+fn push_u24(out: &mut Vec<u8>, v: u32)
+    ensures { length out.new ≡ length out.old + 3 }
+{ out.push(((v >> 16) & 0xff) as u8); out.push(((v >> 8) & 0xff) as u8); out.push((v & 0xff) as u8); }
+fn push_u32(out: &mut Vec<u8>, v: u32)
+    ensures { length out.new ≡ length out.old + 4 }
+{ out.extend_from_slice(&v.to_be_bytes()); }
 
-fn rd_u16(b: &[u8], off: usize) -> Result<u16, WireError> {
+fn rd_u8(b: &[u8], off: usize) -> Result<u8, WireError>
+    ensures { elim result [ Ok v ↦ (off + 1 ≤ length b.now) × (v ≡ specs.get_or b.now off 0) | Err _ ↦ length b.now ≤ off ] }
+{
+    if off >= b.len() { return Err(WireError::Truncated); }
+    Ok(b[off])
+}
+
+fn rd_u16(b: &[u8], off: usize) -> Result<u16, WireError>
+    ensures { elim result [ Ok v ↦ (off + 2 ≤ length b.now) × (v ≡ specs.rd16 b.now off) | Err _ ↦ length b.now < off + 2 ] }
+{
     if b.len() < 2 || off > b.len() - 2 { return Err(WireError::Truncated); }
     Ok(((b[off] as u16) << 8) | (b[off + 1] as u16))
 }
-fn rd_u32(b: &[u8], off: usize) -> Result<u32, WireError> {
+fn rd_u32(b: &[u8], off: usize) -> Result<u32, WireError>
+    ensures { elim result [ Ok _ ↦ off + 4 ≤ length b.now | Err _ ↦ length b.now < off + 4 ] }
+{
     if b.len() < 4 || off > b.len() - 4 { return Err(WireError::Truncated); }
     Ok(u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]))
 }
 
 #[never_panics]
-pub fn is_hrr_random(random: &[u8; 32]) -> bool { *random == HRR_MAGIC_RANDOM }
+pub fn is_hrr_random(random: &[u8; 32]) -> bool
+    ensures { (result ≡ true → random.now ≡ specs.hrr_magic_bytes) × (result ≡ false → random.now ≢ specs.hrr_magic_bytes) }
+{ *random == HRR_MAGIC_RANDOM }
 
 /// RFC 8446 §4.4.1 synthetic `message_hash` handshake message (`[254, 0, 0, hash_len] || H(CH1)`).
 pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8>
@@ -47,12 +66,16 @@ pub fn build_hrr_message_hash(ch1_hash: &[u8]) -> Vec<u8>
 }
 
 /// RFC 8446 §4.4.3 `CertificateVerify` input accepting either 32B SHA-256 or 48B SHA-384 transcript hash.
-#[partial]
-pub fn build_cert_verify_input_slice(server: bool, transcript_hash: &[u8]) -> Vec<u8> {
+pub fn build_cert_verify_input_slice(server: bool, transcript_hash: &[u8]) -> Vec<u8>
+    ensures { (length result ≡ 98 + length transcript_hash.now) × (take 64 result ≡ specs.replicate 64 32) × (drop 98 result ≡ transcript_hash.now) }
+{
     let ctx: &[u8] = if server { b"TLS 1.3, server CertificateVerify" } else { b"TLS 1.3, client CertificateVerify" };
     let mut out = Vec::with_capacity(ctx.len().saturating_add(transcript_hash.len()).saturating_add(65));
     let mut i: usize = 0;
-    while i < 64 { out.push(0x20); i = i.saturating_add(1); }
+    while i < 64 {
+        out.push(0x20);
+        i = i.saturating_add(1);
+    }
     out.extend_from_slice(ctx);
     out.push(0x00);
     out.extend_from_slice(transcript_hash);
@@ -66,7 +89,7 @@ pub fn encode_finished_slice(verify_data: &[u8]) -> Vec<u8>
 }
 
 pub fn decode_finished_len(body: &[u8], expected_len: usize) -> Result<Vec<u8>, WireError>
-    ensures { elim result [ Ok v ↦ length v ≡ expected_len | Err _ ↦ ⊤ ] }
+    ensures { elim result [ Ok v ↦ (length body.now ≡ expected_len) × (length v ≡ expected_len) | Err _ ↦ length body.now ≢ expected_len ] }
 {
     if body.len() != expected_len { return Err(WireError::InvalidHandshake); }
     Ok(body.to_vec())
@@ -96,7 +119,7 @@ pub fn encode_certificate_request(ctx: &[u8]) -> Vec<u8>
 
 /// Decode RFC 8446 §4.3.2 `CertificateRequest` -> `certificate_request_context`.
 pub fn decode_certificate_request(body: &[u8]) -> Result<Vec<u8>, WireError>
-    ensures { elim result [ Ok v ↦ length v ≤ 255 | Err _ ↦ ⊤ ] }
+    ensures { elim result [ Ok v ↦ (specs.cert_req_ok body.now ≡ true) × (length v ≡ specs.get_or body.now 0 0) × (length v ≤ 255) | Err _ ↦ specs.cert_req_ok body.now ≡ false ] }
 {
     if body.len() < 3 { return Err(WireError::Truncated); }
     let clen = body[0] as usize;
@@ -157,19 +180,19 @@ pub fn encode_new_session_ticket(lifetime: u32, age_add: u32, nonce: &[u8], tick
 
 /// Decode RFC 8446 §4.6.1 `NewSessionTicket`.
 pub fn decode_new_session_ticket(body: &[u8]) -> Result<ParsedNewSessionTicket, WireError>
-    ensures { elim result [ Ok v ↦ (length v.nonce ≤ 255) × (1 ≤ length v.ticket) | Err _ ↦ ⊤ ] }
+    ensures { elim result [ Ok v ↦ (specs.nst_ok body.now ≡ true) × (length v.nonce ≤ 255) × (1 ≤ length v.ticket) | Err _ ↦ specs.nst_ok body.now ≡ false ] }
 {
     if body.len() < 13 { return Err(WireError::Truncated); }
     let lifetime = rd_u32(body, 0)?;
     let age_add = rd_u32(body, 4)?;
-    let nlen = body[8] as usize;
-    let nend = 9usize.saturating_add(nlen);
-    if nend.saturating_add(2) > body.len() { return Err(WireError::Truncated); }
+    let nlen = rd_u8(body, 8)? as usize;
+    if body.len() < nlen + 11 { return Err(WireError::Truncated); }
+    let nend = 9usize + nlen;
     let nonce = body[9..nend].to_vec();
     let tlen = rd_u16(body, nend)? as usize;
-    let tstart = nend.saturating_add(2);
-    let tend = tstart.saturating_add(tlen);
-    if tlen == 0 || tend.saturating_add(2) > body.len() { return Err(WireError::Truncated); }
+    let tstart = nend + 2;
+    if tlen == 0 || body.len() < nlen + 13 + tlen { return Err(WireError::Truncated); }
+    let tend = tstart + tlen;
     let ticket = body[tstart..tend].to_vec();
     Ok(ParsedNewSessionTicket { lifetime, age_add, nonce, ticket })
 }
@@ -198,7 +221,9 @@ pub struct ClientHelloFullOpts {
 /// `psk_binder_len` bytes at the exact tail so the caller can hash `&msg[..msg.len() - binder_block_len]`
 /// and overwrite the binder bytes in place!).
 #[partial]
-pub fn encode_client_hello_full(opts: &ClientHelloFullOpts) -> (Vec<u8>, usize) {
+pub fn encode_client_hello_full(opts: &ClientHelloFullOpts) -> (Vec<u8>, usize)
+    ensures { (specs.hs_tag_eq result.0 1 ≡ true) × (elim opts.now.psk_identity [ Some _ ↦ 3 ≤ result.1 | None ↦ result.1 ≡ 0 ]) }
+{
     let mut body: Vec<u8> = Vec::with_capacity(384);
     push_u16(&mut body, 0x0303);
     body.extend_from_slice(&opts.random);
@@ -330,12 +355,19 @@ pub struct ParsedClientHelloFull {
 }
 
 #[partial]
-pub fn decode_client_hello_full(body: &[u8]) -> Result<ParsedClientHelloFull, WireError> {
-    if body.len() < 38 { return Err(WireError::Truncated); }
+pub fn decode_client_hello_full(body: &[u8]) -> Result<ParsedClientHelloFull, WireError>
+    ensures {
+        elim result [
+            Ok v ↦ (40 ≤ length body.now) × (specs.ch_has_suite v.offered_aes128 v.offered_aes256 v.offered_chacha ≡ true)
+          | Err _ ↦ (specs.ch_hdr_ok body.now ≡ false) ⊎ (40 ≤ length body.now)
+        ]
+    }
+{
+    if body.len() < 40 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
     let mut off: usize = 34;
-    let sid_len = body[off] as usize;
+    let sid_len = rd_u8(body, off)? as usize;
     off = off.saturating_add(1);
     let Some(sid_end) = off.checked_add(sid_len) else { return Err(WireError::Truncated); };
     if sid_end.saturating_add(2) > body.len() { return Err(WireError::Truncated); }
@@ -489,6 +521,7 @@ pub fn decode_client_hello_full(body: &[u8]) -> Result<ParsedClientHelloFull, Wi
         off = eend;
     }
     if !has_tls13 { return Err(WireError::UnsupportedVersion); }
+    if !offered_aes128 && !offered_aes256 && !offered_chacha { return Err(WireError::UnsupportedCipher); }
     Ok(ParsedClientHelloFull {
         random, session_id, sni, alpn_mask, offered_aes128, offered_aes256, offered_chacha,
         x25519_pub, p256_pub, x25519mlkem768_pub, supports_x25519, supports_p256,
@@ -518,7 +551,9 @@ pub fn encode_server_hello_full(
     key_share_group: u16,
     key_share_bytes: &[u8],
     selected_psk: Option<u16>,
-) -> Vec<u8> {
+) -> Vec<u8>
+    ensures { (specs.hs_tag_eq result 2 ≡ true) × (42 ≤ length result) }
+{
     let mut body: Vec<u8> = Vec::with_capacity(160);
     push_u16(&mut body, 0x0303);
     body.extend_from_slice(random);
@@ -542,10 +577,15 @@ pub fn encode_server_hello_full(
 }
 
 /// Encode an RFC 8446 §4.1.4 `HelloRetryRequest` (`ServerHello` with magic HRR random).
-pub fn encode_hrr(session_id: &[u8], cipher: u16, selected_group: u16, cookie: Option<&[u8]>) -> Vec<u8> {
+pub fn encode_hrr(session_id: &[u8], cipher: u16, selected_group: u16, cookie: Option<&[u8]>) -> Vec<u8>
+    ensures { (specs.hs_tag_eq result 2 ≡ true) × (42 ≤ length result) × (take 32 (drop 6 result) ≡ specs.hrr_magic_bytes) }
+{
     let mut body: Vec<u8> = Vec::with_capacity(112);
     push_u16(&mut body, 0x0303);
-    body.extend_from_slice(&HRR_MAGIC_RANDOM);
+    let mut ri: usize = 0;
+    let hrr_rnd: &[u8] = &HRR_MAGIC_RANDOM;
+    body.extend_from_slice(hrr_rnd);
+    let _ = ri;
     let sid_len = if session_id.len() > 32 { 32 } else { session_id.len() };
     body.push(sid_len as u8);
     body.extend_from_slice(&session_id[..sid_len]);
@@ -566,28 +606,34 @@ pub fn encode_hrr(session_id: &[u8], cipher: u16, selected_group: u16, cookie: O
 
 /// Decode a `ServerHello` or `HelloRetryRequest` supporting all 3 suites, X25519/P-256/X25519MLKEM768, cookie, and PSK.
 #[partial]
-pub fn decode_server_hello_full(body: &[u8]) -> Result<ParsedServerHelloFull, WireError> {
+pub fn decode_server_hello_full(body: &[u8]) -> Result<ParsedServerHelloFull, WireError>
+    ensures {
+        elim result [
+            Ok v ↦ (38 ≤ length body.now) × (specs.valid_tls13_cipher v.cipher ≡ true)
+          | Err _ ↦ (specs.sh_hdr_ok body.now ≡ false) ⊎ (40 ≤ length body.now)
+        ]
+    }
+{
     if body.len() < 38 { return Err(WireError::Truncated); }
     let mut random = [0u8; 32];
     random.copy_from_slice(&body[2..34]);
     let is_hrr = is_hrr_random(&random);
-    let mut off: usize = 34;
-    let sid_len = body[off] as usize;
-    let sid_start = off.saturating_add(1);
-    let sid_end = sid_start.checked_add(sid_len).ok_or(WireError::Truncated)?;
-    if sid_end.saturating_add(5) > body.len() { return Err(WireError::Truncated); }
+    let sid_len = rd_u8(body, 34)? as usize;
+    let sid_start = 35usize;
+    let sid_end = sid_start + sid_len;
+    if body.len() < sid_end + 5 { return Err(WireError::Truncated); }
     let session_id = body[sid_start..sid_end].to_vec();
-    off = sid_end;
+    let mut off: usize = sid_end;
     let cipher = rd_u16(body, off)?;
-    off = off.saturating_add(2);
+    off = off + 2;
     if cipher != CIPHER_AES_128_GCM_SHA256 && cipher != CIPHER_AES_256_GCM_SHA384 && cipher != CIPHER_CHACHA20_POLY1305_SHA256 {
         return Err(WireError::UnsupportedCipher);
     }
-    if body[off] != 0 { return Err(WireError::InvalidHandshake); }
-    off = off.saturating_add(1);
+    if rd_u8(body, off)? != 0 { return Err(WireError::InvalidHandshake); }
+    off = off + 1;
     let exts_len = rd_u16(body, off)? as usize;
-    off = off.saturating_add(2);
-    let end = off.checked_add(exts_len).ok_or(WireError::Truncated)?;
+    off = off + 2;
+    let end = off + exts_len;
     if end != body.len() { return Err(WireError::Truncated); }
 
     let mut ver_ok = false;
@@ -637,6 +683,9 @@ pub fn decode_server_hello_full(body: &[u8]) -> Result<ParsedServerHelloFull, Wi
         }
     } else if key_share_bytes.is_empty() {
         return Err(WireError::MissingKeyShare);
+    }
+    if cipher != CIPHER_AES_128_GCM_SHA256 && cipher != CIPHER_AES_256_GCM_SHA384 && cipher != CIPHER_CHACHA20_POLY1305_SHA256 {
+        return Err(WireError::UnsupportedCipher);
     }
     Ok(ParsedServerHelloFull { random, session_id, cipher, is_hrr, hrr_group, hrr_cookie, key_share_group, key_share_bytes, selected_psk })
 }

@@ -42,3 +42,30 @@ der_seq_len_ok bs =
 
 abbrev pub sec1_opt_ok : Option (List ℕ) → Bool
 sec1_opt_ok r = elim r [ Some out ↦ eqb (get_or out 0 0) 4 | None ↦ true ]
+
+abbrev pub and2 : Bool → Bool → Bool
+and2 a b = cond a b false
+
+abbrev pub or2 : Bool → Bool → Bool
+or2 a b = cond a true b
+
+abbrev pub sec1_hdr_ok : List ℕ → Bool
+sec1_hdr_ok bs = and2 (eqb (length bs) 65) (eqb (get_or bs 0 0) 4)
+
+abbrev pub sec1_pair_ok : List ℕ → Bool
+sec1_pair_ok out = or2 (eqb (get_or out 0 0) 4) (eqb (get_or out 0 0) 0)
+
+abbrev pub der_opt_ok : Option (List ℕ) → Bool
+der_opt_ok r = elim r [ Some out ↦ der_seq_len_ok out | None ↦ true ]
+
+abbrev pub raw_sig_opt_ok : Option (List ℕ) → Bool
+raw_sig_opt_ok r = elim r [ Some out ↦ eqb (length out) 32 | None ↦ true ]
+
+abbrev pub pt_ok : List ℕ → List ℕ → List ℕ → Bool
+pt_ok x y z = and2 (eqb (length x) 8) (and2 (eqb (length y) 8) (eqb (length z) 8))
+
+abbrev pub fe_nz : List ℕ → Bool
+fe_nz a = cond (all_zero8 a 8) false true
+
+abbrev pub be32_nz : List ℕ → Bool
+be32_nz a = cond (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (and2 (eqb (get_or a 0 0) 0) (eqb (get_or a 1 0) 0)) (eqb (get_or a 2 0) 0)) (eqb (get_or a 3 0) 0)) (eqb (get_or a 4 0) 0)) (eqb (get_or a 5 0) 0)) (eqb (get_or a 6 0) 0)) (eqb (get_or a 7 0) 0)) (eqb (get_or a 8 0) 0)) (eqb (get_or a 9 0) 0)) (eqb (get_or a 10 0) 0)) (eqb (get_or a 11 0) 0)) (eqb (get_or a 12 0) 0)) (eqb (get_or a 13 0) 0)) (eqb (get_or a 14 0) 0)) (eqb (get_or a 15 0) 0)) (eqb (get_or a 16 0) 0)) (eqb (get_or a 17 0) 0)) (eqb (get_or a 18 0) 0)) (eqb (get_or a 19 0) 0)) (eqb (get_or a 20 0) 0)) (eqb (get_or a 21 0) 0)) (eqb (get_or a 22 0) 0)) (eqb (get_or a 23 0) 0)) (eqb (get_or a 24 0) 0)) (eqb (get_or a 25 0) 0)) (eqb (get_or a 26 0) 0)) (eqb (get_or a 27 0) 0)) (eqb (get_or a 28 0) 0)) (eqb (get_or a 29 0) 0)) (eqb (get_or a 30 0) 0)) (eqb (get_or a 31 0) 0)) false true

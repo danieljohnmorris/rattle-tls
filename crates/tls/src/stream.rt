@@ -52,18 +52,36 @@ pub struct TlsStream<S> {
 }
 
 impl<S> TlsStream<S> {
-    pub fn fsm_state(&self) -> u8 { self.fsm_state }
-    pub fn last_tls_error(&self) -> Option<TlsError> { self.last_error }
-    pub fn read_seq(&self) -> u64 { self.rd_cipher.seq }
-    pub fn write_seq(&self) -> u64 { self.wr_cipher.seq }
-    pub fn negotiated_cipher(&self) -> u16 { self.negotiated_cipher }
+    pub fn fsm_state(&self) -> u8
+        ensures { result ≡ self.now.fsm_state }
+    { self.fsm_state }
+    pub fn last_tls_error(&self) -> Option<TlsError>
+        ensures { result ≡ self.now.last_error }
+    { self.last_error }
+    pub fn read_seq(&self) -> u64
+        ensures { result ≡ self.now.rd_cipher.seq }
+    { self.rd_cipher.seq }
+    pub fn write_seq(&self) -> u64
+        ensures { result ≡ self.now.wr_cipher.seq }
+    { self.wr_cipher.seq }
+    pub fn negotiated_cipher(&self) -> u16
+        ensures { result ≡ self.now.negotiated_cipher }
+    { self.negotiated_cipher }
     pub fn negotiated_cipher_name(&self) -> &'static str { cipher_name(self.negotiated_cipher) }
-    pub fn negotiated_group(&self) -> u16 { self.negotiated_group }
+    pub fn negotiated_group(&self) -> u16
+        ensures { result ≡ self.now.negotiated_group }
+    { self.negotiated_group }
     pub fn negotiated_group_name(&self) -> &'static str { group_name(self.negotiated_group) }
-    pub fn negotiated_alpn_code(&self) -> u8 { self.negotiated_alpn }
+    pub fn negotiated_alpn_code(&self) -> u8
+        ensures { result ≡ self.now.negotiated_alpn }
+    { self.negotiated_alpn }
     pub fn negotiated_alpn(&self) -> Option<&'static str> { alpn_name(self.negotiated_alpn) }
-    pub fn is_psk_resumed(&self) -> bool { self.psk_resumed }
-    pub fn used_hrr(&self) -> bool { self.used_hrr }
+    pub fn is_psk_resumed(&self) -> bool
+        ensures { result ≡ self.now.psk_resumed }
+    { self.psk_resumed }
+    pub fn used_hrr(&self) -> bool
+        ensures { result ≡ self.now.used_hrr }
+    { self.used_hrr }
     pub fn take_session_ticket(&mut self) -> Option<SessionTicket> { self.received_ticket.take() }
 
     pub fn read<'a, 'b>(&'a mut self, buf: &'b mut [u8]) -> TlsReadFuture<'a, 'b, S> {
@@ -376,7 +394,9 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for TlsStream<S> {
 pub struct TlsConnector { config: ClientConfig }
 
 impl TlsConnector {
-    pub fn new(config: ClientConfig) -> TlsConnector { TlsConnector { config } }
+    pub fn new(config: ClientConfig) -> TlsConnector
+        ensures { result.config ≡ config }
+    { TlsConnector { config } }
 
     #[partial]
     #[unconfined]
@@ -411,7 +431,9 @@ pub async fn connect_stream<S: AsyncRead + AsyncWrite + Drop>(
 pub struct TlsAcceptor { config: ServerConfig }
 
 impl TlsAcceptor {
-    pub fn new(config: ServerConfig) -> TlsAcceptor { TlsAcceptor { config } }
+    pub fn new(config: ServerConfig) -> TlsAcceptor
+        ensures { result.config ≡ config }
+    { TlsAcceptor { config } }
 
     #[partial]
     #[unconfined]

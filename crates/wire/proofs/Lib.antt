@@ -1,4 +1,107 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌∙◌, ap, subst, sym
+from std.List use append_assoc
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_or, length, take, drop, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, refl, Some, true, false, inl, inr
+from native.List use get_or, get_elem?, replicate, length-replicate, take-append_of_le, drop-append_of_le, take-length, drop-length, lengths
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or
+from Rattle.core.specs.Traits.Clone use Appends, Equal, all_equal, same
+from Rattle.rattle_tls_wire.specs use be16, rd16
+from Rattle.rattle_tls_wire.crate.needs use
+    wire_ext-push_u16-returns-goal,
+    wire_ext-rd_u8-returns-goal,
+    wire_ext-rd_u16-returns-goal,
+    wire_ext-build_cert_verify_input_slice-loop-i-preserved-goal,
+    wire_ext-build_cert_verify_input_slice-returns-goal
+
+appends-eq : {old orig new : List ℕ} → Appends (Equal {A = ℕ}) old orig new → new ≡ old ++ orig
+appends-eq {old} {orig} (clones, ac, eq) = eq ∙ ap (λ xs. old ++ xs) (all_equal same orig clones ac)
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+and255 : (n : ℕ) → bit_and n 255 ≡ n % 256
+and255 n = bit_and-two-pow-sub-one 8 n
+
+rep-snoc : (n a : ℕ) → replicate n a ++ (a ∷ []) ≡ replicate (suc n) a
+unfolding native.List.replicate
+rep-snoc zero a = refl
+rep-snoc (suc n) a = ap (λ l. a ∷ l) (rep-snoc n a)
+
+pub wire_ext-push_u16-returns {𝓁} : wire_ext-push_u16-returns-goal {𝓁}
+wire_ext-push_u16-returns k =
+    grind (k.push.ensures.value, k.push-2.ensures.value, k.ranges.v, and255 k.args.v,
+        append_assoc k.args.out.old ((k.args.v / 256) ∷ []) ((k.args.v % 256) ∷ []))
+
+pub wire_ext-rd_u16-returns {𝓁} : wire_ext-rd_u16-returns-goal {𝓁}
+wire_ext-rd_u16-returns k =
+    let b0 = k.element-b.value in
+    let b1 = k.element-b-2.value in
+    let g0 = elem-get k.args.b.now k.args.off b0 0 k.element-b.is in
+    let g1 = elem-get k.args.b.now (k.args.off + 1) b1 0 k.element-b-2.is in
+    let or_eq : bit_or (b0 * 256) b1 ≡ b0 * 256 + b1 = mul-two-pow-bit_or 8 b0 b1 k.ranges-b-2.value in
+    grind (g0, g1, k.ranges-b.value, k.ranges-b-2.value, or_eq)
+
+pub wire_ext-build_cert_verify_input_slice-loop-i-preserved {𝓁} : wire_ext-build_cert_verify_input_slice-loop-i-preserved-goal {𝓁}
+wire_ext-build_cert_verify_input_slice-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (k.saturating_add-i.ensures.value, k.loop-i-test.is, k.target-width) in
+    (omega only (inv.0, k.loop-i-test.is, next),
+     grind (k.push.ensures.value, inv.1, rep-snoc k.loop-i.i 32, next))
+
+pub wire_ext-build_cert_verify_input_slice-returns {𝓁} : wire_ext-build_cert_verify_input_slice-returns-goal {𝓁}
+wire_ext-build_cert_verify_input_slice-returns k =
+    let inv = k.loop-i.invariant in
+    let i64 : k.loop-i.i ≡ 64 = omega only (inv.0, k.loop-i-test.is) in
+    let e1 = appends-eq k.extend_from_slice.ensures.value in
+    let e2 = appends-eq k.extend_from_slice-2.ensures.value in
+    let lr : length (replicate 64 32) ≡ 64 = length-replicate 64 32 in
+    elim k.if-server.branch [
+        inl way ↦
+          let full : k.borrow-extend_from_slice-2.new ≡ (replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ k.args.transcript_hash.now) =
+            grind (i64, inv.1, e1, e2, k.push-2.ensures.value, append_assoc (replicate 64 32 ++ k.if-server.value.now) (0 ∷ []) k.args.transcript_hash.now) in
+          let ctx_len : length k.if-server.value.now ≡ 33 = grind (way.value-is, lengths) in
+          let full2 : k.borrow-extend_from_slice-2.new ≡ replicate 64 32 ++ (k.if-server.value.now ++ (0 ∷ k.args.transcript_hash.now)) =
+            full ∙ append_assoc (replicate 64 32) k.if-server.value.now (0 ∷ k.args.transcript_hash.now) in
+          let t64 : take 64 k.borrow-extend_from_slice-2.new ≡ replicate 64 32 =
+            ap (take 64) full2 ∙ take-append_of_le 64 (replicate 64 32) _ (omega only (lr)) ∙ ap (λ n. take n (replicate 64 32)) (sym lr) ∙ take-length (replicate 64 32) in
+          let full3 : k.borrow-extend_from_slice-2.new ≡ ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ++ k.args.transcript_hash.now =
+            grind (i64, inv.1, e1, e2, k.push-2.ensures.value) in
+          let lp : length ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ≡ 98 = grind only (ctx_len, lr, lengths) in
+          let d98 : drop 98 k.borrow-extend_from_slice-2.new ≡ k.args.transcript_hash.now =
+            ap (drop 98) full3 ∙ drop-append_of_le 98 ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) k.args.transcript_hash.now (omega only (lp))
+            ∙ ap (λ n. drop n ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ++ k.args.transcript_hash.now) (sym lp)
+            ∙ ap (λ l. l ++ k.args.transcript_hash.now) (drop-length ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ []))) in
+          grind (full3, ctx_len, lr, k.ranges.transcript_hash-length, lengths, t64, d98)
+      | inr way ↦
+          let full : k.borrow-extend_from_slice-2.new ≡ (replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ k.args.transcript_hash.now) =
+            grind (i64, inv.1, e1, e2, k.push-2.ensures.value, append_assoc (replicate 64 32 ++ k.if-server.value.now) (0 ∷ []) k.args.transcript_hash.now) in
+          let ctx_len : length k.if-server.value.now ≡ 33 = grind (way.value-is, lengths) in
+          let full2 : k.borrow-extend_from_slice-2.new ≡ replicate 64 32 ++ (k.if-server.value.now ++ (0 ∷ k.args.transcript_hash.now)) =
+            full ∙ append_assoc (replicate 64 32) k.if-server.value.now (0 ∷ k.args.transcript_hash.now) in
+          let t64 : take 64 k.borrow-extend_from_slice-2.new ≡ replicate 64 32 =
+            ap (take 64) full2 ∙ take-append_of_le 64 (replicate 64 32) _ (omega only (lr)) ∙ ap (λ n. take n (replicate 64 32)) (sym lr) ∙ take-length (replicate 64 32) in
+          let full3 : k.borrow-extend_from_slice-2.new ≡ ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ++ k.args.transcript_hash.now =
+            grind (i64, inv.1, e1, e2, k.push-2.ensures.value) in
+          let lp : length ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ≡ 98 = grind only (ctx_len, lr, lengths) in
+          let d98 : drop 98 k.borrow-extend_from_slice-2.new ≡ k.args.transcript_hash.now =
+            ap (drop 98) full3 ∙ drop-append_of_le 98 ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) k.args.transcript_hash.now (omega only (lp))
+            ∙ ap (λ n. drop n ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ [])) ++ k.args.transcript_hash.now) (sym lp)
+            ∙ ap (λ l. l ++ k.args.transcript_hash.now) (drop-length ((replicate 64 32 ++ k.if-server.value.now) ++ (0 ∷ []))) in
+          grind (full3, ctx_len, lr, k.ranges.transcript_hash-length, lengths, t64, d98)
+    ]
+
+pub wire_ext-rd_u8-returns {𝓁} : wire_ext-rd_u8-returns-goal {𝓁}
+wire_ext-rd_u8-returns k =
+    let g = elem-get k.args.b.now k.args.off k.element-b.value 0 k.element-b.is in
+    grind (g, k.ranges-b.value, k.ranges.off)

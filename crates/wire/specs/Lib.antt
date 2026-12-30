@@ -1,8 +1,64 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use Bool, List, true, false, length, ◌≡◌, ◌≤◌, eqb, ltb, cond
-from native.List use get_or
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, ◌++◌, true, false, length, take, drop, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, eqb, ltb, not, cond
+pub from native.List use get_or, replicate
+
+abbrev pub and2 : Bool → Bool → Bool
+and2 a b = cond a b false
+
+abbrev pub or2 : Bool → Bool → Bool
+or2 a b = cond a true b
 
 abbrev pub hs_tag_eq : List ℕ → ℕ → Bool
 hs_tag_eq bs tag = eqb (get_or bs 0 0) tag
+
+abbrev pub rd16 : List ℕ → ℕ → ℕ
+rd16 b o = get_or b o 0 * 256 + get_or b (o + 1) 0
+
+abbrev pub hrr_magic_bytes : List ℕ
+hrr_magic_bytes =
+    207 ∷ 33 ∷ 173 ∷ 116 ∷ 229 ∷ 154 ∷ 97 ∷ 17
+    ∷ 190 ∷ 29 ∷ 140 ∷ 2 ∷ 30 ∷ 101 ∷ 184 ∷ 145
+    ∷ 194 ∷ 162 ∷ 17 ∷ 22 ∷ 122 ∷ 187 ∷ 140 ∷ 94
+    ∷ 7 ∷ 158 ∷ 9 ∷ 226 ∷ 200 ∷ 168 ∷ 51 ∷ 156 ∷ []
+
+abbrev pub cert_req_ok : List ℕ → Bool
+cert_req_ok b =
+    and2 (not (ltb (length b) 3))
+         (and2 (not (ltb (length b) (get_or b 0 0 + 3)))
+               (not (ltb (length b) (get_or b 0 0 + 3 + rd16 b (get_or b 0 0 + 1)))))
+
+abbrev pub nst_ok : List ℕ → Bool
+nst_ok b =
+    cond (ltb (length b) 13) false
+         (cond (ltb (length b) (get_or b 8 0 + 11)) false
+               (cond (eqb (rd16 b (get_or b 8 0 + 9)) 0) false
+                     (not (ltb (length b) (get_or b 8 0 + 13 + rd16 b (get_or b 8 0 + 9))))))
+
+abbrev pub valid_tls13_cipher : ℕ → Bool
+valid_tls13_cipher c = or2 (eqb c 4865) (or2 (eqb c 4866) (eqb c 4867))
+
+abbrev pub be16 : ℕ → List ℕ
+be16 v = ((v / 256) % 256) ∷ (v % 256) ∷ []
+
+abbrev pub sh_hdr_ok : List ℕ → Bool
+sh_hdr_ok b =
+    and2 (not (ltb (length b) 38))
+         (and2 (not (ltb (length b) (get_or b 34 0 + 40)))
+               (and2 (valid_tls13_cipher (rd16 b (get_or b 34 0 + 35)))
+                     (and2 (eqb (get_or b (get_or b 34 0 + 37) 1) 0)
+                           (eqb (get_or b 34 0 + 40 + rd16 b (get_or b 34 0 + 38)) (length b)))))
+
+abbrev pub ch_has_suite : Bool → Bool → Bool → Bool
+ch_has_suite a b c = or2 a (or2 b c)
+
+abbrev pub is_ext_err_code : ℕ → Bool
+is_ext_err_code code = or2 (eqb code 1) (eqb code 2)
+
+abbrev pub ch_hdr_ok : List ℕ → Bool
+ch_hdr_ok b =
+    cond (ltb (length b) 40) false
+         (cond (ltb (length b) (get_or b 34 0 + 37)) false
+               (cond (ltb (length b) (get_or b 34 0 + 37 + rd16 b (get_or b 34 0 + 35))) false
+                     (eqb ((rd16 b (get_or b 34 0 + 35)) % 2) 0)))
