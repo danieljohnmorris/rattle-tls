@@ -1,6 +1,6 @@
 [seed]
 name = "rattle_tls_sig"
-version = "0.5.8"
+version = "0.5.9"
 edition = "2026"
 kind = "lib"
 description = "Canonical DER ECDSA P-256/P-384 and RSA-PKCS#1/PSS signature verification in Rattle."
@@ -13,3 +13,6 @@ rattle = "0.1.0"
 
 [dependencies]
 rattle_tls_crypto = "^0.5.0"
+
+[policy]
+level = "proved"

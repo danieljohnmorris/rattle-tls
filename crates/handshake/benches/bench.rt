@@ -1,0 +1,27 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+use rattle_tls_handshake::{X509Error, x509_err_to_alert};
+use std::time::Instant;
+
+#[partial]
+fn main() {
+    let iters: u64 = 200_000;
+    let errs = [
+        X509Error::UnknownIssuer,
+        X509Error::ExpiredOrNotYetValid,
+        X509Error::MalformedCert,
+        X509Error::BadSignature,
+    ];
+    let t0 = Instant::now();
+    let mut acc: u64 = 0;
+    let mut i: u64 = 0;
+    while i < iters {
+        acc = acc.wrapping_add(x509_err_to_alert(errs[(i as usize) & 3]) as u64);
+        i += 1;
+    }
+    let dt = t0.elapsed().as_nanos() as u64;
+    assert!(acc > 0);
+    let ns = dt / iters;
+    println!("BENCH tls13_handshake_x509_alert_map {}", if ns == 0 { 1 } else { ns });
+}

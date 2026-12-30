@@ -1,0 +1,9 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from Rattle.rattle_tls_x509.types use verify-X509Error, UnknownIssuer, ExpiredOrNotYetValid
+
+abbrev pub x509_alert_code : verify-X509Error → ℕ
+x509_alert_code UnknownIssuer = 48
+x509_alert_code ExpiredOrNotYetValid = 45
+x509_alert_code _ = 42

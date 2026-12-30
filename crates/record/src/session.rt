@@ -286,7 +286,10 @@ pub fn derive_handshake_entropy(os_entropy: Option<[u8; 32]>, seed: u64, domain:
     }
 }
 
-pub fn alpn_name(code: u8) -> Option<&'static str> {
+#[total]
+pub fn alpn_name(code: u8) -> Option<&'static str>
+    ensures exact { elim result [ Some s ↦ specs.alpn_name_spec code ≡ Some s.now | None ↦ specs.alpn_name_spec code ≡ None ] }
+{
     if code == ALPN_H2 { Some("h2") }
     else if code == ALPN_HTTP11 { Some("http/1.1") }
     else { None }
@@ -379,23 +382,25 @@ impl ClientConfig {
         }
     }
 
-    pub fn with_os_random(mut self) -> ClientConfig { self.use_os_random = true; self }
-    pub fn with_entropy_seed(mut self, seed: u64) -> ClientConfig { self.entropy_seed = seed; self.use_os_random = false; self }
-    pub fn with_now_unix(mut self, now_unix: u64) -> ClientConfig { self.now_unix_override = Some(now_unix); self }
-    pub fn with_alpn_mask(mut self, mask: u8) -> ClientConfig { self.alpn_mask = mask & 3; self }
-    pub fn with_alpn_h2(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
-    pub fn with_alpn_h2_only(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_H2; self }
-    pub fn with_alpn_http11(mut self) -> ClientConfig { self.alpn_mask = ALPN_MASK_HTTP11; self }
-    pub fn with_cipher_aes128_only(mut self) -> ClientConfig { self.offer_aes128 = true; self.offer_aes256 = false; self.offer_chacha = false; self }
-    pub fn with_cipher_aes256_only(mut self) -> ClientConfig { self.offer_aes128 = false; self.offer_aes256 = true; self.offer_chacha = false; self }
-    pub fn with_cipher_chacha_only(mut self) -> ClientConfig { self.offer_aes128 = false; self.offer_aes256 = false; self.offer_chacha = true; self }
-    pub fn with_pq_hybrid(mut self, yes: bool) -> ClientConfig { self.offer_pq_hybrid = yes; self }
-    pub fn with_prefer_p256_share(mut self, yes: bool) -> ClientConfig { self.prefer_p256_share = yes; self }
-    pub fn with_resumption_ticket(mut self, ticket: SessionTicket) -> ClientConfig { self.resumption_ticket = Some(ticket); self }
-    pub fn with_cert_verifier(mut self, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig {
+    #[total] pub fn with_os_random(mut self) -> ClientConfig ensures { result.use_os_random ≡ true } { self.use_os_random = true; self }
+    #[total] pub fn with_entropy_seed(mut self, seed: u64) -> ClientConfig ensures { (result.entropy_seed ≡ seed) × (result.use_os_random ≡ false) } { self.entropy_seed = seed; self.use_os_random = false; self }
+    #[total] pub fn with_now_unix(mut self, now_unix: u64) -> ClientConfig ensures { result.now_unix_override ≡ Some now_unix } { self.now_unix_override = Some(now_unix); self }
+    #[total] pub fn with_alpn_mask(mut self, mask: u8) -> ClientConfig ensures { result.alpn_mask ≡ mask % 4 } { self.alpn_mask = mask % 4; self }
+    #[total] pub fn with_alpn_h2(mut self) -> ClientConfig ensures { result.alpn_mask ≡ 3 } { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
+    #[total] pub fn with_alpn_h2_only(mut self) -> ClientConfig ensures { result.alpn_mask ≡ 2 } { self.alpn_mask = ALPN_MASK_H2; self }
+    #[total] pub fn with_alpn_http11(mut self) -> ClientConfig ensures { result.alpn_mask ≡ 1 } { self.alpn_mask = ALPN_MASK_HTTP11; self }
+    #[total] pub fn with_cipher_aes128_only(mut self) -> ClientConfig ensures { (result.offer_aes128 ≡ true) × (result.offer_aes256 ≡ false) × (result.offer_chacha ≡ false) } { self.offer_aes128 = true; self.offer_aes256 = false; self.offer_chacha = false; self }
+    #[total] pub fn with_cipher_aes256_only(mut self) -> ClientConfig ensures { (result.offer_aes128 ≡ false) × (result.offer_aes256 ≡ true) × (result.offer_chacha ≡ false) } { self.offer_aes128 = false; self.offer_aes256 = true; self.offer_chacha = false; self }
+    #[total] pub fn with_cipher_chacha_only(mut self) -> ClientConfig ensures { (result.offer_aes128 ≡ false) × (result.offer_aes256 ≡ false) × (result.offer_chacha ≡ true) } { self.offer_aes128 = false; self.offer_aes256 = false; self.offer_chacha = true; self }
+    #[total] pub fn with_pq_hybrid(mut self, yes: bool) -> ClientConfig ensures { result.offer_pq_hybrid ≡ yes } { self.offer_pq_hybrid = yes; self }
+    #[total] pub fn with_prefer_p256_share(mut self, yes: bool) -> ClientConfig ensures { result.prefer_p256_share ≡ yes } { self.prefer_p256_share = yes; self }
+    #[total] pub fn with_resumption_ticket(mut self, ticket: SessionTicket) -> ClientConfig ensures { result.resumption_ticket ≡ Some ticket } { self.resumption_ticket = Some(ticket); self }
+    #[partial] pub fn with_cert_verifier(mut self, verifier: Arc<dyn ServerCertVerifier>) -> ClientConfig ensures { result.dangerous_skip_cert_verify ≡ false } {
         self.cert_verifier = Some(verifier); self.dangerous_skip_cert_verify = false; self
     }
-    pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ClientConfig {
+    #[total] pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ClientConfig
+        ensures { (result.offer_aes128 ≡ provider.now.offer_aes128) × (result.offer_aes256 ≡ provider.now.offer_aes256) × (result.offer_chacha ≡ provider.now.offer_chacha) × (result.offer_pq_hybrid ≡ provider.now.offer_pq_hybrid) }
+    {
         self.offer_aes128 = provider.offer_aes128;
         self.offer_aes256 = provider.offer_aes256;
         self.offer_chacha = provider.offer_chacha;
@@ -527,23 +532,28 @@ impl ServerConfig {
         Err(TlsError::X509(X509Error::MalformedCert))
     }
 
-    pub fn with_alpn_mask(mut self, mask: u8) -> ServerConfig { self.alpn_mask = mask & 3; self }
-    pub fn with_alpn_h2(mut self) -> ServerConfig { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
-    pub fn with_prefer_aes128(mut self, yes: bool) -> ServerConfig {
+    #[total] pub fn with_alpn_mask(mut self, mask: u8) -> ServerConfig ensures { result.alpn_mask ≡ mask % 4 } { self.alpn_mask = mask % 4; self }
+    #[total] pub fn with_alpn_h2(mut self) -> ServerConfig ensures { result.alpn_mask ≡ 3 } { self.alpn_mask = ALPN_MASK_H2_HTTP11; self }
+    #[total] pub fn with_prefer_aes128(mut self, yes: bool) -> ServerConfig ensures { (yes ≡ true → result.preferred_cipher ≡ 4865) × (yes ≡ false → result.preferred_cipher ≡ 4867) } {
         self.preferred_cipher = if yes { CIPHER_AES_128_GCM_SHA256 } else { CIPHER_CHACHA20_POLY1305_SHA256 };
         self
     }
-    pub fn with_preferred_cipher(mut self, cipher: u16) -> ServerConfig { self.preferred_cipher = cipher; self }
-    pub fn with_pq_hybrid(mut self, yes: bool) -> ServerConfig { self.allow_pq_hybrid = yes; self }
-    pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ServerConfig {
+    #[total] pub fn with_preferred_cipher(mut self, cipher: u16) -> ServerConfig ensures { result.preferred_cipher ≡ cipher } { self.preferred_cipher = cipher; self }
+    #[total] pub fn with_pq_hybrid(mut self, yes: bool) -> ServerConfig ensures { result.allow_pq_hybrid ≡ yes } { self.allow_pq_hybrid = yes; self }
+    #[total] pub fn with_crypto_provider(mut self, provider: &CryptoProvider) -> ServerConfig
+        ensures { (result.preferred_cipher ≡ provider.now.preferred_cipher) × (result.allow_pq_hybrid ≡ provider.now.offer_pq_hybrid) }
+    {
         self.preferred_cipher = provider.preferred_cipher;
         self.allow_pq_hybrid = provider.offer_pq_hybrid;
         self
     }
-    pub fn with_client_ca_roots(mut self, store: RootCertStore) -> ServerConfig { self.client_ca_roots = Some(store); self }
-    pub fn with_require_p256_hrr(mut self, yes: bool) -> ServerConfig { self.require_p256_hrr = yes; self }
-    pub fn with_ticket_key(mut self, key: [u8; 32]) -> ServerConfig { self.ticket_key = Some(key); self }
-    pub fn with_now_unix(mut self, now_unix: u64) -> ServerConfig { self.now_unix_override = Some(now_unix); self }
+    #[total] pub fn with_client_ca_roots(mut self, store: RootCertStore) -> ServerConfig ensures { result.client_ca_roots ≡ Some store } { self.client_ca_roots = Some(store); self }
+    #[total] pub fn with_require_p256_hrr(mut self, yes: bool) -> ServerConfig ensures { result.require_p256_hrr ≡ yes } { self.require_p256_hrr = yes; self }
+    #[total] pub fn with_ticket_key(mut self, key: [u8; 32]) -> ServerConfig ensures { result.ticket_key ≡ Some key } { self.ticket_key = Some(key); self }
+    #[total] pub fn with_now_unix(mut self, now_unix: u64) -> ServerConfig ensures { result.now_unix_override ≡ Some now_unix } { self.now_unix_override = Some(now_unix); self }
 }
 
-pub fn alpn_none_const() -> u8 { ALPN_NONE }
+#[total]
+pub fn alpn_none_const() -> u8
+    ensures exact { result ≡ 0 }
+{ ALPN_NONE }

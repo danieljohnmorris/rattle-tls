@@ -10,9 +10,20 @@ pub struct BigUint {
 }
 
 impl BigUint {
-    pub fn zero() -> BigUint { BigUint { limbs: Vec::new() } }
-    pub fn one() -> BigUint { BigUint { limbs: vec![1u32] } }
-    pub fn is_zero(&self) -> bool { self.limbs.is_empty() }
+    #[total]
+    pub fn zero() -> BigUint
+        ensures exact { result.limbs ≡ [] }
+    { BigUint { limbs: Vec::new() } }
+
+    #[total]
+    pub fn one() -> BigUint
+        ensures exact { result.limbs ≡ 1 ∷ [] }
+    { BigUint { limbs: vec![1u32] } }
+
+    #[total]
+    pub fn is_zero(&self) -> bool
+        ensures exact { result ≡ eqb (length self.now.limbs) 0 }
+    { self.limbs.is_empty() }
 
     #[partial]
     pub fn trim(&mut self) {
@@ -237,7 +248,10 @@ impl MontCtx {
     }
 
     pub fn zero_mont(&self) -> Vec<u32> { pad_limbs(&[], self.k) }
-    pub fn one_mont(&self) -> Vec<u32> { self.r_mod.clone() }
+    #[total]
+    pub fn one_mont(&self) -> Vec<u32>
+        ensures exact { result ≡ self.now.r_mod }
+    { self.r_mod.clone() }
 
     #[partial]
     pub fn is_zero_mont(&self, a: &[u32]) -> bool {

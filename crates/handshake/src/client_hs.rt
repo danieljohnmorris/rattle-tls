@@ -86,7 +86,10 @@ pub(crate) async fn send_fatal_alert<S: AsyncWrite>(stream: &pin mut S, cipher: 
     }
 }
 
-pub(crate) fn x509_err_to_alert(e: X509Error) -> u8 {
+#[total]
+pub fn x509_err_to_alert(e: X509Error) -> u8
+    ensures exact { result ≡ specs.x509_alert_code e }
+{
     match e {
         X509Error::UnknownIssuer => ALERT_UNKNOWN_CA,
         X509Error::ExpiredOrNotYetValid => ALERT_CERTIFICATE_EXPIRED,
