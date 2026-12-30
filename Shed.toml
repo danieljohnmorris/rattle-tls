@@ -1,5 +1,5 @@
 [package]
 id = "danieljohnmorris/rattle-tls"
-version = "0.5.10"
+version = "0.5.11"
 license = "Apache-2.0"
 bazel_target = "//crates/core:rattle_tls_core"
