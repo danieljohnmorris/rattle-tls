@@ -841,6 +841,13 @@
   },
   {
     "kind": "api",
+    "title": "rattle_tls_handshake::x509_err_to_alert",
+    "meta": "fn in crates/handshake/src/client_hs.rt",
+    "href": "api.html#rattle-tls-handshake-x509-err-to-alert",
+    "text": "pub fn x509_err_to_alert(e: X509Error) -> u8 "
+  },
+  {
+    "kind": "api",
     "title": "rattle_tls_handshake::run_client_handshake",
     "meta": "fn in crates/handshake/src/client_hs.rt",
     "href": "api.html#rattle-tls-handshake-run-client-handshake",
