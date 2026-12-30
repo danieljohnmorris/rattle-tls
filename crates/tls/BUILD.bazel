@@ -2,9 +2,6 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "rattle_tls",
-    srcs = glob(["src/**/*.rt"]),
-    crate_root = "src/lib.rt",
-    visibility = ["//visibility:public"],
     deps = [
         "//crates/aes:rattle_tls_aes",
         "//crates/core:rattle_tls_core",
@@ -18,5 +15,7 @@ rattle_library(
         "//crates/wire:rattle_tls_wire",
         "//crates/x509:rattle_tls_x509",
         "@rattle_async//crates/core:rattle_async_core",
+        "@rattle//library/std",
     ],
+    visibility = ["//visibility:public"],
 )
