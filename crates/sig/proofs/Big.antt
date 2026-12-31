@@ -1,0 +1,427 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- BigUint, on limbs without a 0 at the top.
+from RattleGenerated.Prelude use ThisTarget
+mod Big ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, List, [], Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, drop, take, true, false, Bool
+from native.List use get_elem?, get_or, set, get_or-take, length-take, length-set, length-append, get_or-append_right
+from native.List use length-drop, drop-drop, drop-length, get_or-drop
+from native.Nat use le_refl, mul-le-mul_right, pow-suc, pow-le-pow_right, lt_of_lt_of_le, div-eq_of_lt, mod-lt, mod-eq_of_lt, mod-eq-sub-mod, div-add-mod', add-mul-mod_self_right, div-div-eq-div-mul
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.rattle_tls_sig.crate.needs use
+    bigint-impl-BigUint-trim-loop-self-preserved-goal, bigint-impl-BigUint-trim-returns-goal,
+    bigint-impl-BigUint-shl1_add_bit-loop-i-init-goal, bigint-impl-BigUint-shl1_add_bit-loop-i-preserved-goal,
+    bigint-impl-BigUint-shl1_add_bit-returns-goal, bigint-impl-BigUint-shl1_add_bit-returns-clause-trim-goal
+from Rattle.rattle_tls_sig.crate.needs use
+    bigint-impl-BigUint-sub_u-loop-i-init-goal, bigint-impl-BigUint-sub_u-loop-i-preserved-goal, bigint-impl-BigUint-sub_u-returns-goal,
+    bigint-impl-BigUint-cmp_u-returns-then-len-len-goal, bigint-impl-BigUint-cmp_u-returns-then-len-len-2-goal,
+    bigint-impl-BigUint-cmp_u-returns-then-deref-deref-goal, bigint-impl-BigUint-cmp_u-returns-then-deref-deref-2-goal,
+    bigint-impl-BigUint-cmp_u-loop-i-init-goal, bigint-impl-BigUint-cmp_u-loop-i-preserved-goal, bigint-impl-BigUint-cmp_u-returns-goal
+from Rattle.rattle_tls_sig.crate.needs use
+    bigint-impl-BigUint-bit_len-returns-then-is_empty-goal, bigint-impl-BigUint-bit_len-loop-top-init-goal,
+    bigint-impl-BigUint-bit_len-loop-top-preserved-goal, bigint-impl-BigUint-bit_len-returns-goal,
+    bigint-impl-BigUint-bit-returns-then-li-len-goal, bigint-impl-BigUint-bit-returns-goal,
+    bigint-impl-BigUint-from_be_bytes-loop-end-init-goal, bigint-impl-BigUint-from_be_bytes-loop-i-init-goal,
+    bigint-impl-BigUint-from_be_bytes-loop-i-preserved-goal, bigint-impl-BigUint-from_be_bytes-loop-end-preserved-goal,
+    bigint-impl-BigUint-rem_u-returns-then-is_zero-goal, bigint-impl-BigUint-rem_u-loop-i-init-goal,
+    bigint-impl-BigUint-rem_u-loop-i-preserved-goal
+from Rattle.rattle_tls_sig.crate.proofs.Numbers use limbs-of, low-write, low-same, low-top, weight-mono, shorter, and32, and1, or-low, two-pow, num-bit, num-high, num-bits, differ, be-zero, be-suc, be-after, be-split, be-take, bytes-is,
+   
+    elem-get, set-at, beyond, weight-zero, weight-suc, low-zero, low-suc, weight-pos, weight-is, low-ext, low-lt, low-mod,
+    low-beyond, low-num, low-all, limbs-app, low-app
+from Rattle.rattle_tls_sig.specs use weight, low, num, limbs, trimmed, be_from, be, order
+from RattleIntegers.Integer use negsuc, pos, ◌<ℤ◌
+
+-- A 0 at the top counts nothing.
+pub low-pop : (l : List ℕ) → 0 < length l → get_or l (length l - 1) 0 ≡ 0 → num (take (length l - 1) l) ≡ num l
+low-pop l p z =
+    let n = length l - 1 in
+    let e : length l ≡ suc n = grind (p) in
+    let t : length (take n l) ≡ n = grind (length-take n l) in
+    ap (λ x. low (take n l) x) t ∙ low-ext (take n l) l n (λ j c. grind (get_or-take n l j 0 c))
+      ∙ grind (low-suc l n, z, ap (λ x. low l x) e)
+
+pub bigint-impl-BigUint-trim-loop-self-preserved {𝓁} : bigint-impl-BigUint-trim-loop-self-preserved-goal {𝓁}
+bigint-impl-BigUint-trim-loop-self-preserved k =
+    let L = k.loop-self.self-limbs in
+    let v = elem-get k.deref.result.now k.saturating_sub-last.result k.element-value.value k.element-value.is in
+    let z : get_or L (length L - 1) 0 ≡ 0 = grind (v, k.if-deref-eq0.is, k.deref.ensures.value, k.saturating_sub-last.ensures.value, k.len.ensures.value) in
+    let p : 0 < length L = grind (k.loop-self-test.is, k.is_empty.ensures.value) in
+    grind (k.pop.ensures.rest, low-pop L p z, k.loop-self.invariant)
+
+pub bigint-impl-BigUint-trim-returns {𝓁} : bigint-impl-BigUint-trim-returns-goal {𝓁}
+bigint-impl-BigUint-trim-returns k =
+    let inv = k.loop-self.invariant in
+    elim k.after-loop-self.branch [
+      inl b ↦ elim b.not-then-last-len.branch [
+        inl c ↦ absurd (grind (c.if-last-len.is, b.saturating_sub-last.ensures.value, b.len.ensures.value, b.len-2.ensures.value, b.loop-self-test.is, k.is_empty.ensures.value))
+      | inr c ↦ (grind (k.end-self, inv), λ p. grind (k.end-self, elem-get c.deref.result.now b.saturating_sub-last.result c.element-value.value c.element-value.is, c.if-deref-eq0.is, c.deref.ensures.value, b.saturating_sub-last.ensures.value, b.len.ensures.value)) ]
+    | inr b ↦ (grind (k.end-self, inv), λ p. absurd (grind (k.end-self, p, b.loop-self-test.is, k.is_empty.ensures.value)))
+    ]
+
+pub bigint-impl-BigUint-shl1_add_bit-loop-i-init {𝓁} : bigint-impl-BigUint-shl1_add_bit-loop-i-init-goal {𝓁}
+bigint-impl-BigUint-shl1_add_bit-loop-i-init k =
+    let c : k.carry.result ≡ k.args.bit % 2 = k.carry.is ∙ and1 k.args.bit in
+    (grind, refl, grind (c), λ j h. refl, grind (c, low-zero k.args.self.old.limbs, weight-zero))
+
+pub bigint-impl-BigUint-shl1_add_bit-loop-i-preserved {𝓁} : bigint-impl-BigUint-shl1_add_bit-loop-i-preserved-goal {𝓁}
+bigint-impl-BigUint-shl1_add_bit-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let L = k.loop-i.self-limbs in
+    let A = k.args.self.old.limbs in
+    let x = k.element-value.value in
+    let v = k.v.result in
+    let c = k.loop-i.carry in
+    let l : i < length L = grind (k.loop-i-test.is, k.len.ensures.value) in
+    let gx : get_or A i 0 ≡ x = grind (elem-get k.deref.result.now i x k.element-value.is, k.deref.ensures.value, inv.3 i (grind)) in
+    let xs = k.ranges-value.value in
+    let vs : v ≡ x * 2 + c = grind (k.v.is, xs, or-low 1 x c inv.2) in
+    let N : k.borrow-deref_mut.new ≡ set L i (v % 4294967296) = grind (and32 v, k.end-value, k.deref_mut.ensures.before, k.deref_mut.ensures.after) in
+    let c' : bit_and (v / 2 ^ 32) 1 ≡ v / 4294967296 = and1 (v / 2 ^ 32) ∙ grind (vs, xs, inv.2) in
+    let s : k.saturating_add-i.result ≡ suc i = grind (k.saturating_add-i.ensures.value, l, k.len.range, k.len.ensures.value, k.target-width) in
+    let sp : v % 4294967296 + v / 4294967296 * 4294967296 ≡ x * 2 + c = grind (vs, xs, inv.2) in
+    let w = low-write L i (v % 4294967296) l in
+    (grind (s, N, l, length-set L i (v % 4294967296)), grind (N, inv.1, length-set L i (v % 4294967296)), grind (c', vs, xs, inv.2),
+     λ j h. grind (N, set-at L i j (v % 4294967296) l, inv.3 j (grind (h, s)), h, s),
+     rw (N, s, c') (grind (w, inv.4, low-suc A i, gx, ap (λ y. y * weight i) sp, weight-suc i)))
+
+pub bigint-impl-BigUint-shl1_add_bit-returns {𝓁} : bigint-impl-BigUint-shl1_add_bit-returns-goal {𝓁}
+bigint-impl-BigUint-shl1_add_bit-returns k =
+    let inv = k.loop-i.invariant in
+    let L = k.loop-i.self-limbs in
+    let e : k.loop-i.i ≡ length L = grind (k.loop-i-test.is, k.len.ensures.value, inv.0) in
+    let v : num L + k.loop-i.carry * weight (length L) ≡ 2 * num k.args.self.old.limbs + k.args.bit % 2 = grind (inv.4, inv.1, e) in
+    elim k.if-carry-ne0.branch [
+      inl b ↦ grind (k.end-self, b.self-limbs-is, b.push.ensures.value, low-app L k.loop-i.carry, v)
+    | inr b ↦ grind (k.end-self, b.self-limbs-is, b.if-carry-ne0.is, v)
+    ]
+
+pub bigint-impl-BigUint-sub_u-loop-i-init {𝓁} : bigint-impl-BigUint-sub_u-loop-i-init-goal {𝓁}
+bigint-impl-BigUint-sub_u-loop-i-init k =
+    let o = k.with_capacity-out.ensures.value in
+    (grind, grind (o), grind, grind (o, low-zero k.args.o.now.limbs, low-zero k.args.self.now.limbs, low-zero []))
+
+pub bigint-impl-BigUint-sub_u-loop-i-preserved {𝓁} : bigint-impl-BigUint-sub_u-loop-i-preserved-goal {𝓁}
+bigint-impl-BigUint-sub_u-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let a = k.element-value.value in
+    let b = k.if-i-len.b in
+    let l : i < length A = grind (k.loop-i-test.is, k.len-2.ensures.value) in
+    let ga : get_or A i 0 ≡ a = grind (elem-get k.deref.result.now i a k.element-value.is, k.deref.ensures.value) in
+    let av = k.ranges-value.value in
+    let gb : (get_or O i 0 ≡ b) × (b < 4294967296) = elim k.if-i-len.branch [
+        inl c ↦ (grind (elem-get c.deref-then-i-len.result.now i c.element-value-2.value c.element-value-2.is, c.deref-then-i-len.ensures.value, c.b-is, c.b.is), grind (c.b-is, c.b.is, c.ranges-value-2.value))
+      | inr c ↦ (grind (beyond O i (grind (c.if-i-len.is, k.len-3.ensures.value)), c.b-is), grind (c.b-is)) ] in
+    let t : k.wrapping_add-sub.result ≡ b + k.loop-i.borrow = grind (k.wrapping_add-sub.ensures.value, gb.1, inv.2) in
+    let s : k.saturating_add-i.result ≡ suc i = grind (k.saturating_add-i.ensures.value, l, k.len-2.range, k.len-2.ensures.value, k.target-width) in
+    elim k.if-a-sub.branch [
+      inl c ↦
+        let d : bit_and (k.a.result - k.wrapping_add-sub.result) 4294967295 ≡ a - (b + k.loop-i.borrow) = and32 (k.a.result - k.wrapping_add-sub.result) ∙ grind (t, k.a.is, av) in
+        let n : k.if-a-sub.out ≡ k.loop-i.out ++ ((a - (b + k.loop-i.borrow)) ∷ []) = c.out-is ∙ c.push.ensures.value ∙ ap (λ x. k.loop-i.out ++ (x ∷ [])) d in
+        let g : b + k.loop-i.borrow ≤ a = grind (c.if-a-sub.is, t, k.a.is) in
+        (grind (s, l), rw (n, s) (grind (length-append k.loop-i.out ((a - (b + k.loop-i.borrow)) ∷ []), inv.1)), grind (c.borrow-is),
+         rw (n, s, c.borrow-is) (grind (low-app k.loop-i.out (a - (b + k.loop-i.borrow)), inv.1, inv.3, low-suc A i, low-suc O i, ga, gb.0, g)))
+    | inr c ↦
+        let e = 4294967296 + a - (b + k.loop-i.borrow) in
+        let g : a < b + k.loop-i.borrow = grind (c.if-a-sub.is, t, k.a.is) in
+        let p : c.wrapping_add.result ≡ 4294967296 + a = grind (c.wrapping_add.ensures.value, av, k.a.is) in
+        let q : c.wrapping_sub-diff.result ≡ e = grind (c.wrapping_sub-diff.ensures.exact, p, t, gb.1, inv.2) in
+        let d : bit_and c.wrapping_sub-diff.result 4294967295 ≡ e = and32 c.wrapping_sub-diff.result ∙ grind (q, g) in
+        let n : k.if-a-sub.out ≡ k.loop-i.out ++ (e ∷ []) = c.out-is ∙ c.push-else-a-sub.ensures.value ∙ ap (λ x. k.loop-i.out ++ (x ∷ [])) d in
+        let f : e + (b + k.loop-i.borrow) ≡ 4294967296 + a = grind (gb.1, inv.2) in
+        (grind (s, l), rw (n, s) (grind (length-append k.loop-i.out (e ∷ []), inv.1)), grind (c.borrow-is),
+         rw (n, s, c.borrow-is) (grind (low-app k.loop-i.out e, inv.1, inv.3, low-suc A i, low-suc O i, weight-suc i, ga, gb.0, ap (λ x. x * weight i) f, ap weight inv.1)))
+    ]
+
+pub bigint-impl-BigUint-shl1_add_bit-returns-clause-trim {𝓁} : bigint-impl-BigUint-shl1_add_bit-returns-clause-trim-goal {𝓁}
+bigint-impl-BigUint-shl1_add_bit-returns-clause-trim k = λ t.
+    let inv = k.loop-i.invariant in
+    let L = k.loop-i.self-limbs in
+    let A = k.args.self.old.limbs in
+    let e : k.loop-i.i ≡ length L = grind (k.loop-i-test.is, k.len.ensures.value, inv.0) in
+    elim k.if-carry-ne0.branch [
+      inl b ↦ λ p.
+        let n : k.args.self.new.limbs ≡ L ++ (k.loop-i.carry ∷ []) = grind (k.end-self, b.self-limbs-is, b.push.ensures.value) in
+        let l : length (L ++ (k.loop-i.carry ∷ [])) ≡ suc (length L) = grind (length-append L (k.loop-i.carry ∷ [])) in
+        rw n (grind (l, get_or-append_right L (k.loop-i.carry ∷ []) 0 (length L) (le_refl (length L)), b.if-carry-ne0.is))
+    | inr b ↦ λ p.
+        let n : k.args.self.new.limbs ≡ L = grind (k.end-self, b.self-limbs-is) in
+        let q : 0 < length L = grind (p, n) in
+        let m = length L - 1 in
+        let f : length L ≡ suc m = grind (q) in
+        let up = low-top A m (grind (t (grind (q, inv.1)), inv.1)) in
+        let v : low L (suc m) ≡ 2 * low A (suc m) + k.args.bit % 2 =
+          grind (inv.4, b.if-carry-ne0.is, ap (λ x. low L x) (e ∙ f), ap (λ x. low A x) (e ∙ f)) in
+        let lim : limbs L = limbs-of L k.ranges-loop-i.self-limbs-facts.1 in
+        let z : get_or L m 0 ≢ 0 = λ y. absurd (grind (low-suc L m, y, low-lt L m lim, v, up)) in
+        rw n (grind (z, f)) ]
+
+pub bigint-impl-BigUint-sub_u-returns {𝓁} : bigint-impl-BigUint-sub_u-returns-goal {𝓁}
+bigint-impl-BigUint-sub_u-returns k = λ h.
+    let inv = k.loop-i.invariant in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let n = length A in
+    let e : k.loop-i.i ≡ n = grind (k.loop-i-test.is, k.len-2.ensures.value, inv.0) in
+    let a = low-lt A n (limbs-of A k.ranges.self-limbs-facts.1) in
+    let o = low-all O n (limbs-of O k.ranges.o-limbs-facts.1) (grind (h, a)) in
+    let u = low-lt k.loop-i.out n (limbs-of k.loop-i.out k.ranges-loop-i.out-facts.1) in
+    grind (k.trim.ensures.value.0, inv, e, a, o, u, h)
+
+-- ---- cmp_u
+
+pub order-lt : (a b : ℕ) → a < b → order a b ≡ negsuc 0
+order-lt a b h = grind (h)
+
+pub order-gt : (a b : ℕ) → b < a → order a b ≡ pos 1
+order-gt a b h = grind (h)
+
+pub order-ge : (a b : ℕ) → b ≤ a → ¬ (order a b <ℤ pos 0)
+order-ge a b h =
+    let cases : (b < a) ⊎ (a ≡ b) = omega (h) in
+    elim cases [ inl l ↦ rw (order-gt a b l) grind | inr e ↦ rw e grind ]
+
+pub bigint-impl-BigUint-cmp_u-returns-then-len-len {𝓁} : bigint-impl-BigUint-cmp_u-returns-then-len-len-goal {𝓁}
+bigint-impl-BigUint-cmp_u-returns-then-len-len k = λ s t.
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    sym (order-lt (num A) (num O) (shorter A O (limbs-of A k.ranges.self-limbs-facts.1) t (grind (k.if-len-len.is, k.len.ensures.value, k.len-2.ensures.value))))
+
+pub bigint-impl-BigUint-cmp_u-returns-then-len-len-2 {𝓁} : bigint-impl-BigUint-cmp_u-returns-then-len-len-2-goal {𝓁}
+bigint-impl-BigUint-cmp_u-returns-then-len-len-2 k = λ s t.
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    sym (order-gt (num A) (num O) (shorter O A (limbs-of O k.ranges.o-limbs-facts.1) s (grind (k.if-len-len-2.is, k.len-3.ensures.value, k.len-4.ensures.value))))
+
+pub bigint-impl-BigUint-cmp_u-loop-i-init {𝓁} : bigint-impl-BigUint-cmp_u-loop-i-init-goal {𝓁}
+bigint-impl-BigUint-cmp_u-loop-i-init k =
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let e : length A ≡ length O = grind (k.if-len-len.is, k.len.ensures.value, k.len-2.ensures.value, k.if-len-len-2.is, k.len-3.ensures.value, k.len-4.ensures.value) in
+    let l = k.len-i.ensures.value in
+    (grind (l), e, λ j h. beyond A j (grind (h, l)) ∙ sym (beyond O j (grind (h, l, e))))
+
+pub bigint-impl-BigUint-cmp_u-returns-then-deref-deref {𝓁} : bigint-impl-BigUint-cmp_u-returns-then-deref-deref-goal {𝓁}
+bigint-impl-BigUint-cmp_u-returns-then-deref-deref k = λ s t.
+    let inv = k.loop-i.invariant in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let n = k.saturating_sub-i.result in
+    let f : k.loop-i.i ≡ suc n = grind (k.saturating_sub-i.ensures.value, k.loop-i-test.is) in
+    let x : get_or A n 0 ≡ k.element-value.value = grind (elem-get k.deref.result.now n k.element-value.value k.element-value.is, k.deref.ensures.value) in
+    let y : get_or O n 0 ≡ k.element-value-2.value = grind (elem-get k.deref-then-i-len.result.now n k.element-value-2.value k.element-value-2.is, k.deref-then-i-len.ensures.value) in
+    sym (order-lt (num A) (num O) (differ A O n (limbs-of A k.ranges.self-limbs-facts.1) inv.1 (grind (f, inv.0)) (grind (x, y, k.if-deref-deref.is)) (λ j h. inv.2 j (grind (h, f)))))
+
+pub bigint-impl-BigUint-cmp_u-returns-then-deref-deref-2 {𝓁} : bigint-impl-BigUint-cmp_u-returns-then-deref-deref-2-goal {𝓁}
+bigint-impl-BigUint-cmp_u-returns-then-deref-deref-2 k = λ s t.
+    let inv = k.loop-i.invariant in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let n = k.saturating_sub-i.result in
+    let f : k.loop-i.i ≡ suc n = grind (k.saturating_sub-i.ensures.value, k.loop-i-test.is) in
+    let x : get_or A n 0 ≡ k.element-value-3.value = grind (elem-get k.deref-then-i-len-2.result.now n k.element-value-3.value k.element-value-3.is, k.deref-then-i-len-2.ensures.value) in
+    let y : get_or O n 0 ≡ k.element-value-4.value = grind (elem-get k.deref-then-i-len-3.result.now n k.element-value-4.value k.element-value-4.is, k.deref-then-i-len-3.ensures.value) in
+    sym (order-gt (num A) (num O) (differ O A n (limbs-of O k.ranges.o-limbs-facts.1) (sym inv.1) (grind (f, inv.0, inv.1)) (grind (x, y, k.if-deref-deref-then-i-len.is)) (λ j h. sym (inv.2 j (grind (h, f))))))
+
+pub bigint-impl-BigUint-cmp_u-loop-i-preserved {𝓁} : bigint-impl-BigUint-cmp_u-loop-i-preserved-goal {𝓁}
+bigint-impl-BigUint-cmp_u-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let n = k.saturating_sub-i.result in
+    let f : k.loop-i.i ≡ suc n = grind (k.saturating_sub-i.ensures.value, k.loop-i-test.is) in
+    let q : get_or A n 0 ≡ get_or O n 0 = elim k.after-if-i-len.branch [
+        inl b ↦ grind (elem-get b.deref.result.now n b.element-value.value b.element-value.is, b.deref.ensures.value,
+          elem-get b.deref-then-i-len.result.now n b.element-value-2.value b.element-value-2.is, b.deref-then-i-len.ensures.value, b.if-deref-deref.is,
+          elem-get b.deref-then-i-len-2.result.now n b.element-value-3.value b.element-value-3.is, b.deref-then-i-len-2.ensures.value,
+          elem-get b.deref-then-i-len-3.result.now n b.element-value-4.value b.element-value-4.is, b.deref-then-i-len-3.ensures.value, b.if-deref-deref-then-i-len.is)
+      | inr b ↦ elim b.not-then-i-len.branch [
+          inl c ↦ absurd (grind (c.if-i-len.is, k.len-5.ensures.value, inv.0, f))
+        | inr c ↦ absurd (grind (c.if-i-len-then-i-len.is, c.len-then-i-len.ensures.value, inv.0, inv.1, f)) ] ] in
+    (grind (f, inv.0), inv.1, λ j h.
+      let cases : (j ≡ n) ⊎ (suc n ≤ j) = omega (h) in
+      elim cases [ inl e ↦ rw e q | inr l ↦ inv.2 j (grind (l, f)) ])
+
+pub bigint-impl-BigUint-cmp_u-returns {𝓁} : bigint-impl-BigUint-cmp_u-returns-goal {𝓁}
+bigint-impl-BigUint-cmp_u-returns k = λ s t.
+    let inv = k.loop-i.invariant in
+    let A = k.args.self.now.limbs in
+    let O = k.args.o.now.limbs in
+    let e : num A ≡ num O = low-ext A O (length A) (λ j h. inv.2 j (grind (k.loop-i-test.is))) ∙ ap (λ x. low O x) inv.1 in
+    grind (e)
+
+-- ---- bit and bit_len
+
+pub bigint-impl-BigUint-bit-returns-then-li-len {𝓁} : bigint-impl-BigUint-bit-returns-then-li-len-goal {𝓁}
+bigint-impl-BigUint-bit-returns-then-li-len k =
+    let A = k.args.self.now.limbs in
+    grind (num-high A k.args.idx (limbs-of A k.ranges.self-limbs-facts.1) (grind (k.if-li-len.is, k.li.is, k.len.ensures.value)))
+
+pub bigint-impl-BigUint-bit-returns {𝓁} : bigint-impl-BigUint-bit-returns-goal {𝓁}
+bigint-impl-BigUint-bit-returns k =
+    let A = k.args.self.now.limbs in
+    let i = k.args.idx in
+    let l : i / 32 < length A = grind (k.if-li-len.is, k.li.is, k.len.ensures.value) in
+    let x : get_or A (i / 32) 0 ≡ k.element-value.value = grind (elem-get k.deref.result.now k.li.result k.element-value.value k.element-value.is, k.deref.ensures.value, k.li.is) in
+    let r : k.wrapping_shr.result ≡ get_or A (i / 32) 0 / 2 ^ (i % 32) =
+      k.wrapping_shr.ensures.value ∙ ap₂ (λ y z. y / 2 ^ z) (sym x) (grind (k.sh.is)) in
+    and1 k.wrapping_shr.result ∙ ap (λ y. y % 2) r ∙ sym (num-bit A i (limbs-of A k.ranges.self-limbs-facts.1) l)
+
+pub bigint-impl-BigUint-bit_len-returns-then-is_empty {𝓁} : bigint-impl-BigUint-bit_len-returns-then-is_empty-goal {𝓁}
+bigint-impl-BigUint-bit_len-returns-then-is_empty k = λ h.
+    let e : length k.args.self.now.limbs ≡ 0 = grind (k.if-is_empty.is, k.is_empty.ensures.value) in
+    grind (ap (λ x. low k.args.self.now.limbs x) e, low-zero k.args.self.now.limbs)
+
+pub bigint-impl-BigUint-bit_len-loop-top-init {𝓁} : bigint-impl-BigUint-bit_len-loop-top-init-goal {𝓁}
+bigint-impl-BigUint-bit_len-loop-top-init k =
+    (0, grind, grind (k.ranges-top.top), grind, λ h.
+      grind (k.wrapping_mul-bits.ensures.value, h, k.saturating_sub-top_idx.ensures.value, k.len.ensures.value, k.target-width))
+
+pub bigint-impl-BigUint-bit_len-loop-top-preserved {𝓁} : bigint-impl-BigUint-bit_len-loop-top-preserved-goal {𝓁}
+bigint-impl-BigUint-bit_len-loop-top-preserved k =
+    let inv = k.loop-top.invariant in
+    let e = inv.0 in
+    let t = k.loop-top.top in
+    let c : e < 32 =
+      let cases : (e < 32) ⊎ (e ≡ 32) = omega (inv.1) in
+      elim cases [ inl l ↦ l | inr q ↦ absurd (grind (inv.2, ap (λ x. 2 ^ (32 - x)) q, k.loop-top-test.is)) ] in
+    let p : 2 ^ (32 - e) ≡ 2 ^ (32 - suc e) * 2 = ap (λ x. 2 ^ x) (omega (c)) ∙ pow-suc 2 (32 - suc e) in
+    let r : (t + 1) * 2 ^ e ≤ (t / 2 + 1) * 2 * 2 ^ e = mul-le-mul_right (2 ^ e) (omega) in
+    let q : (t / 2 + 1) * 2 ^ suc e ≡ (t / 2 + 1) * 2 * 2 ^ e = grind (pow-suc 2 e) in
+    (suc e, c, grind (k.top.is, inv.2, p), grind (k.top.is, inv.3, r, q), λ h.
+      grind (inv.4 h, h, inv.1, k.saturating_add-bits.ensures.value, k.saturating_sub-top_idx.ensures.value, k.len.ensures.value, k.target-width))
+
+pub bigint-impl-BigUint-bit_len-returns {𝓁} : bigint-impl-BigUint-bit_len-returns-goal {𝓁}
+bigint-impl-BigUint-bit_len-returns k = λ h.
+    let inv = k.loop-top.invariant in
+    let A = k.args.self.now.limbs in
+    let n = k.saturating_sub-top_idx.result in
+    let e : length A ≡ suc n = grind (k.saturating_sub-top_idx.ensures.value, k.len.ensures.value, k.if-is_empty.is, k.is_empty.ensures.value) in
+    let x : get_or A n 0 ≡ k.element-value.value = grind (elem-get k.deref-top.result.now n k.element-value.value k.element-value.is, k.deref-top.ensures.value) in
+    let b = num-bits A n inv.0 (limbs-of A k.ranges.self-limbs-facts.1) e (grind (x, inv.3, k.loop-top-test.is)) in
+    rw (inv.4 h) b
+
+-- ---- from_be_bytes
+
+pub bigint-impl-BigUint-from_be_bytes-loop-end-init {𝓁} : bigint-impl-BigUint-from_be_bytes-loop-end-init-goal {𝓁}
+bigint-impl-BigUint-from_be_bytes-loop-end-init k =
+    let l = k.len-end.ensures.value in
+    let o = k.with_capacity-limbs.ensures.value in
+    let d : drop k.len-end.result k.args.b.now ≡ [] = ap (λ n. drop n k.args.b.now) l ∙ drop-length k.args.b.now in
+    (grind (l), grind (o, low-zero [], ap (λ x. be_from 0 x) d, be-zero 0), λ h. grind (o, l))
+
+pub bigint-impl-BigUint-from_be_bytes-loop-i-init {𝓁} : bigint-impl-BigUint-from_be_bytes-loop-i-init-goal {𝓁}
+bigint-impl-BigUint-from_be_bytes-loop-i-init k =
+    let s = k.saturating_sub-start.ensures.value in
+    let z : k.saturating_sub-start.result - k.saturating_sub-start.result ≡ 0 = grind in
+    (grind, grind (s), grind (s), k.loop-end.invariant.0,
+     rw z (grind (be-zero 0)), rw z grind)
+
+pub bigint-impl-BigUint-from_be_bytes-loop-i-preserved {𝓁} : bigint-impl-BigUint-from_be_bytes-loop-i-preserved-goal {𝓁}
+bigint-impl-BigUint-from_be_bytes-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let B = k.args.b.now in
+    let st = k.saturating_sub-start.result in
+    let n = k.loop-i.i - st in
+    let x = k.element-b.value in
+    let w = k.loop-i.w in
+    let s : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (k.saturating_add-i.ensures.value, k.if-i-end.is, inv, k.len.range, k.len.ensures.value, k.target-width) in
+    let m : suc k.loop-i.i - st ≡ suc n = grind (inv.0) in
+    let xb : x < 256 = k.ranges-b.value in
+    let few : n ≤ 3 = grind (inv.2, inv.0, k.if-i-end.is) in
+    let lim : w < 16777216 = lt_of_lt_of_le inv.5 (pow-le-pow_right (grind) few) in
+    let v : k.w.result ≡ w * 256 + x = grind (k.w.is, or-low 8 w x xb, lim) in
+    let g : get_or (drop st B) n 0 ≡ x = get_or-drop st B n 0 ∙ ap (λ y. get_or B y 0) (grind (inv.0)) ∙ elem-get B k.loop-i.i x k.element-b.is in
+    let l : n < length (drop st B) = grind (length-drop st B, inv, k.if-i-end.is) in
+    let p : suc w * 256 ≤ 256 ^ n * 256 = mul-le-mul_right 256 inv.5 in
+    (grind (s, inv.0), grind (s, k.if-i-end.is), inv.2, inv.3,
+     rw (s, m) (v ∙ ap₂ (λ y z. y * 256 + z) inv.4 (sym g) ∙ sym (be-take n (drop st B) 0 l)),
+     rw (s, m) (grind (v, xb, p, pow-suc 256 n)))
+
+pub bigint-impl-BigUint-from_be_bytes-loop-end-preserved {𝓁} : bigint-impl-BigUint-from_be_bytes-loop-end-preserved-goal {𝓁}
+bigint-impl-BigUint-from_be_bytes-loop-end-preserved k =
+    let inv = k.loop-end.invariant in
+    let iv = k.loop-i.invariant in
+    let B = k.args.b.now in
+    let L = k.loop-end.limbs in
+    let e = k.loop-end.end in
+    let st = k.saturating_sub-start.result in
+    let s = k.saturating_sub-start.ensures.value in
+    let i : k.loop-i.i ≡ e = elim k.not-then-i-end.branch [
+        inl b ↦ grind (b.if-i-end.is, iv.1)
+      | inr b ↦ absurd (grind (b.if-i-end.is, b.if-i-len.is, b.len-then-i-end.ensures.value, inv.0)) ] in
+    let n : k.borrow-push.new ≡ L ++ (k.loop-i.w ∷ []) = k.push.ensures.value in
+    let four : 4 * length L + e ≡ length B = inv.2 k.loop-end-test.is in
+    let q8 : 32 * length L ≡ 8 * length (drop e B) = grind (four, length-drop e B) in
+    let wt : weight (length L) ≡ 256 ^ length (drop e B) =
+      weight-is (length L) ∙ ap (λ x. 2 ^ x) q8 ∙ bytes-is (length (drop e B)) in
+    let dd : drop (e - st) (drop st B) ≡ drop e B = drop-drop (e - st) st B ∙ ap (λ x. drop x B) (grind (s)) in
+    let w : k.loop-i.w ≡ be (take (e - st) (drop st B)) = iv.4 ∙ ap (λ x. be (take (x - st) (drop st B))) i in
+    let sp : be (drop st B) ≡ k.loop-i.w * 256 ^ length (drop e B) + be (drop e B) =
+      be-split (e - st) (drop st B) 0 ∙ ap₂ be_from (sym w) dd ∙ be-after (drop e B) k.loop-i.w in
+    (grind (s, inv.0),
+     rw n (low-app L k.loop-i.w ∙ grind (inv.1, sp, ap (λ x. k.loop-i.w * x) wt)),
+     λ h. rw n (grind (length-append L (k.loop-i.w ∷ []), four, s, h)))
+
+-- ---- rem_u
+
+pub bigint-impl-BigUint-rem_u-returns-then-is_zero {𝓁} : bigint-impl-BigUint-rem_u-returns-then-is_zero-goal {𝓁}
+bigint-impl-BigUint-rem_u-returns-then-is_zero k = λ s t h p.
+    let M = k.args.m.now.limbs in
+    let e : length M ≡ 0 = grind (k.if-is_zero.is, k.is_zero.ensures.exact) in
+    absurd (grind (p, ap (λ x. low M x) e, low-zero M))
+
+pub bigint-impl-BigUint-rem_u-loop-i-init {𝓁} : bigint-impl-BigUint-rem_u-loop-i-init-goal {𝓁}
+bigint-impl-BigUint-rem_u-loop-i-init k =
+    let z = k.zero-rem.ensures.exact in
+    (rw z grind, λ t p h. rw z (grind (low-zero [], div-eq_of_lt h)))
+
+-- One bit more from the top.
+pub mod-bit : (v m r b : ℕ) → 0 < m → r ≡ v % m → b < 2 → (2 * v + b) % m ≡ cond (ltb (2 * r + b) m) (2 * r + b) (2 * r + b - m)
+mod-bit v m r b p h c =
+    let l : r < m = grind (h, mod-lt v p) in
+    let d = div-add-mod' v m in
+    let e : 2 * v + b ≡ (2 * r + b) + (2 * (v / m)) * m = grind (d, h) in
+    let f = ap (λ x. x % m) e ∙ add-mul-mod_self_right (2 * r + b) (2 * (v / m)) m in
+    let cases : (2 * r + b < m) ⊎ (m ≤ 2 * r + b) = omega in
+    elim cases [
+      inl y ↦ grind (f, mod-eq_of_lt y, y)
+    | inr y ↦
+        let u : 2 * r + b - m < m = omega (l, c, y) in
+        grind (f, mod-eq-sub-mod y, mod-eq_of_lt u, y)
+    ]
+
+pub bigint-impl-BigUint-rem_u-loop-i-preserved {𝓁} : bigint-impl-BigUint-rem_u-loop-i-preserved-goal {𝓁}
+bigint-impl-BigUint-rem_u-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let R = k.borrow-shl1_add_bit.new.limbs in
+    let M = k.args.m.now.limbs in
+    let V = num k.args.self.now.limbs in
+    let j = k.saturating_sub-i.result in
+    let tr : trimmed R = k.shl1_add_bit.ensures.trim inv.0 in
+    let f : k.loop-i.i ≡ suc j = grind (k.saturating_sub-i.ensures.value, k.loop-i-test.is) in
+    let dv : V / 2 ^ suc j ≡ V / 2 ^ j / 2 = ap (λ x. V / x) (pow-suc 2 j) ∙ sym (div-div-eq-div-mul V (2 ^ j) 2) in
+    let tt : trimmed k.if-cmp_u-ge0.rem.limbs = elim k.if-cmp_u-ge0.branch [ inl b ↦ rw b.rem-is b.sub_u-rem.ensures.trim | inr b ↦ rw b.rem-is tr ] in
+    (tt, λ t p h.
+      let r : num k.loop-i.rem.limbs ≡ V / 2 ^ j / 2 % num M = inv.1 t p h ∙ ap (λ x. V / 2 ^ x % num M) f ∙ ap (λ x. x % num M) dv in
+      let q = V / 2 ^ j in
+      let b2 = k.bit.ensures.value in
+      let nr : num R ≡ 2 * num k.loop-i.rem.limbs + q % 2 = grind (k.shl1_add_bit.ensures.value, b2) in
+      let sp : 2 * (q / 2) + q % 2 ≡ q = omega in
+      let m = sym (ap (λ x. x % num M) sp) ∙ mod-bit (q / 2) (num M) (num k.loop-i.rem.limbs) (q % 2) p r (omega) in
+      let o = k.cmp_u-2.ensures.value tr t in
+      let cases : (num R < num M) ⊎ (num M ≤ num R) = omega in
+      elim k.if-cmp_u-ge0.branch [
+        inl b ↦ elim cases [
+          inl y ↦ absurd (grind (b.if-cmp_u-ge0.is, o, order-lt (num R) (num M) y))
+        | inr y ↦ rw b.rem-is (grind (b.sub_u-rem.ensures.value y, m, nr, y)) ]
+      | inr b ↦ elim cases [
+          inl y ↦ rw b.rem-is (grind (m, nr, y))
+        | inr y ↦ absurd (order-ge (num R) (num M) y (subst (λ x. x <ℤ pos 0) o b.if-cmp_u-ge0.is)) ] ])
+

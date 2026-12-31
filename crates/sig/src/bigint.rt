@@ -25,8 +25,10 @@ impl BigUint {
         ensures exact { result ≡ eqb (length self.now.limbs) 0 }
     { self.limbs.is_empty() }
 
-    #[partial]
-    pub fn trim(&mut self) {
+    #[total]
+    pub fn trim(&mut self)
+        ensures { (specs.num self.new.limbs ≡ specs.num self.old.limbs) × specs.trimmed self.new.limbs }
+    {
         while !self.limbs.is_empty() {
             let last = self.limbs.len().saturating_sub(1);
             if last < self.limbs.len() && self.limbs[last] == 0 {
@@ -37,8 +39,10 @@ impl BigUint {
         }
     }
 
-    #[partial]
-    pub fn from_be_bytes(b: &[u8]) -> BigUint {
+    #[total]
+    pub fn from_be_bytes(b: &[u8]) -> BigUint
+        ensures { (specs.num result.limbs ≡ specs.be b.now) × specs.trimmed result.limbs }
+    {
         let mut limbs: Vec<u32> = Vec::with_capacity(b.len().saturating_add(3) / 4);
         let mut end = b.len();
         while end > 0 {
@@ -78,8 +82,10 @@ impl BigUint {
         out
     }
 
-    #[partial]
-    pub fn bit_len(&self) -> usize {
+    #[total]
+    pub fn bit_len(&self) -> usize
+        ensures { length self.now.limbs < 2 ^ 26 → specs.num self.now.limbs < 2 ^ result }
+    {
         if self.limbs.is_empty() { return 0; }
         let top_idx = self.limbs.len().saturating_sub(1);
         if top_idx >= self.limbs.len() { return 0; }
@@ -92,15 +98,20 @@ impl BigUint {
         bits
     }
 
-    pub fn bit(&self, idx: usize) -> u32 {
+    #[total]
+    pub fn bit(&self, idx: usize) -> u32
+        ensures { result ≡ specs.num self.now.limbs / 2 ^ idx % 2 }
+    {
         let li = idx / 32;
         if li >= self.limbs.len() { return 0; }
         let sh = (idx % 32) as u32;
         (self.limbs[li].wrapping_shr(sh)) & 1
     }
 
-    #[partial]
-    pub fn cmp_u(&self, o: &BigUint) -> i32 {
+    #[total]
+    pub fn cmp_u(&self, o: &BigUint) -> i32
+        ensures { specs.trimmed self.now.limbs → specs.trimmed o.now.limbs → result ≡ specs.order (specs.num self.now.limbs) (specs.num o.now.limbs) }
+    {
         if self.limbs.len() < o.limbs.len() { return -1; }
         if self.limbs.len() > o.limbs.len() { return 1; }
         let mut i = self.limbs.len();
@@ -114,8 +125,11 @@ impl BigUint {
         0
     }
 
-    #[partial]
-    pub fn sub_u(&self, o: &BigUint) -> BigUint {
+    #[total]
+    pub fn sub_u(&self, o: &BigUint) -> BigUint
+        ensures { specs.num o.now.limbs ≤ specs.num self.now.limbs → specs.num result.limbs ≡ specs.num self.now.limbs - specs.num o.now.limbs }
+        ensures trim { specs.trimmed result.limbs }
+    {
         let mut out: Vec<u32> = Vec::with_capacity(self.limbs.len());
         let mut borrow: u64 = 0;
         let mut i: usize = 0;
@@ -138,8 +152,11 @@ impl BigUint {
         r
     }
 
-    #[partial]
-    pub fn shl1_add_bit(&mut self, bit: u32) {
+    #[total]
+    pub fn shl1_add_bit(&mut self, bit: u32)
+        ensures { specs.num self.new.limbs ≡ 2 * specs.num self.old.limbs + bit % 2 }
+        ensures trim { specs.trimmed self.old.limbs → specs.trimmed self.new.limbs }
+    {
         let mut carry = bit & 1;
         let mut i: usize = 0;
         while i < self.limbs.len() {
@@ -152,8 +169,11 @@ impl BigUint {
     }
 
     /// Exact remainder `self mod m` (assumes `!m.is_zero()`).
-    #[partial]
-    pub fn rem_u(&self, m: &BigUint) -> BigUint {
+    #[total]
+    pub fn rem_u(&self, m: &BigUint) -> BigUint
+        ensures { specs.trimmed self.now.limbs → specs.trimmed m.now.limbs → length self.now.limbs < 2 ^ 26 → 0 < specs.num m.now.limbs → specs.num result.limbs ≡ specs.num self.now.limbs % specs.num m.now.limbs }
+        ensures trim { specs.trimmed self.now.limbs → specs.trimmed result.limbs }
+    {
         if m.is_zero() { return BigUint::zero(); }
         if self.cmp_u(m) < 0 { return self.clone(); }
         let mut rem = BigUint::zero();

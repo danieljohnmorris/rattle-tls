@@ -1,0 +1,271 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Limbs, bytes, and powers mod m.
+from RattleGenerated.Prelude use ThisTarget
+mod Numbers ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and, bit_or
+from RattleGenerated.Prelude use
+    max, ◌⊎◌, ◌≢◌, List, [], Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, drop, take, true, false, Bool
+from native.List use get_elem?, get_or, set, get_or-set_same, get_or-set-ne, get_or-append, get_or-append_right, length-append
+from native.Bits use bit_and-two-pow-sub-one, bit_or_step, bit_or-zero
+from native.Nat use add-zero, mod-eq_of_lt, add-mul-mod_self_right, pow-add, div-div-eq-div-mul, add-mul-div_right, mul-le-mul_right, mul-le-mul, pow-suc, le_refl, div-add-mod', div-eq_of_lt
+from std.Path use ap, ap₂, sym, ◌∙◌
+from Rattle.rattle_tls_sig.specs use weight, low, num, limbs, trimmed, be_from, be
+
+pub elem-get : (l : List ℕ) (n v : ℕ) → get_elem? l n ≡ Some v → get_or l n 0 ≡ v
+elem-get [] n v h = absurd (grind (h))
+elem-get (x ∷ r) zero v h = grind (h)
+elem-get (x ∷ r) (suc n) v h = elem-get r n v (grind (h))
+
+pub set-at : (l : List ℕ) (i j v : ℕ) → i < length l → get_or (set l i v) j 0 ≡ cond (eqb i j) v (get_or l j 0)
+set-at l i j v h =
+    let cases : (i ≡ j) ⊎ (i ≢ j) = omega in
+    elim cases [
+      inl e ↦ grind (e, get_or-set_same l i v 0 h)
+    | inr n ↦ grind (n, get_or-set-ne l i j v 0 n)
+    ]
+
+pub beyond : (l : List ℕ) (j : ℕ) → length l ≤ j → get_or l j 0 ≡ 0
+beyond [] j h = grind
+beyond (x ∷ r) zero h = absurd (grind (h))
+beyond (x ∷ r) (suc j) h = grind (beyond r j (grind (h)))
+
+pub weight-zero : weight 0 ≡ 1
+unfolding Rattle.rattle_tls_sig.specs.weight
+weight-zero = refl
+
+pub weight-suc : (i : ℕ) → weight (suc i) ≡ weight i * 4294967296
+unfolding Rattle.rattle_tls_sig.specs.weight
+weight-suc i = refl
+
+pub low-zero : (l : List ℕ) → low l 0 ≡ 0
+unfolding Rattle.rattle_tls_sig.specs.low
+low-zero l = refl
+
+pub low-suc : (l : List ℕ) (n : ℕ) → low l (suc n) ≡ low l n + get_or l n 0 * weight n
+unfolding Rattle.rattle_tls_sig.specs.low
+low-suc l n = refl
+
+pub weight-pos : (n : ℕ) → 1 ≤ weight n
+weight-pos zero = grind (weight-zero)
+weight-pos (suc n) = grind (weight-suc n, weight-pos n)
+
+pub weight-is : (n : ℕ) → weight n ≡ 2 ^ (32 * n)
+weight-is zero = grind (weight-zero)
+weight-is (suc n) =
+    let e : 32 * suc n ≡ 32 * n + 32 = grind in
+    weight-suc n ∙ ap (λ x. x * 4294967296) (weight-is n) ∙ sym (ap (λ x. 2 ^ x) e ∙ pow-add 2 (32 * n) 32)
+
+pub low-ext : (a b : List ℕ) (n : ℕ) → ((j : ℕ) → j < n → get_or a j 0 ≡ get_or b j 0) → low a n ≡ low b n
+low-ext a b zero h = grind (low-zero a, low-zero b)
+low-ext a b (suc n) h =
+    let r = low-ext a b n (λ j l. h j (grind (l))) in
+    grind (low-suc a n, low-suc b n, r, h n (grind))
+
+pub low-lt : (l : List ℕ) (n : ℕ) → limbs l → low l n < weight n
+low-lt l zero h = grind (low-zero l, weight-zero)
+low-lt l (suc n) h =
+    let r = low-lt l n h in
+    let t : suc (get_or l n 0) * weight n ≤ 4294967296 * weight n = mul-le-mul_right (weight n) (h n) in
+    grind (low-suc l n, weight-suc n, r, t)
+
+-- The limbs from n on are a multiple of weight n.
+pub low-mod : (l : List ℕ) (n k : ℕ) → limbs l → low l (n + k) % weight n ≡ low l n
+low-mod l n zero h = ap (λ x. low l x % weight n) (add-zero n) ∙ mod-eq_of_lt (low-lt l n h)
+low-mod l n (suc k) h =
+    let e : n + suc k ≡ suc (n + k) = grind in
+    let w : weight (n + k) ≡ weight k * weight n =
+      weight-is (n + k) ∙ ap (λ x. 2 ^ x) (grind) ∙ pow-add 2 (32 * k) (32 * n) ∙ sym (ap₂ (λ x y. x * y) (weight-is k) (weight-is n)) in
+    let s : low l (suc (n + k)) ≡ low l (n + k) + (get_or l (n + k) 0 * weight k) * weight n = grind (low-suc l (n + k), w) in
+    ap (λ x. low l x % weight n) e ∙ ap (λ x. x % weight n) s
+      ∙ add-mul-mod_self_right (low l (n + k)) (get_or l (n + k) 0 * weight k) (weight n) ∙ low-mod l n k h
+
+pub low-beyond : (l : List ℕ) (k : ℕ) → low l (length l + k) ≡ num l
+low-beyond l zero = grind
+low-beyond l (suc k) = grind (low-suc l (length l + k), beyond l (length l + k) (grind), low-beyond l k)
+
+pub low-num : (l : List ℕ) (n : ℕ) → length l ≤ n → low l n ≡ num l
+low-num l n h = ap (λ x. low l x) (grind (h)) ∙ low-beyond l (n - length l)
+
+-- A number that fits below weight n is all in the lowest n limbs.
+pub low-all : (l : List ℕ) (n : ℕ) → limbs l → num l < weight n → low l n ≡ num l
+low-all l n h s =
+    let cases : (length l ≤ n) ⊎ (n < length l) = omega in
+    elim cases [
+      inl c ↦ low-num l n c
+    | inr c ↦ sym (low-mod l n (length l - n) h) ∙ ap (λ x. low l x % weight n) (grind (c)) ∙ mod-eq_of_lt s
+    ]
+
+pub limbs-app : (l : List ℕ) (v : ℕ) → limbs l → v < 4294967296 → limbs (l ++ (v ∷ []))
+limbs-app l v h s i =
+    let cases : (i < length l) ⊎ ((i ≡ length l) ⊎ (length l < i)) = omega in
+    elim cases [
+      inl c ↦ grind (get_or-append l (v ∷ []) 0 i c, h i)
+    | inr d ↦ elim d [
+        inl e ↦ grind (get_or-append_right l (v ∷ []) 0 i (grind (e)), e, s)
+      | inr g ↦ grind (beyond (l ++ (v ∷ [])) i (grind (g, length-append l (v ∷ [])))) ]
+    ]
+
+pub low-app : (l : List ℕ) (v : ℕ) → num (l ++ (v ∷ [])) ≡ num l + v * weight (length l)
+low-app l v =
+    let e : length (l ++ (v ∷ [])) ≡ suc (length l) = grind (length-append l (v ∷ [])) in
+    let a = low-ext (l ++ (v ∷ [])) l (length l) (λ j c. get_or-append l (v ∷ []) 0 j c) in
+    let g : get_or (l ++ (v ∷ [])) (length l) 0 ≡ v = grind (get_or-append_right l (v ∷ []) 0 (length l) (grind)) in
+    ap (λ x. low (l ++ (v ∷ [])) x) e ∙ low-suc (l ++ (v ∷ [])) (length l) ∙ ap₂ (λ x y. x + y * weight (length l)) a g
+
+pub limbs-of : (l : List ℕ) → ((i v : ℕ) → get_elem? l i ≡ Some v → v < 4294967296) → limbs l
+limbs-of [] h i = grind
+limbs-of (x ∷ r) h zero = h 0 x refl
+limbs-of (x ∷ r) h (suc i) = limbs-of r (λ j v e. h (suc j) v e) i
+
+-- One limb more, at i.
+pub low-write : (l : List ℕ) (i v : ℕ) → i < length l → low (set l i v) (suc i) ≡ low l i + v * weight i
+low-write l i v h =
+    let a = low-ext (set l i v) l i (λ j c. grind (set-at l i j v h, c)) in
+    grind (low-suc (set l i v) i, a, set-at l i i v h)
+
+-- Equal from n on: the numbers differ as the lowest n limbs do.
+pub low-same : (a b : List ℕ) (n k : ℕ) → ((j : ℕ) → n ≤ j → get_or a j 0 ≡ get_or b j 0)
+    → low a (n + k) + low b n ≡ low b (n + k) + low a n
+low-same a b n zero h = grind
+low-same a b n (suc k) h =
+    let e : n + suc k ≡ suc (n + k) = grind in
+    grind (e, low-suc a (n + k), low-suc b (n + k), low-same a b n k h, h (n + k) (grind))
+
+-- A number whose top limb is not 0 is at least the weight of that limb.
+pub low-top : (l : List ℕ) (n : ℕ) → 0 < get_or l n 0 → weight n ≤ low l (suc n)
+low-top l n h =
+    let t = mul-le-mul_right (weight n) h in
+    grind (low-suc l n, t)
+
+pub weight-mono : (n k : ℕ) → weight n ≤ weight (n + k)
+weight-mono n zero = grind
+weight-mono n (suc k) =
+    let e : n + suc k ≡ suc (n + k) = grind in
+    grind (e, weight-suc (n + k), weight-mono n k)
+
+-- Fewer limbs, smaller number, if the longer one has no 0 at the top.
+pub shorter : (a b : List ℕ) → limbs a → trimmed b → length a < length b → num a < num b
+shorter a b ha hb h =
+    let n = length b - 1 in
+    let e : length b ≡ suc n = grind (h) in
+    let t = low-top b n (hb (grind (h))) in
+    let m = weight-mono (length a) (n - length a) in
+    let f : length a + (n - length a) ≡ n = grind (h) in
+    grind (low-lt a (length a) ha, t, m, f, ap (λ x. low b x) e)
+
+-- ---- Bits
+
+pub and32 : (n : ℕ) → bit_and n 4294967295 ≡ n % 4294967296
+and32 n = bit_and-two-pow-sub-one 32 n
+
+pub and1 : (n : ℕ) → bit_and n 1 ≡ n % 2
+and1 n = bit_and-two-pow-sub-one 1 n
+
+-- The bits from 2^k up and those below do not meet.
+pub or-low : (k y c : ℕ) → c < 2 ^ k → bit_or (y * 2 ^ k) c ≡ y * 2 ^ k + c
+or-low zero y c h =
+    let z : c ≡ 0 = grind (h) in
+    rw z (bit_or-zero (y * 2 ^ 0) ∙ grind)
+or-low (suc k) y c h =
+    let e : y * 2 ^ suc k ≡ (y * 2 ^ k) * 2 = grind in
+    let r = or-low k y (c / 2) (grind (h)) in
+    let d : (y * 2 ^ k) * 2 / 2 ≡ y * 2 ^ k = omega in
+    let b = bit_or_step ((y * 2 ^ k) * 2) c ∙ ap (λ x. bit_or x (c / 2) * 2 + max ((y * 2 ^ k) * 2 % 2) (c % 2)) d in
+    rw e (omega (b, r))
+
+pub two-pow : (k : ℕ) → 1 ≤ 2 ^ k
+two-pow zero = grind
+two-pow (suc k) = grind (two-pow k)
+
+-- Bit s of limb n, seen from above.
+pub digit : (q x s : ℕ) → s < 32 → (q * 4294967296 + x) / 2 ^ s % 2 ≡ x / 2 ^ s % 2
+digit q x s h =
+    let t = 31 - s in
+    let u : 32 ≡ suc t + s = omega (h) in
+    let e : 2 ^ 32 ≡ (2 ^ t * 2) * 2 ^ s = ap (λ n. 2 ^ n) u ∙ pow-add 2 (suc t) s ∙ ap (λ x. x * 2 ^ s) (pow-suc 2 t) in
+    let f : q * 4294967296 + x ≡ x + (q * 2 ^ t * 2) * 2 ^ s = grind (ap (λ n. q * n) e) in
+    let g = add-mul-div_right x (q * 2 ^ t * 2) (two-pow s) in
+    ap (λ n. n / 2 ^ s % 2) f ∙ ap (λ n. n % 2) g ∙ add-mul-mod_self_right (x / 2 ^ s) (q * 2 ^ t) 2
+
+pub num-div : (l : List ℕ) (n k : ℕ) → limbs l → low l (n + suc k) / weight n ≡ low l (n + suc k) / weight (suc n) * 4294967296 + get_or l n 0
+num-div l n k h =
+    let e : n + suc k ≡ suc n + k = grind in
+    let N = low l (n + suc k) in
+    let W = weight n in
+    let q = N / weight (suc n) in
+    let m : N % weight (suc n) ≡ low l n + get_or l n 0 * W = ap (λ x. low l x % weight (suc n)) e ∙ low-mod l (suc n) k h ∙ low-suc l n in
+    let d = div-add-mod' N (weight (suc n)) in
+    let s : N ≡ low l n + (q * 4294967296 + get_or l n 0) * W = grind (d, m, weight-suc n) in
+    ap (λ x. x / W) s ∙ add-mul-div_right (low l n) (q * 4294967296 + get_or l n 0) (weight-pos n)
+      ∙ grind (div-eq_of_lt (low-lt l n h))
+
+pub num-bit : (l : List ℕ) (i : ℕ) → limbs l → i / 32 < length l → num l / 2 ^ i % 2 ≡ get_or l (i / 32) 0 / 2 ^ (i % 32) % 2
+num-bit l i h c =
+    let n = i / 32 in
+    let s = i % 32 in
+    let e : length l ≡ n + suc (length l - n - 1) = grind (c) in
+    let u : i ≡ 32 * n + s = omega in
+    let p : 2 ^ i ≡ weight n * 2 ^ s = ap (λ x. 2 ^ x) u ∙ pow-add 2 (32 * n) s ∙ ap (λ x. x * 2 ^ s) (sym (weight-is n)) in
+    ap (λ x. num l / x % 2) p ∙ ap (λ x. x % 2) (sym (div-div-eq-div-mul (num l) (weight n) (2 ^ s)))
+      ∙ ap (λ x. x / 2 ^ s % 2) (ap (λ x. low l x / weight n) e ∙ num-div l n (length l - n - 1) h)
+      ∙ digit (low l (n + suc (length l - n - 1)) / weight (suc n)) (get_or l n 0) s (grind)
+
+pub num-high : (l : List ℕ) (i : ℕ) → limbs l → length l ≤ i / 32 → num l / 2 ^ i ≡ 0
+num-high l i h c =
+    let n = i / 32 in
+    let s = i % 32 in
+    let u : i ≡ 32 * n + s = omega in
+    let p : 2 ^ i ≡ weight n * 2 ^ s = ap (λ x. 2 ^ x) u ∙ pow-add 2 (32 * n) s ∙ ap (λ x. x * 2 ^ s) (sym (weight-is n)) in
+    let m = weight-mono (length l) (n - length l) in
+    let f : length l + (n - length l) ≡ n = grind (c) in
+    let t = mul-le-mul (le_refl (weight n)) (two-pow s) in
+    div-eq_of_lt (grind (low-lt l (length l) h, m, f, p, t))
+
+-- The number of limbs of l is n + 1: the bits of the top limb say how long it is.
+pub num-bits : (l : List ℕ) (n e : ℕ) → limbs l → length l ≡ suc n → get_or l n 0 < 2 ^ e → num l < 2 ^ (32 * n + e)
+num-bits l n e h c t =
+    let a = low-lt l n h in
+    let b = mul-le-mul_right (weight n) t in
+    grind (ap (λ x. low l x) c, low-suc l n, a, b, pow-add 2 (32 * n) e, weight-is n)
+
+-- ---- Comparing
+
+pub differ : (a b : List ℕ) (n : ℕ) → limbs a → length a ≡ length b → n < length a
+    → get_or a n 0 < get_or b n 0 → ((j : ℕ) → suc n ≤ j → get_or a j 0 ≡ get_or b j 0) → num a < num b
+differ a b n h c l d g =
+    let k = length a - suc n in
+    let e : length a ≡ suc n + k = grind (l) in
+    let t = mul-le-mul_right (weight n) d in
+    grind (low-same a b (suc n) k g, ap (λ x. low a x) e, ap (λ x. low b x) (sym c ∙ e), low-suc a n, low-suc b n, low-lt a n h, t)
+
+-- ---- Bytes
+
+pub be-zero : (a : ℕ) → be_from a [] ≡ a
+unfolding Rattle.rattle_tls_sig.specs.be_from
+be-zero a = refl
+
+pub be-suc : (a b : ℕ) (r : List ℕ) → be_from a (b ∷ r) ≡ be_from (a * 256 + b) r
+unfolding Rattle.rattle_tls_sig.specs.be_from
+be-suc a b r = refl
+
+pub be-after : (l : List ℕ) (a : ℕ) → be_from a l ≡ a * 256 ^ length l + be l
+be-after [] a = grind (be-zero a, be-zero 0)
+be-after (x ∷ r) a = grind (be-suc a x r, be-suc 0 x r, be-after r (a * 256 + x), be-after r x)
+
+pub be-split : (n : ℕ) (l : List ℕ) (a : ℕ) → be_from a l ≡ be_from (be_from a (take n l)) (drop n l)
+be-split zero l a = grind (be-zero a)
+be-split (suc n) [] a = grind (be-zero a)
+be-split (suc n) (x ∷ r) a = grind (be-suc a x r, be-suc a x (take n r), be-split n r (a * 256 + x))
+
+-- One byte more.
+pub be-take : (n : ℕ) (l : List ℕ) (a : ℕ) → n < length l → be_from a (take (suc n) l) ≡ be_from a (take n l) * 256 + get_or l n 0
+be-take n [] a h = absurd (grind (h))
+be-take zero (x ∷ r) a h = grind (be-suc a x [], be-zero (a * 256 + x), be-zero a)
+be-take (suc n) (x ∷ r) a h = grind (be-suc a x (take (suc n) r), be-suc a x (take n r), be-take n r (a * 256 + x) (grind (h)))
+
+pub bytes-is : (n : ℕ) → 2 ^ (8 * n) ≡ 256 ^ n
+bytes-is zero = grind
+bytes-is (suc n) =
+    let e : 8 * suc n ≡ 8 * n + 8 = omega in
+    ap (λ x. 2 ^ x) e ∙ pow-add 2 (8 * n) 8 ∙ ap (λ x. x * 256) (bytes-is n) ∙ sym (pow-suc 256 n)

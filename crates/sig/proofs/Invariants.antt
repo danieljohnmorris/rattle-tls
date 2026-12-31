@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use List, ℕ, length, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, drop, take
+from native.List use get_or
+from Rattle.rattle_tls_sig.crate.given use bigint-impl-BigUint-trim-given, bigint-impl-BigUint-shl1_add_bit-given,
+    bigint-impl-BigUint-sub_u-given, bigint-impl-BigUint-cmp_u-given, bigint-impl-BigUint-bit_len-given,
+    bigint-impl-BigUint-from_be_bytes-given, bigint-impl-BigUint-rem_u-given
+from Rattle.rattle_tls_sig.specs use weight, low, num, trimmed, be, be_from
+
+abbrev pub bigint-impl-BigUint-trim {𝓁} : bigint-impl-BigUint-trim-given {𝓁, _}
+bigint-impl-BigUint-trim = record {
+  loop-self = λ now. num now.self.old.limbs ≡ num now.args.self.old.limbs;
+  loop-self-measure = λ now. length now.self.limbs;
+}
+
+abbrev pub bigint-impl-BigUint-shl1_add_bit {𝓁} : bigint-impl-BigUint-shl1_add_bit-given {𝓁, _}
+bigint-impl-BigUint-shl1_add_bit = record {
+  -- The limbs below i are shifted.
+  loop-i = λ now. (now.i ≤ length now.self.old.limbs) × (length now.self.old.limbs ≡ length now.args.self.old.limbs) × (now.carry < 2)
+      × ((j : ℕ) → now.i ≤ j → get_or now.self.old.limbs j 0 ≡ get_or now.args.self.old.limbs j 0)
+      × (low now.self.old.limbs now.i + now.carry * weight now.i ≡ 2 * low now.args.self.old.limbs now.i + now.args.bit % 2);
+  loop-i-measure = λ now. length now.self.limbs - now.i;
+}
+
+abbrev pub bigint-impl-BigUint-sub_u {𝓁} : bigint-impl-BigUint-sub_u-given {𝓁, _}
+bigint-impl-BigUint-sub_u = record {
+  loop-i = λ now. (now.i ≤ length now.args.self.now.limbs) × (length now.out ≡ now.i) × (now.borrow < 2)
+      × (num now.out + low now.args.o.now.limbs now.i ≡ low now.args.self.now.limbs now.i + now.borrow * weight now.i);
+  loop-i-measure = λ now. length now.args.self.limbs - now.i;
+}
+
+abbrev pub bigint-impl-BigUint-cmp_u {𝓁} : bigint-impl-BigUint-cmp_u-given {𝓁, _}
+bigint-impl-BigUint-cmp_u = record {
+  -- The limbs from i on are equal.
+  loop-i = λ now. (now.i ≤ length now.args.self.now.limbs) × (length now.args.self.now.limbs ≡ length now.args.o.now.limbs)
+      × ((j : ℕ) → now.i ≤ j → get_or now.args.self.now.limbs j 0 ≡ get_or now.args.o.now.limbs j 0);
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub bigint-impl-BigUint-bit_len {𝓁} : bigint-impl-BigUint-bit_len-given {𝓁, _}
+bigint-impl-BigUint-bit_len = record {
+  -- e bits of the top limb are counted.
+  loop-top = λ now. (e : ℕ) × (e ≤ 32) × (now.top < 2 ^ (32 - e)) × (now.top-initial < (now.top + 1) * 2 ^ e)
+      × (length now.args.self.now.limbs < 2 ^ 26 → now.bits ≡ 32 * now.top_idx + e);
+  loop-top-measure = λ now. now.top;
+}
+
+abbrev pub bigint-impl-BigUint-from_be_bytes {𝓁} : bigint-impl-BigUint-from_be_bytes-given {𝓁, _}
+bigint-impl-BigUint-from_be_bytes = record {
+  -- The bytes from end on are in the limbs.
+  loop-end = λ now. (now.end ≤ length now.b.now) × (num now.limbs ≡ be (drop now.end now.b.now))
+      × (0 < now.end → 4 * length now.limbs + now.end ≡ length now.b.now);
+  loop-end-measure = λ now. now.end;
+  -- The bytes from start up to i are in w.
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ now.end) × (now.end ≤ now.start + 4) × (now.end ≤ length now.b.now)
+      × (now.w ≡ be (take (now.i - now.start) (drop now.start now.b.now))) × (now.w < 256 ^ (now.i - now.start));
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub bigint-impl-BigUint-rem_u {𝓁} : bigint-impl-BigUint-rem_u-given {𝓁, _}
+bigint-impl-BigUint-rem_u = record {
+  -- The bits from i up are reduced.
+  loop-i = λ now. trimmed now.rem.limbs
+      × (trimmed now.args.m.now.limbs → 0 < num now.args.m.now.limbs → num now.args.self.now.limbs < 2 ^ now.i-initial
+        → num now.rem.limbs ≡ num now.args.self.now.limbs / 2 ^ now.i % num now.args.m.now.limbs);
+  loop-i-measure = λ now. now.i;
+}
