@@ -8,6 +8,7 @@ from Rattle.rattle_tls_sig.crate.given use bigint-impl-BigUint-trim-given, bigin
     bigint-impl-BigUint-from_be_bytes-given, bigint-impl-BigUint-rem_u-given
 from Rattle.rattle_tls_sig.crate.given use bigint-impl-MontCtx-mont_pow_raw-given,
     bigint-pad_limbs-given,
+    ecdsa-shamir_mul-given,
     bigint-sub_limbs_inplace-given,
     bigint-impl-MontCtx-is_zero_mont-given,
     bigint-impl-MontCtx-mont_add-given,
@@ -16,7 +17,7 @@ from Rattle.rattle_tls_sig.crate.given use bigint-impl-MontCtx-mont_pow_raw-give
     bigint-inv_mod_2p32-given,
     bigint-impl-MontCtx-new-given,
     bigint-impl-MontCtx-mont_mul-given
-from Rattle.rattle_tls_sig.specs use weight, low, num, trimmed, be, be_from, residue, IsMont, IsBelow, pow
+from Rattle.rattle_tls_sig.specs use weight, low, num, trimmed, be, be_from, residue, IsMont, IsBelow, pow, AreBelow, jac, joint
 
 abbrev pub bigint-impl-BigUint-trim {𝓁} : bigint-impl-BigUint-trim-given {𝓁, _}
 bigint-impl-BigUint-trim = record {
@@ -171,4 +172,20 @@ abbrev pub bigint-pad_limbs {𝓁} : bigint-pad_limbs-given {𝓁, _}
 bigint-pad_limbs = record {
   loop-i = λ now. (now.i ≤ now.k) × (length now.out ≡ now.i) × (num now.out ≡ low now.src.now now.i);
   loop-i-measure = λ now. now.k - now.i;
+}
+
+abbrev pub ecdsa-shamir_mul {𝓁} : ecdsa-shamir_mul-given {𝓁, _}
+ecdsa-shamir_mul = record {
+  -- The sum for the bits of both numbers from i up.
+  loop-i = λ now. IsMont now.mc.now.m now.mc.now.k now.mc.now.n0_inv now.mc.now.r_mod now.mc.now.r2
+      → AreBelow (num now.mc.now.m) now.mc.now.k now.g.now.x now.g.now.y now.g.now.z
+      → AreBelow (num now.mc.now.m) now.mc.now.k now.q.now.x now.q.now.y now.q.now.z
+      → length now.u1.now.limbs < 2 ^ 26 → length now.u2.now.limbs < 2 ^ 26
+      → AreBelow (num now.mc.now.m) now.mc.now.k now.acc.x now.acc.y now.acc.z
+        × ((n : ℕ) → num now.u1.now.limbs / 2 ^ now.i < 2 ^ n → num now.u2.now.limbs / 2 ^ now.i < 2 ^ n
+          → jac (num now.mc.now.m) now.mc.now.k now.acc.x now.acc.y now.acc.z now.acc.inf
+            ≡ joint (num now.mc.now.m) (jac (num now.mc.now.m) now.mc.now.k now.g.now.x now.g.now.y now.g.now.z now.g.now.inf)
+              (jac (num now.mc.now.m) now.mc.now.k now.q.now.x now.q.now.y now.q.now.z now.q.now.inf) n
+              (num now.u1.now.limbs / 2 ^ now.i) (num now.u2.now.limbs / 2 ^ now.i));
+  loop-i-measure = λ now. now.i;
 }

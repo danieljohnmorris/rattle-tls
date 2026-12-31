@@ -2,7 +2,7 @@
 -- Numbers as limbs of 32 bits, the lowest first, and as big-endian bytes.
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    ◌&&◌, Bool, List, [], cond, eqb, leb, length, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌
+    ◌&&◌, Bool, List, [], None, Option, Some, cond, eqb, leb, length, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.List use get_or
 
@@ -62,6 +62,13 @@ pub record IsMont (m : List ℕ) (k n0 : ℕ) (r r2 : List ℕ) : Type 0 where
 -- k limbs, holding a number below m.
 abbrev pub IsBelow : List ℕ → ℕ → ℕ → Type 0
 IsBelow l k m = (length l ≡ k) × (num l < m)
+
+abbrev pub AreBelow : ℕ → ℕ → List ℕ → List ℕ → List ℕ → Type 0
+AreBelow m k x y z = IsBelow x k m × IsBelow y k m × IsBelow z k m
+
+-- The point that a JacPoint stands for.
+abbrev pub jac : ℕ → ℕ → List ℕ → List ℕ → List ℕ → Bool → Option (ℕ × ℕ × ℕ)
+jac m k x y z inf = cond inf None (Some (residue m k (num x), residue m k (num y), residue m k (num z)))
 
 -- a - b, plus 2^(32 k) if that is below 0.
 abbrev pub wrap_sub : ℕ → ℕ → ℕ → ℕ

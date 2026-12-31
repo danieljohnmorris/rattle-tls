@@ -1,0 +1,286 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Points of the curve, in Montgomery's form.
+from RattleGenerated.Prelude use ThisTarget
+mod Points ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, List, [], None, Option, Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌≡◌, ◌≤◌, true, false, Bool
+from native.Nat use mod-lt, mod-eq_of_lt, div-add-mod', add-mul-mod_self_right, mod-mul-mod, add-mod, pow-suc, div-eq_of_lt,
+    div-div-eq-div-mul, pow-le-pow_right, lt_of_lt_of_le
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.rattle_tls_sig.crate.needs use
+    ecdsa-jac_double-returns-goal, ecdsa-jac_add-returns-then-is_zero_mont-goal, ecdsa-jac_add-returns-then-is_zero_mont-2-goal,
+    ecdsa-jac_add-returns-goal, ecdsa-shamir_mul-loop-i-init-goal, ecdsa-shamir_mul-loop-i-preserved-goal
+from Rattle.rattle_tls_sig.crate.proofs.Mont use same-mod, residue-mod, residue-mul, residue-weight, one-two
+from Rattle.rattle_tls_sig.specs use
+    weight, num, slot, residue, IsMont, IsBelow, AreBelow, jac, fa, fs, fm, double, add, pick, joint, Point
+
+-- ---- Sums, differences and zero in Montgomery's form
+
+pub residue-add : (m k a b : ℕ) → residue m k (fa m a b) ≡ fa m (residue m k a) (residue m k b)
+residue-add m k a b =
+    let s = slot m k in
+    let e : (a + b) * s ≡ a * s + b * s = grind in
+    residue-mod m k (a + b) ∙ ap (λ x. x % m) e ∙ add-mod (a * s) (b * s) m
+
+pub residue-sub : (m k a b : ℕ) → 0 < m → b < m → residue m k (fs m a b) ≡ fs m (residue m k a) (residue m k b)
+residue-sub m k a b p h =
+    let s = slot m k in
+    let r = (b * s) % m in
+    let t = (a * s) % m in
+    let q1 = (a * s) / m in
+    let q2 = (b * s) / m in
+    let l : r < m = mod-lt (b * s) p in
+    let j : (m - b) + b ≡ m = omega (h) in
+    let j2 : (a + (m - b)) * s + b * s ≡ a * s + s * m = grind (ap (λ x. x * s) j) in
+    let d1 = div-add-mod' (a * s) m in
+    let d2 = div-add-mod' (b * s) m in
+    let j3 : (m - r) + r ≡ m = omega (l) in
+    let e : (a + (m - b)) * s + suc q2 * m ≡ (t + (m - r)) + (q1 + s) * m = grind (j2, d1, d2, j3) in
+    residue-mod m k (a + (m - b)) ∙ same-mod ((a + (m - b)) * s) (suc q2) (t + (m - r)) (q1 + s) m e
+
+-- The way back into the form: a number below m is known by its residue.
+pub residue-back : (m k a : ℕ) → m % 2 ≡ 1 → a < m → (residue m k a * weight k) % m ≡ a
+residue-back m k a o h =
+    let s = slot m k in
+    let e : (a * s) * weight k ≡ (a * weight k) * s = grind in
+    mod-mul-mod (a * s) (weight k) m ∙ ap (λ x. x % m) e ∙ residue-weight m k a o ∙ mod-eq_of_lt h
+
+pub residue-same : (m k a b : ℕ) → m % 2 ≡ 1 → a < m → b < m → residue m k a ≡ residue m k b → a ≡ b
+residue-same m k a b o x y e =
+    sym (residue-back m k a o x) ∙ ap (λ z. (z * weight k) % m) e ∙ residue-back m k b o y
+
+pub residue-zero : (m k : ℕ) → 0 < m → residue m k 0 ≡ 0
+residue-zero m k p = ap (λ x. x % m) grind ∙ mod-eq_of_lt p
+
+-- num a = 0 just when the residue is 0.
+pub zero-is : (m k a : ℕ) → m % 2 ≡ 1 → a < m → eqb (residue m k a) 0 ≡ eqb a 0
+zero-is m k a o h =
+    let p : 0 < m = omega (h) in
+    let z = residue-zero m k p in
+    let cases : (a ≡ 0) ⊎ (a ≢ 0) = omega in
+    elim cases [
+      inl e ↦ rw e (grind (z))
+    | inr n ↦
+        let f : residue m k a ≢ 0 = λ r. n (residue-same m k a 0 o h p (r ∙ sym z)) in
+        grind (n, f)
+    ]
+
+mod _ {M : List ℕ} {k n0 : ℕ} {r r2 a b a' b' o : List ℕ} where
+  pub mulR : IsMont M k n0 r r2 → IsBelow a k (num M) → IsBelow b k (num M) → a' ≡ a → b' ≡ b
+      → (IsMont M k n0 r r2 → length a' ≡ k → IsBelow b' k (num M) → IsBelow o k (num M) × (num o ≡ residue (num M) k (num a' * num b')))
+      → IsBelow o k (num M) × (residue (num M) k (num o) ≡ fm (num M) (residue (num M) k (num a)) (residue (num M) k (num b)))
+  mulR c x y ea eb f =
+      let q = f c (ap length ea ∙ x.0) (rw eb y) in
+      (q.0, ap (λ z. residue (num M) k z) (q.1 ∙ ap₂ (λ y z. residue (num M) k (num y * num z)) ea eb) ∙ residue-mul (num M) k (num a) (num b))
+
+  pub addR : IsMont M k n0 r r2 → IsBelow a k (num M) → IsBelow b k (num M) → a' ≡ a → b' ≡ b
+      → (IsMont M k n0 r r2 → IsBelow a' k (num M) → IsBelow b' k (num M) → IsBelow o k (num M) × (num o ≡ fa (num M) (num a') (num b')))
+      → IsBelow o k (num M) × (residue (num M) k (num o) ≡ fa (num M) (residue (num M) k (num a)) (residue (num M) k (num b)))
+  addR c x y ea eb f =
+      let q = f c (rw ea x) (rw eb y) in
+      (q.0, ap (λ z. residue (num M) k z) (q.1 ∙ ap₂ (λ y z. fa (num M) (num y) (num z)) ea eb) ∙ residue-add (num M) k (num a) (num b))
+
+  pub subR : IsMont M k n0 r r2 → IsBelow a k (num M) → IsBelow b k (num M) → a' ≡ a → b' ≡ b
+      → (IsMont M k n0 r r2 → IsBelow a' k (num M) → IsBelow b' k (num M) → IsBelow o k (num M) × (num o ≡ fs (num M) (num a') (num b')))
+      → IsBelow o k (num M) × (residue (num M) k (num o) ≡ fs (num M) (residue (num M) k (num a)) (residue (num M) k (num b)))
+  subR c x y ea eb f =
+      let q = f c (rw ea x) (rw eb y) in
+      let p : 0 < num M = omega (y.1) in
+      (q.0, ap (λ z. residue (num M) k z) (q.1 ∙ ap₂ (λ y z. fs (num M) (num y) (num z)) ea eb) ∙ residue-sub (num M) k (num a) (num b) p y.1)
+
+-- ---- Doubling and adding
+
+pub ecdsa-jac_double-returns {𝓁} : ecdsa-jac_double-returns-goal {𝓁}
+ecdsa-jac_double-returns k = λ c w.
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let d-mont_mul-z2 = mulR c w.2 w.2 k.as_slice-2.ensures.value k.as_slice-3.ensures.value k.mont_mul-z2.ensures.value in
+    let d-mont_sub-xm = subR c w.0 d-mont_mul-z2.0 k.as_slice-4.ensures.value k.as_slice-5.ensures.value k.mont_sub-xm.ensures.value in
+    let d-mont_add-xp = addR c w.0 d-mont_mul-z2.0 k.as_slice-6.ensures.value k.as_slice-7.ensures.value k.mont_add-xp.ensures.value in
+    let d-mont_mul-delta = mulR c d-mont_sub-xm.0 d-mont_add-xp.0 k.as_slice-8.ensures.value k.as_slice-9.ensures.value k.mont_mul-delta.ensures.value in
+    let d-mont_add-d2 = addR c d-mont_mul-delta.0 d-mont_mul-delta.0 k.as_slice-10.ensures.value k.as_slice-11.ensures.value k.mont_add-d2.ensures.value in
+    let d-mont_add-m = addR c d-mont_add-d2.0 d-mont_mul-delta.0 k.as_slice-12.ensures.value k.as_slice-13.ensures.value k.mont_add-m.ensures.value in
+    let d-mont_mul-y2 = mulR c w.1 w.1 k.as_slice-14.ensures.value k.as_slice-15.ensures.value k.mont_mul-y2.ensures.value in
+    let d-mont_mul-xy2 = mulR c w.0 d-mont_mul-y2.0 k.as_slice-16.ensures.value k.as_slice-17.ensures.value k.mont_mul-xy2.ensures.value in
+    let d-mont_add-s2 = addR c d-mont_mul-xy2.0 d-mont_mul-xy2.0 k.as_slice-18.ensures.value k.as_slice-19.ensures.value k.mont_add-s2.ensures.value in
+    let d-mont_add-s = addR c d-mont_add-s2.0 d-mont_add-s2.0 k.as_slice-20.ensures.value k.as_slice-21.ensures.value k.mont_add-s.ensures.value in
+    let d-mont_mul-m2 = mulR c d-mont_add-m.0 d-mont_add-m.0 k.as_slice-22.ensures.value k.as_slice-23.ensures.value k.mont_mul-m2.ensures.value in
+    let d-mont_add-two_s = addR c d-mont_add-s.0 d-mont_add-s.0 k.as_slice-24.ensures.value k.as_slice-25.ensures.value k.mont_add-two_s.ensures.value in
+    let d-mont_sub-x3 = subR c d-mont_mul-m2.0 d-mont_add-two_s.0 k.as_slice-26.ensures.value k.as_slice-27.ensures.value k.mont_sub-x3.ensures.value in
+    let d-mont_mul-y4 = mulR c d-mont_mul-y2.0 d-mont_mul-y2.0 k.as_slice-28.ensures.value k.as_slice-29.ensures.value k.mont_mul-y4.ensures.value in
+    let d-mont_add-y4_2 = addR c d-mont_mul-y4.0 d-mont_mul-y4.0 k.as_slice-30.ensures.value k.as_slice-31.ensures.value k.mont_add-y4_2.ensures.value in
+    let d-mont_add-y4_4 = addR c d-mont_add-y4_2.0 d-mont_add-y4_2.0 k.as_slice-32.ensures.value k.as_slice-33.ensures.value k.mont_add-y4_4.ensures.value in
+    let d-mont_add-y4_8 = addR c d-mont_add-y4_4.0 d-mont_add-y4_4.0 k.as_slice-34.ensures.value k.as_slice-35.ensures.value k.mont_add-y4_8.ensures.value in
+    let d-mont_sub-smx3 = subR c d-mont_add-s.0 d-mont_sub-x3.0 k.as_slice-36.ensures.value k.as_slice-37.ensures.value k.mont_sub-smx3.ensures.value in
+    let d-mont_mul = mulR c d-mont_add-m.0 d-mont_sub-smx3.0 k.as_slice-38.ensures.value k.as_slice-39.ensures.value k.mont_mul.ensures.value in
+    let d-mont_sub-y3 = subR c d-mont_mul.0 d-mont_add-y4_8.0 k.as_slice-40.ensures.value k.as_slice-41.ensures.value k.mont_sub-y3.ensures.value in
+    let d-mont_mul-yz = mulR c w.1 w.2 k.as_slice-42.ensures.value k.as_slice-43.ensures.value k.mont_mul-yz.ensures.value in
+    let d-mont_add-z3 = addR c d-mont_mul-yz.0 d-mont_mul-yz.0 k.as_slice-44.ensures.value k.as_slice-45.ensures.value k.mont_add-z3.ensures.value in
+    let nz : eqb (residue m n (num k.args.p.now.y)) 0 ≡ false =
+      zero-is m n (num k.args.p.now.y) c.odd w.1.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice.ensures.value, k.if-is_zero_mont.is) in
+    ((d-mont_sub-x3.0, d-mont_sub-y3.0, d-mont_add-z3.0),
+     grind (k.if-inf.is, nz, d-mont_mul-z2.1, d-mont_sub-xm.1, d-mont_add-xp.1, d-mont_mul-delta.1, d-mont_add-d2.1, d-mont_add-m.1, d-mont_mul-y2.1, d-mont_mul-xy2.1, d-mont_add-s2.1, d-mont_add-s.1, d-mont_mul-m2.1, d-mont_add-two_s.1, d-mont_sub-x3.1, d-mont_mul-y4.1, d-mont_add-y4_2.1, d-mont_add-y4_4.1, d-mont_add-y4_8.1, d-mont_sub-smx3.1, d-mont_mul.1, d-mont_sub-y3.1, d-mont_mul-yz.1, d-mont_add-z3.1))
+
+pub ecdsa-jac_add-returns-then-is_zero_mont {𝓁} : ecdsa-jac_add-returns-then-is_zero_mont-goal {𝓁}
+ecdsa-jac_add-returns-then-is_zero_mont k = λ c w v.
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let d-mont_mul-z1z1 = mulR c w.2 w.2 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-z1z1.ensures.value in
+    let d-mont_mul-z2z2 = mulR c v.2 v.2 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-z2z2.ensures.value in
+    let d-mont_mul-u1 = mulR c w.0 d-mont_mul-z2z2.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-u1.ensures.value in
+    let d-mont_mul-u2 = mulR c v.0 d-mont_mul-z1z1.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_mul-u2.ensures.value in
+    let d-mont_mul = mulR c v.2 d-mont_mul-z2z2.0 k.as_slice-10.ensures.value k.as_slice-11.ensures.value k.mont_mul.ensures.value in
+    let d-mont_mul-s1 = mulR c w.1 d-mont_mul.0 k.as_slice-9.ensures.value k.as_slice-12.ensures.value k.mont_mul-s1.ensures.value in
+    let d-mont_mul-2 = mulR c w.2 d-mont_mul-z1z1.0 k.as_slice-14.ensures.value k.as_slice-15.ensures.value k.mont_mul-2.ensures.value in
+    let d-mont_mul-s2 = mulR c v.1 d-mont_mul-2.0 k.as_slice-13.ensures.value k.as_slice-16.ensures.value k.mont_mul-s2.ensures.value in
+    let d-mont_sub-h = subR c d-mont_mul-u2.0 d-mont_mul-u1.0 k.as_slice-17.ensures.value k.as_slice-18.ensures.value k.mont_sub-h.ensures.value in
+    let d-mont_sub-r = subR c d-mont_mul-s2.0 d-mont_mul-s1.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_sub-r.ensures.value in
+    let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ true =
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+    let rz : eqb (residue m n (num k.mont_sub-r.result)) 0 ≡ true =
+      zero-is m n (num k.mont_sub-r.result) c.odd d-mont_sub-r.0.1
+        ∙ grind (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
+    let q = k.jac_double.ensures.value c w in
+    (q.0, q.1 ∙ grind (k.if-inf.is, k.if-inf-2.is, hz, rz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1))
+
+pub ecdsa-jac_add-returns-then-is_zero_mont-2 {𝓁} : ecdsa-jac_add-returns-then-is_zero_mont-2-goal {𝓁}
+ecdsa-jac_add-returns-then-is_zero_mont-2 k = λ c w v.
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let d-mont_mul-z1z1 = mulR c w.2 w.2 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-z1z1.ensures.value in
+    let d-mont_mul-z2z2 = mulR c v.2 v.2 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-z2z2.ensures.value in
+    let d-mont_mul-u1 = mulR c w.0 d-mont_mul-z2z2.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-u1.ensures.value in
+    let d-mont_mul-u2 = mulR c v.0 d-mont_mul-z1z1.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_mul-u2.ensures.value in
+    let d-mont_mul = mulR c v.2 d-mont_mul-z2z2.0 k.as_slice-10.ensures.value k.as_slice-11.ensures.value k.mont_mul.ensures.value in
+    let d-mont_mul-s1 = mulR c w.1 d-mont_mul.0 k.as_slice-9.ensures.value k.as_slice-12.ensures.value k.mont_mul-s1.ensures.value in
+    let d-mont_mul-2 = mulR c w.2 d-mont_mul-z1z1.0 k.as_slice-14.ensures.value k.as_slice-15.ensures.value k.mont_mul-2.ensures.value in
+    let d-mont_mul-s2 = mulR c v.1 d-mont_mul-2.0 k.as_slice-13.ensures.value k.as_slice-16.ensures.value k.mont_mul-s2.ensures.value in
+    let d-mont_sub-h = subR c d-mont_mul-u2.0 d-mont_mul-u1.0 k.as_slice-17.ensures.value k.as_slice-18.ensures.value k.mont_sub-h.ensures.value in
+    let d-mont_sub-r = subR c d-mont_mul-s2.0 d-mont_mul-s1.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_sub-r.ensures.value in
+    let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ true =
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+    let rz : eqb (residue m n (num k.mont_sub-r.result)) 0 ≡ false =
+      zero-is m n (num k.mont_sub-r.result) c.odd d-mont_sub-r.0.1
+        ∙ grind (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
+    let q = k.infinity.ensures.value c in
+    (q.0, grind (q.1, k.if-inf.is, k.if-inf-2.is, hz, rz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1))
+
+pub ecdsa-jac_add-returns {𝓁} : ecdsa-jac_add-returns-goal {𝓁}
+ecdsa-jac_add-returns k = λ c w v.
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let d-mont_mul-z1z1 = mulR c w.2 w.2 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-z1z1.ensures.value in
+    let d-mont_mul-z2z2 = mulR c v.2 v.2 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-z2z2.ensures.value in
+    let d-mont_mul-u1 = mulR c w.0 d-mont_mul-z2z2.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-u1.ensures.value in
+    let d-mont_mul-u2 = mulR c v.0 d-mont_mul-z1z1.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_mul-u2.ensures.value in
+    let d-mont_mul = mulR c v.2 d-mont_mul-z2z2.0 k.as_slice-10.ensures.value k.as_slice-11.ensures.value k.mont_mul.ensures.value in
+    let d-mont_mul-s1 = mulR c w.1 d-mont_mul.0 k.as_slice-9.ensures.value k.as_slice-12.ensures.value k.mont_mul-s1.ensures.value in
+    let d-mont_mul-2 = mulR c w.2 d-mont_mul-z1z1.0 k.as_slice-14.ensures.value k.as_slice-15.ensures.value k.mont_mul-2.ensures.value in
+    let d-mont_mul-s2 = mulR c v.1 d-mont_mul-2.0 k.as_slice-13.ensures.value k.as_slice-16.ensures.value k.mont_mul-s2.ensures.value in
+    let d-mont_sub-h = subR c d-mont_mul-u2.0 d-mont_mul-u1.0 k.as_slice-17.ensures.value k.as_slice-18.ensures.value k.mont_sub-h.ensures.value in
+    let d-mont_sub-r = subR c d-mont_mul-s2.0 d-mont_mul-s1.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_sub-r.ensures.value in
+    let d-mont_mul-h2 = mulR c d-mont_sub-h.0 d-mont_sub-h.0 k.as_slice-22.ensures.value k.as_slice-23.ensures.value k.mont_mul-h2.ensures.value in
+    let d-mont_mul-h3 = mulR c d-mont_sub-h.0 d-mont_mul-h2.0 k.as_slice-24.ensures.value k.as_slice-25.ensures.value k.mont_mul-h3.ensures.value in
+    let d-mont_mul-v = mulR c d-mont_mul-u1.0 d-mont_mul-h2.0 k.as_slice-26.ensures.value k.as_slice-27.ensures.value k.mont_mul-v.ensures.value in
+    let d-mont_mul-r2 = mulR c d-mont_sub-r.0 d-mont_sub-r.0 k.as_slice-28.ensures.value k.as_slice-29.ensures.value k.mont_mul-r2.ensures.value in
+    let d-mont_add-two_v = addR c d-mont_mul-v.0 d-mont_mul-v.0 k.as_slice-30.ensures.value k.as_slice-31.ensures.value k.mont_add-two_v.ensures.value in
+    let d-mont_sub = subR c d-mont_mul-r2.0 d-mont_mul-h3.0 k.as_slice-32.ensures.value k.as_slice-33.ensures.value k.mont_sub.ensures.value in
+    let d-mont_sub-x3 = subR c d-mont_sub.0 d-mont_add-two_v.0 k.as_slice-34.ensures.value k.as_slice-35.ensures.value k.mont_sub-x3.ensures.value in
+    let d-mont_sub-vmx3 = subR c d-mont_mul-v.0 d-mont_sub-x3.0 k.as_slice-36.ensures.value k.as_slice-37.ensures.value k.mont_sub-vmx3.ensures.value in
+    let d-mont_mul-3 = mulR c d-mont_sub-r.0 d-mont_sub-vmx3.0 k.as_slice-38.ensures.value k.as_slice-39.ensures.value k.mont_mul-3.ensures.value in
+    let d-mont_mul-4 = mulR c d-mont_mul-s1.0 d-mont_mul-h3.0 k.as_slice-41.ensures.value k.as_slice-42.ensures.value k.mont_mul-4.ensures.value in
+    let d-mont_sub-y3 = subR c d-mont_mul-3.0 d-mont_mul-4.0 k.as_slice-40.ensures.value k.as_slice-43.ensures.value k.mont_sub-y3.ensures.value in
+    let d-mont_mul-5 = mulR c w.2 v.2 k.as_slice-44.ensures.value k.as_slice-45.ensures.value k.mont_mul-5.ensures.value in
+    let d-mont_mul-z3 = mulR c d-mont_mul-5.0 d-mont_sub-h.0 k.as_slice-46.ensures.value k.as_slice-47.ensures.value k.mont_mul-z3.ensures.value in
+    let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ false =
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+    ((d-mont_sub-x3.0, d-mont_sub-y3.0, d-mont_mul-z3.0),
+     grind (k.if-inf.is, k.if-inf-2.is, hz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1, d-mont_mul-h2.1, d-mont_mul-h3.1, d-mont_mul-v.1, d-mont_mul-r2.1, d-mont_add-two_v.1, d-mont_sub.1, d-mont_sub-x3.1, d-mont_sub-vmx3.1, d-mont_mul-3.1, d-mont_mul-4.1, d-mont_sub-y3.1, d-mont_mul-5.1, d-mont_mul-z3.1))
+
+-- ---- u g + v q
+
+pub joint-zero : (p : ℕ) (g q : Point) (u v : ℕ) → joint p g q 0 u v ≡ None
+unfolding Rattle.rattle_tls_sig.specs.joint
+joint-zero p g q u v = refl
+
+pub joint-next : (p : ℕ) (g q : Point) (n u v : ℕ)
+    → joint p g q (suc n) u v ≡ pick p g q (u % 2) (v % 2) (double p (joint p g q n (u / 2) (v / 2)))
+unfolding Rattle.rattle_tls_sig.specs.joint
+joint-next p g q n u v = refl
+
+pub joint-none : (p : ℕ) (g q : Point) (n : ℕ) → joint p g q n 0 0 ≡ None
+joint-none p g q zero = joint-zero p g q 0 0
+joint-none p g q (suc n) = joint-next p g q n 0 0 ∙ ap (λ x. double p x) (joint-none p g q n)
+
+pub ecdsa-shamir_mul-loop-i-init {𝓁} : ecdsa-shamir_mul-loop-i-init-goal {𝓁}
+ecdsa-shamir_mul-loop-i-init k = λ c g q f1 f2.
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let G = jac m n k.args.g.now.x k.args.g.now.y k.args.g.now.z k.args.g.now.inf in
+    let Q = jac m n k.args.q.now.x k.args.q.now.y k.args.q.now.z k.args.q.now.inf in
+    let r = k.infinity-acc.ensures.value c in
+    let i = k.if-b1-b2.i in
+    let l : (k.bit_len-b1.result ≤ i) × (k.bit_len-b2.result ≤ i) = elim k.if-b1-b2.branch [
+        inl b ↦ (grind (b.i-is), grind (b.i-is, b.if-b1-b2.is))
+      | inr b ↦ (grind (b.i-is, b.if-b1-b2.is), grind (b.i-is)) ] in
+    let z1 = div-eq_of_lt (lt_of_lt_of_le (k.bit_len-b1.ensures.value f1) (pow-le-pow_right one-two l.0)) in
+    let z2 = div-eq_of_lt (lt_of_lt_of_le (k.bit_len-b2.ensures.value f2) (pow-le-pow_right one-two l.1)) in
+    (r.0, λ e h1 h2. ap (λ b. jac m n k.infinity-acc.result.x k.infinity-acc.result.y k.infinity-acc.result.z b) r.1
+      ∙ sym (ap₂ (λ y z. joint m G Q e y z) z1 z2 ∙ joint-none m G Q e))
+
+pub ecdsa-shamir_mul-loop-i-preserved {𝓁} : ecdsa-shamir_mul-loop-i-preserved-goal {𝓁}
+ecdsa-shamir_mul-loop-i-preserved k = λ c g q f1 f2.
+    let inv = k.loop-i.invariant c g q f1 f2 in
+    let m = num k.args.mc.now.m in
+    let n = k.args.mc.now.k in
+    let G = jac m n k.args.g.now.x k.args.g.now.y k.args.g.now.z k.args.g.now.inf in
+    let Q = jac m n k.args.q.now.x k.args.q.now.y k.args.q.now.z k.args.q.now.inf in
+    let A = jac m n k.loop-i.acc.x k.loop-i.acc.y k.loop-i.acc.z k.loop-i.acc.inf in
+    let W = k.after-if-k1-eq1.acc in
+    let j = k.saturating_sub-i.result in
+    let f : k.loop-i.i ≡ suc j = grind (k.saturating_sub-i.ensures.value, k.loop-i-test.is) in
+    let u = num k.args.u1.now.limbs in
+    let v = num k.args.u2.now.limbs in
+    let D = u / 2 ^ j in
+    let E = v / 2 ^ j in
+    let hu : u / 2 ^ k.loop-i.i ≡ D / 2 = ap (λ y. u / 2 ^ y) f ∙ ap (λ y. u / y) (pow-suc 2 j) ∙ sym (div-div-eq-div-mul u (2 ^ j) 2) in
+    let hv : v / 2 ^ k.loop-i.i ≡ E / 2 = ap (λ y. v / 2 ^ y) f ∙ ap (λ y. v / y) (pow-suc 2 j) ∙ sym (div-div-eq-div-mul v (2 ^ j) 2) in
+    let gq = k.jac_add-gq.ensures.value c g q in
+    let d = k.jac_double-acc.ensures.value c inv.0 in
+    let b1 : k.bit-k1.result ≡ D % 2 = k.bit-k1.ensures.value in
+    let b2 : k.bit-k2.result ≡ E % 2 = k.bit-k2.ensures.value in
+    let old : (e : ℕ) → D / 2 < 2 ^ e → E / 2 < 2 ^ e → A ≡ joint m G Q e (D / 2) (E / 2) =
+      λ e x y. inv.1 e (rw hu x) (rw hv y) ∙ ap₂ (λ y z. joint m G Q e y z) hu hv in
+    let new : AreBelow m n W.x W.y W.z × (jac m n W.x W.y W.z W.inf ≡ pick m G Q (D % 2) (E % 2) (double m A)) =
+      elim k.after-if-k1-eq1.branch [
+        inl w ↦
+          let r = w.jac_add-acc.ensures.value c d.0 gq.0 in
+          rw w.acc-is (r.0, r.1 ∙ ap₂ (λ y z. add m y z) d.1 gq.1 ∙ grind (w.if-k1-eq1.is, w.if-k2-eq1.is, b1, b2))
+      | inr w ↦ rw w.acc-is (elim w.if-k1-eq1-else-k1-eq1.branch [
+          inl y ↦
+            let nb : ¬ (k.bit-k2.result ≡ 1) = elim w.not-then-k1-eq1.branch [
+                inl z ↦ absurd (z.if-k1-eq1.is y.if-k1-eq1-else-k1-eq1.is)
+              | inr z ↦ z.if-k2-eq1.is ] in
+            let r = y.jac_add-acc-then-k1-eq1.ensures.value c d.0 g in
+            rw y.acc-is (r.0, r.1 ∙ ap (λ y. add m y G) d.1 ∙ grind (y.if-k1-eq1-else-k1-eq1.is, nb, b1, b2))
+        | inr y ↦ rw y.acc-is (elim y.if-k2-eq1-else-k1-eq1.branch [
+            inl z ↦
+              let r = z.jac_add-acc-then-k2-eq1.ensures.value c d.0 q in
+              rw z.acc-is (r.0, r.1 ∙ ap (λ y. add m y Q) d.1 ∙ grind (y.if-k1-eq1-else-k1-eq1.is, z.if-k2-eq1-else-k1-eq1.is, b1, b2))
+          | inr z ↦ rw z.acc-is (d.0, d.1 ∙ grind (y.if-k1-eq1-else-k1-eq1.is, z.if-k2-eq1-else-k1-eq1.is, b1, b2)) ]) ]) ] in
+    (new.0, λ e x y. new.1 ∙ (
+      let cases : (e ≡ 0) ⊎ (0 < e) = omega in
+      elim cases [
+        inl z ↦
+          let dz : D ≡ 0 = grind (ap (λ y. 2 ^ y) z, x) in
+          let ez : E ≡ 0 = grind (ap (λ y. 2 ^ y) z, y) in
+          let a : A ≡ None = old 0 (grind (dz)) (grind (ez)) ∙ joint-zero m G Q (D / 2) (E / 2) in
+          rw (z, dz, ez) (ap (λ y. double m y) a ∙ sym (joint-zero m G Q 0 0))
+      | inr p ↦
+          let h : e ≡ suc (e - 1) = grind (p) in
+          let l1 : D / 2 < 2 ^ (e - 1) = omega (x, ap (λ y. 2 ^ y) h ∙ pow-suc 2 (e - 1)) in
+          let l2 : E / 2 < 2 ^ (e - 1) = omega (y, ap (λ y. 2 ^ y) h ∙ pow-suc 2 (e - 1)) in
+          ap (λ y. pick m G Q (D % 2) (E % 2) (double m y)) (old (e - 1) l1 l2)
+            ∙ sym (ap (λ y. joint m G Q y D E) h ∙ joint-next m G Q (e - 1) D E) ]))
