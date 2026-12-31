@@ -1,4 +1,8 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Vectors
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto)

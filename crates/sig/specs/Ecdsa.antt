@@ -1,0 +1,174 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- ECDSA verification (FIPS 186-5 6.4.2) on a curve y^2 = x^3 - 3 x + b mod p, on natural numbers.
+-- Points are Jacobian: (X, Y, Z) is the point (X / Z^2, Y / Z^3), and None the point at infinity.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌&&◌, Bool, List, [], None, Option, Some, cond, eqb, false, length, ltb, true, ℕ,
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, take, drop
+from native.List use get_or
+from Rattle.rattle_tls_sig.specs.Numbers use be
+
+-- ---- Numbers mod m
+
+abbrev pub fa : ℕ → ℕ → ℕ → ℕ
+fa m a b = (a + b) % m
+
+abbrev pub fs : ℕ → ℕ → ℕ → ℕ
+fs m a b = (a + (m - b)) % m
+
+abbrev pub fm : ℕ → ℕ → ℕ → ℕ
+fm m a b = (a * b) % m
+
+-- One step of a power: the square, times a where the exponent's bit is 1.
+abbrev pub pow_step : ℕ → ℕ → ℕ → ℕ → ℕ
+pow_step m a bit r = cond (eqb bit 0) (fm m r r) (fm m (fm m r r) a)
+
+-- a^e mod m, for e below 2^n (proofs/Numbers.antt, pow-is).
+unfoldable pub pow : ℕ → ℕ → ℕ → ℕ → ℕ
+pow m a zero e = 1 % m
+pow m a (suc n) e = pow_step m a (e % 2) (pow m a n (e / 2))
+
+-- 1 / a mod the prime m, as a^(m - 2).
+abbrev pub inverse : ℕ → ℕ → ℕ → ℕ
+inverse n m a = pow m a n (m - 2)
+
+-- ---- Points
+
+abbrev pub Point : Type 0
+Point = Option (ℕ × ℕ × ℕ)
+
+abbrev pub twice : ℕ → ℕ → ℕ
+twice p a = fa p a a
+
+abbrev pub thrice : ℕ → ℕ → ℕ
+thrice p a = fa p (fa p a a) a
+
+-- With m = 3 (x - z^2) (x + z^2), s = 4 x y^2 and y2 = y^2: X = m^2 - 2 s, Y = m (s - X) - 8 y^4, Z = 2 y z.
+abbrev pub double_y : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+double_y p m s y2 z3 x3 = Some (x3, fs p (fm p m (fs p s x3)) (twice p (twice p (twice p (fm p y2 y2)))), z3)
+
+abbrev pub double_x : ℕ → ℕ → ℕ → ℕ → ℕ → Point
+double_x p m s y2 z3 = double_y p m s y2 z3 (fs p (fm p m m) (twice p s))
+
+abbrev pub double_some : ℕ → ℕ → ℕ → ℕ → Point
+double_some p x y z = cond (eqb y 0) None
+    (double_x p (thrice p (fm p (fs p x (fm p z z)) (fa p x (fm p z z)))) (twice p (twice p (fm p x (fm p y y))))
+      (fm p y y) (twice p (fm p y z)))
+
+abbrev pub double : ℕ → Point → Point
+double p a = elim a [ Some c ↦ double_some p c.0 c.1 c.2 | None ↦ None ]
+
+-- With h = x2 z1^2 - x1 z2^2, r = y2 z1^3 - y1 z2^3, v = x1 z2^2 h^2 and s1 = y1 z2^3:
+-- X = r^2 - h^3 - 2 v, Y = r (v - X) - s1 h^3, Z = z1 z2 h.
+abbrev pub add_y : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+add_y p r v s1 h3 z3 x3 = Some (x3, fs p (fm p r (fs p v x3)) (fm p s1 h3), z3)
+
+abbrev pub add_x : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+add_x p r v s1 h3 z3 = add_y p r v s1 h3 z3 (fs p (fs p (fm p r r) h3) (twice p v))
+
+abbrev pub add_h : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+add_h p h r u1 s1 z12 h2 = add_x p r (fm p u1 h2) s1 (fm p h h2) (fm p z12 h)
+
+-- Equal x: the same point, or two that cancel out.
+abbrev pub add_some : ℕ → Point → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+add_some p a h r u1 s1 z12 = cond (eqb h 0) (cond (eqb r 0) (double p a) None) (add_h p h r u1 s1 z12 (fm p h h))
+
+abbrev pub cube : ℕ → ℕ → ℕ
+cube p z = fm p z (fm p z z)
+
+abbrev pub add : ℕ → Point → Point → Point
+add p a b = elim a [
+    Some c ↦ elim b [
+      Some d ↦ add_some p (Some c) (fs p (fm p d.0 (fm p c.2 c.2)) (fm p c.0 (fm p d.2 d.2)))
+          (fs p (fm p d.1 (cube p c.2)) (fm p c.1 (cube p d.2)))
+          (fm p c.0 (fm p d.2 d.2)) (fm p c.1 (cube p d.2)) (fm p c.2 d.2)
+    | None ↦ Some c ]
+  | None ↦ b ]
+
+-- a, a + g, a + q or a + g + q, for the bits i and j.
+abbrev pub pick : ℕ → Point → Point → ℕ → ℕ → Point → Point
+pick p g q i j a = cond (eqb i 0) (cond (eqb j 0) a (add p a q)) (cond (eqb j 0) (add p a g) (add p a (add p g q)))
+
+-- u g + v q, for u and v below 2^n: doubles and adds for both at once, highest bit first.
+unfoldable pub joint : ℕ → Point → Point → ℕ → ℕ → ℕ → Point
+joint p g q zero u v = None
+joint p g q (suc n) u v = pick p g q (u % 2) (v % 2) (double p (joint p g q n (u / 2) (v / 2)))
+
+-- ---- The signature
+
+-- The curve: the prime p, the order n of the base point (gx, gy), b, and the bytes of a number mod p.
+pub record Curve : Type 0 where
+  pub p : ℕ
+  pub n : ℕ
+  pub b : ℕ
+  pub gx : ℕ
+  pub gy : ℕ
+  pub size : ℕ
+
+-- y^2 = x^3 - 3 x + b.
+abbrev pub on_curve : Curve → ℕ → ℕ → Bool
+on_curve c x y = eqb (fm c.p y y) (fa c.p (fs c.p (fm c.p (fm c.p x x) x) (thrice c.p x)) c.b)
+
+-- Steps 7 to 9: not the point at infinity, and its x is r mod n.
+abbrev pub x_is : Curve → Point → ℕ → Bool
+x_is c a r = elim a [
+    Some t ↦ cond (eqb t.2 0) false (eqb (fm c.p t.0 (inverse (8 * c.size) c.p (fm c.p t.2 t.2)) % c.n) r)
+  | None ↦ false ]
+
+-- Steps 4 to 6, with w = 1 / s.
+abbrev pub sum_of : Curve → ℕ → ℕ → ℕ → ℕ → ℕ → Point
+sum_of c x y e r w = joint c.p (Some (c.gx, c.gy, 1)) (Some (x, y, 1)) (8 * c.size) (fm c.n e w) (fm c.n r w)
+
+-- (r, s) is a signature of the hash e under the public key (x, y).
+abbrev pub verify : Curve → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+verify c x y e r s = ltb 0 r && ltb r c.n && ltb 0 s && ltb s c.n && ltb x c.p && ltb y c.p && on_curve c x y
+    && x_is c (sum_of c x y e r (inverse (8 * c.size) c.n s)) r
+
+-- ---- As bytes
+
+-- An INTEGER at i in DER (X.690 8.3 and 10.1): the tag, a length below 128, then a number that is
+-- not negative and has no 0 at the front that it could do without.
+abbrev pub int_ok : List ℕ → ℕ → Bool
+int_ok d i = eqb (get_or d i 0) 2 && ltb 0 (get_or d (i + 1) 0) && ltb (get_or d (i + 1) 0) 128
+    && ltb (get_or d (i + 2) 0) 128
+    && cond (eqb (get_or d (i + 1) 0) 1) true (cond (eqb (get_or d (i + 2) 0) 0) (ltb 127 (get_or d (i + 3) 0)) true)
+
+abbrev pub int_end : List ℕ → ℕ → ℕ
+int_end d i = i + 2 + get_or d (i + 1) 0
+
+abbrev pub int_at : List ℕ → ℕ → ℕ
+int_at d i = be (take (get_or d (i + 1) 0) (drop (i + 2) d))
+
+-- SEQUENCE { r INTEGER, s INTEGER } (SEC 1 C.5) from i on, and nothing after it.
+abbrev pub two_ints : List ℕ → ℕ → Option (ℕ × ℕ)
+two_ints d i = cond (int_ok d i && int_ok d (int_end d i) && eqb (int_end d (int_end d i)) (length d))
+    (Some (int_at d i, int_at d (int_end d i))) None
+
+-- The length takes one byte below 128, or 0x81 and one byte from 128 on.
+abbrev pub der_sig : List ℕ → Option (ℕ × ℕ)
+der_sig d = cond (eqb (get_or d 0 0) 48)
+    (cond (ltb (get_or d 1 0) 128)
+      (cond (eqb (2 + get_or d 1 0) (length d)) (two_ints d 2) None)
+      (cond (eqb (get_or d 1 0) 129 && ltb 127 (get_or d 2 0) && eqb (3 + get_or d 2 0) (length d)) (two_ints d 3) None))
+    None
+
+-- The key is an uncompressed point (SEC 1 2.3.3): 4, x, y. The hash is as long as n.
+abbrev pub ecdsa : Curve → List ℕ → List ℕ → List ℕ → Bool
+ecdsa c key hash der = elim (der_sig der) [
+    Some t ↦ eqb (length key) (2 * c.size + 1) && eqb (get_or key 0 0) 4
+      && verify c (be (take c.size (drop 1 key))) (be (drop (c.size + 1) key)) (be hash) t.0 t.1
+  | None ↦ false ]
+
+-- P-384 (SP 800-186 3.2.1.4).
+abbrev pub P384 : Curve
+P384 = record {
+  p = 2 ^ 384 - 2 ^ 128 - 2 ^ 96 + 2 ^ 32 - 1;
+  n = 39402006196394479212279040100143613805079739270465446667946905279627659399113263569398956308152294913554433653942643;
+  b = 27580193559959705877849011840389048093056905856361568521428707301988689241309860865136260764883745107765439761230575;
+  gx = 26247035095799689268623156744566981891852923491109213387815615900925518854738050089022388053975719786650872476732087;
+  gy = 8325710961489029985546751289520108179287853048861315594709205902480503199884419224438643760392947333078086511627871;
+  size = 48;
+}
+
+abbrev pub ecdsa_p384 : List ℕ → List ℕ → List ℕ → Bool
+ecdsa_p384 key hash der = ecdsa P384 key hash der

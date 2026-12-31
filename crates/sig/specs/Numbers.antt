@@ -1,0 +1,47 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Numbers as limbs of 32 bits, the lowest first, and as big-endian bytes.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌&&◌, Bool, List, [], cond, eqb, leb, length, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use get_or
+
+-- What a 1 in limb i counts.
+unfoldable pub weight : ℕ → ℕ
+weight zero = 1
+weight (suc i) = weight i * 4294967296
+
+-- The number in the lowest n limbs of l.
+unfoldable pub low : List ℕ → ℕ → ℕ
+low l zero = 0
+low l (suc n) = low l n + get_or l n 0 * weight n
+
+abbrev pub num : List ℕ → ℕ
+num l = low l (length l)
+
+-- Each limb has 32 bits.
+abbrev pub limbs : List ℕ → Type 0
+limbs l = (i : ℕ) → get_or l i 0 < 4294967296
+
+-- No 0 at the top.
+abbrev pub trimmed : List ℕ → Type 0
+trimmed l = 0 < length l → 0 < get_or l (length l - 1) 0
+
+-- The number that big-endian bytes hold, after a.
+unfoldable pub be_from : ℕ → List ℕ → ℕ
+be_from a [] = a
+be_from a (b ∷ bs) = be_from (a * 256 + b) bs
+
+abbrev pub be : List ℕ → ℕ
+be bs = be_from 0 bs
+
+-- -1, 0 or 1 as a is below b, b itself, or above.
+abbrev pub order : ℕ → ℕ → ℤ
+order a b = cond (ltb a b) (negsuc 0) (cond (ltb b a) (pos 1) (pos 0))
+
+-- Montgomery's form of x mod m is x * weight k mod m. This is x again: the inverse of 2 is (m + 1) / 2.
+abbrev pub slot : ℕ → ℕ → ℕ
+slot m k = ((m + 1) / 2) ^ (32 * k)
+
+abbrev pub residue : ℕ → ℕ → ℕ → ℕ
+residue m k a = (a * slot m k) % m
