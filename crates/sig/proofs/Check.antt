@@ -1,0 +1,542 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The whole check of a signature.
+from RattleGenerated.Prelude use ThisTarget
+mod Check ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ◌&&◌, ◌⊎◌, ◌≢◌, List, [], None, Option, Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, drop, take, true, false, Bool
+from native.List use get_or, get_elem?, drop-take, ext_get_or
+from native.Nat use mod-lt, mod-eq_of_lt, mod-mul-mod, pow-le-pow_right, lt_of_lt_of_le, pow-add
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.rattle_tls_sig.crate.needs use
+    ecdsa-ecdsa_verify_curve-returns-then-cmp_u-ge0-goal, ecdsa-ecdsa_verify_curve-returns-then-not-eq-goal,
+    ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont-goal, ecdsa-ecdsa_verify_curve-returns-goal,
+    ecdsa-ecdsa_p384_verify_hash-returns-goal
+from Rattle.rattle_tls_sig.crate.proofs.Numbers use
+    elem-get, weight-pos, weight-is, weight-mono, low-suc, low-mod, low-top, limbs-of, low-zero, weight-zero
+from Rattle.rattle_tls_sig.crate.proofs.Mont use one-two, residue-mod, slot-is
+from Rattle.rattle_tls_sig.crate.proofs.Points use mulR, addR, subR, residue-same, zero-is
+from Rattle.rattle_tls_sig.specs use
+    weight, num, low, limbs, trimmed, be, be_from, residue, IsMont, IsBelow, AreBelow, jac, fa, fs, fm, thrice, pow, inverse, joint,
+    Point, Curve, IsCurve, on_curve, x_is, sum_of, verify, der_sig, ecdsa, P384, ecdsa_p384
+
+-- ---- Lengths and equal numbers
+
+pub be-lt : (l : List ℕ) (a : ℕ) → ((i v : ℕ) → get_elem? l i ≡ Some v → v < 256) → be_from a l < (a + 1) * 2 ^ (8 * length l)
+unfolding Rattle.rattle_tls_sig.specs.be_from
+be-lt [] a h = grind
+be-lt (b ∷ r) a h =
+    let q : b < 256 = h 0 b refl in
+    let i = be-lt r (a * 256 + b) (λ j v e. h (suc j) v e) in
+    let w = 2 ^ (8 * length r) in
+    let e : 2 ^ (8 * suc (length r)) ≡ w * 256 = ap (λ n. 2 ^ n) {x = 8 * suc (length r)} {y = 8 * length r + 8} (grind) ∙ pow-add 2 (8 * length r) 8 in
+    let g : (a * 256 + b + 1) * w ≤ (a + 1) * 256 * w = native.Nat.mul-le-mul_right w (let z : a * 256 + b + 1 ≤ (a + 1) * 256 = omega (q) in z) in
+    let t : (a + 1) * 256 * w ≡ (a + 1) * (w * 256) = grind in
+    lt_of_lt_of_le i (subst (λ z. (a * 256 + b + 1) * w ≤ z) (t ∙ ap (λ z. (a + 1) * z) (sym e)) g)
+
+-- A number that fits in n bytes has at most n limbs, for a generous n.
+pub short : (l : List ℕ) (n : ℕ) → trimmed l → num l < 2 ^ (8 * n) → n ≤ 1024 → length l < 2 ^ 26
+short l n t h c =
+    let cases : (length l ≤ n) ⊎ (n < length l) = omega in
+    elim cases [
+      inl s ↦ grind (s, c)
+    | inr s ↦
+        let p = length l - 1 in
+        let e : length l ≡ suc p = omega (s) in
+        let a : weight p ≤ num l = subst (λ j. weight p ≤ low l j) (sym e) (low-top l p (t (omega (s)))) in
+        let q : p ≡ n + (p - n) = omega (s) in
+        let b : weight n ≤ weight p = subst (λ j. weight n ≤ weight j) (sym q) (weight-mono n (p - n)) in
+        let w : 2 ^ (8 * n) ≤ weight n = subst (λ z. 2 ^ (8 * n) ≤ z) (sym (weight-is n)) (pow-le-pow_right one-two (let z : 8 * n ≤ 32 * n = omega in z)) in
+        absurd (omega (h, a, b, w)) ]
+
+pub empty-is : (l : List ℕ) → trimmed l → eqb (length l) 0 ≡ eqb (num l) 0
+empty-is [] t = grind (low-zero [])
+empty-is (x ∷ r) t =
+    let h : 0 < get_or (x ∷ r) (length r) 0 = grind (t (grind)) in
+    grind (low-top (x ∷ r) (length r) h, weight-pos (length r))
+
+pub cancel : (a b w : ℕ) → 1 ≤ w → a * w ≡ b * w → a ≡ b
+cancel a b w h e =
+    let under : (x y : ℕ) → x < y → x * w < y * w = λ x y l.
+      let t : suc x * w ≤ y * w = native.Nat.mul-le-mul_right w l in
+      grind (t, h) in
+    let cases : (a ≡ b) ⊎ ((a < b) ⊎ (b < a)) = omega in
+    elim cases [
+      inl s ↦ s
+    | inr s ↦ elim s [ inl l ↦ absurd (grind (under a b l, e)) | inr l ↦ absurd (grind (under b a l, e)) ] ]
+
+pub num-same : (a b : List ℕ) → limbs a → limbs b → length a ≡ length b → num a ≡ num b → a ≡ b
+num-same a b ha hb l e =
+    ext_get_or 0 a b l (λ j c.
+      let n = length a in
+      let at : (i : ℕ) → i ≤ n → low a i ≡ low b i = λ i d.
+        let f : i + (n - i) ≡ n = omega (d) in
+        sym (low-mod a i (n - i) ha) ∙ ap (λ z. z % weight i) (ap (λ z. low a z) f ∙ e ∙ ap (λ z. low b z) (sym l ∙ sym f)) ∙ low-mod b i (n - i) hb in
+      let g : get_or a j 0 * weight j ≡ get_or b j 0 * weight j =
+        grind (low-suc a j, low-suc b j, at j (grind (c)), at (suc j) (grind (c))) in
+      cancel (get_or a j 0) (get_or b j 0) (weight j) (weight-pos j) g)
+
+pub two-is : (l : List ℕ) → l ≡ 2 ∷ [] → num l ≡ 2
+two-is l e = ap (λ l. num l) e ∙ low-suc (2 ∷ []) 0 ∙ grind (low-zero (2 ∷ []), weight-zero)
+
+-- ---- Powers and Montgomery's form
+
+mod _ {M : List ℕ} {k n0 : ℕ} {r r2 : List ℕ} where
+  pub powR : {a a' o x : List ℕ} (e : ℕ) → IsMont M k n0 r r2 → IsBelow a k (num M) → a' ≡ a → length x < 2 ^ 26 → num x ≡ num M - 2 → num M < 2 ^ e
+      → (IsMont M k n0 r r2 → IsBelow a' k (num M) → length x < 2 ^ 26
+          → IsBelow o k (num M) × ((n : ℕ) → num x < 2 ^ n → residue (num M) k (num o) ≡ pow (num M) (residue (num M) k (num a')) n (num x)))
+      → IsBelow o k (num M) × (residue (num M) k (num o) ≡ inverse e (num M) (residue (num M) k (num a)))
+  powR {a} {a'} {o} {x} e c b ea l is s f =
+      let q = f c (rw ea b) l in
+      (q.0, q.1 e (omega (is, s)) ∙ ap₂ (λ y z. pow (num M) (residue (num M) k (num y)) e z) ea is)
+
+  pub oneR : IsMont M k n0 r r2 → IsBelow r k (num M) × (residue (num M) k (num r) ≡ 1)
+  oneR c =
+      let p : 0 < num M = omega (c.above) in
+      ((c.r_size, subst (λ z. z < num M) (sym c.r_is) (mod-lt (weight k) p)),
+       ap (λ z. residue (num M) k z) c.r_is ∙ residue-mod (num M) k (weight k) ∙ slot-is (num M) k c.odd ∙ mod-eq_of_lt c.above)
+
+-- ---- The parts of the check
+
+pub opened : (c : Curve) (key hash der : List ℕ) (r s x y : ℕ) → der_sig der ≡ Some (r, s) → length key ≡ 2 * c.size + 1 → get_or key 0 0 ≡ 4
+    → x ≡ be (take c.size (drop 1 key)) → y ≡ be (drop (c.size + 1) key) → ecdsa c key hash der ≡ verify c x y (be hash) r s
+opened c key hash der r s x y d l t ex ey =
+    let l1 : eqb (length key) (2 * c.size + 1) ≡ true = grind only (l) in
+    let t1 : eqb (get_or key 0 0) 4 ≡ true = grind only (t) in
+    rw (d, ex, ey) (ap₂ (λ a b. a && b && verify c (be (take c.size (drop 1 key))) (be (drop (c.size + 1) key)) (be hash) r s) l1 t1)
+
+pub outside : (c : Curve) (x y e r s : ℕ) → (r ≡ 0) ⊎ ((s ≡ 0) ⊎ ((c.n ≤ r) ⊎ (c.n ≤ s))) → verify c x y e r s ≡ false
+outside c x y e r s h = grind only (h)
+
+pub off : (c : Curve) (x y e r s : ℕ) → on_curve c x y ≡ false → verify c x y e r s ≡ false
+off c x y e r s h = grind only (h)
+
+pub inside : (c : Curve) (x y e r s : ℕ) → (0 < r) × (r < c.n) × (0 < s) × (s < c.n) × (x < c.p) × (y < c.p) → on_curve c x y ≡ true
+    → verify c x y e r s ≡ x_is c (sum_of c x y e r (inverse (8 * c.size) c.n s)) r
+inside c x y e r s h o = grind only (h, o)
+
+pub ecdsa-ecdsa_verify_curve-returns-then-cmp_u-ge0 {𝓁} : ecdsa-ecdsa_verify_curve-returns-then-cmp_u-ge0-goal {𝓁}
+ecdsa-ecdsa_verify_curve-returns-then-cmp_u-ge0 k = λ c C hl.
+    let Rn = k.in-Some.field-0.0.limbs in
+    let Sn = k.in-Some.field-0.1.limbs in
+    let P = k.from_be_bytes-p_big.result.limbs in
+    let N = k.from_be_bytes-n_big.result.limbs in
+    let key = k.args.pubkey.now in
+    let d : (der_sig k.args.der_sig.now ≡ Some (num Rn, num Sn)) × trimmed Rn × trimmed Sn = grind (k.decode_der_ecdsa_sig-r.ensures.value, k.in-Some.is) in
+    let cl : k.len-clen.result ≡ c.size = k.len-clen.ensures.value ∙ C.size_is in
+    let ln : length key ≡ 2 * c.size + 1 =
+      grind (k.len.ensures.value, k.if-len-saturating_add.is, k.saturating_add.ensures.value, k.saturating_mul.ensures.value, cl, C.few, k.target-width) in
+    let g0 : get_or key 0 0 ≡ 4 = elem-get key 0 k.element-pubkey.value k.element-pubkey.is ∙ k.if-pubkey-ne4.is in
+    let pp : num P ≡ c.p = k.from_be_bytes-p_big.ensures.value.0 ∙ C.p_is in
+    let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
+    let tp = k.from_be_bytes-p_big.ensures.value.1 in
+    let tn = k.from_be_bytes-n_big.ensures.value.1 in
+    let op = opened c key k.args.hash.now k.args.der_sig.now (num Rn) (num Sn) (be (take c.size (drop 1 key))) (be (drop (c.size + 1) key)) d.0 ln g0 refl refl in
+    let bad : (num Rn ≡ 0) ⊎ ((num Sn ≡ 0) ⊎ ((c.n ≤ num Rn) ⊎ (c.n ≤ num Sn))) =
+      elim k.after-if-is_zero-2.branch [
+        inl a ↦ elim a.after-if-is_zero-3.branch [
+          inl b ↦ elim b.after-if-is_zero-4.branch [
+            inl z ↦ inl (grind (k.is_zero.ensures.exact, z.if-is_zero.is, empty-is Rn d.1))
+          | inr z ↦ inr (inl (grind (z.is_zero-else-is_zero.ensures.exact, z.if-is_zero-else-is_zero.is, empty-is Sn d.2))) ]
+        | inr b ↦ inr (inr (inl (grind (b.cmp_u.ensures.value d.1 tn, b.if-cmp_u-ge0.is, np)))) ]
+      | inr a ↦ inr (inr (inr (grind (a.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, a.if-cmp_u-ge0-else-cmp_u-ge0.is, np)))) ] in
+    sym (op ∙ outside c (be (take c.size (drop 1 key))) (be (drop (c.size + 1) key)) (be k.args.hash.now) (num Rn) (num Sn) bad)
+
+pub ecdsa-ecdsa_verify_curve-returns-then-not-eq {𝓁} : ecdsa-ecdsa_verify_curve-returns-then-not-eq-goal {𝓁}
+ecdsa-ecdsa_verify_curve-returns-then-not-eq k = λ c C hl.
+    let Rn = k.in-Some.field-0.0.limbs in
+    let Sn = k.in-Some.field-0.1.limbs in
+    let P = k.from_be_bytes-p_big.result.limbs in
+    let N = k.from_be_bytes-n_big.result.limbs in
+    let key = k.args.pubkey.now in
+    let d : (der_sig k.args.der_sig.now ≡ Some (num Rn, num Sn)) × trimmed Rn × trimmed Sn = grind (k.decode_der_ecdsa_sig-r.ensures.value, k.in-Some.is) in
+    let cl : k.len-clen.result ≡ c.size = k.len-clen.ensures.value ∙ C.size_is in
+    let ln : length key ≡ 2 * c.size + 1 =
+      grind (k.len.ensures.value, k.if-len-saturating_add.is, k.saturating_add.ensures.value, k.saturating_mul.ensures.value, cl, C.few, k.target-width) in
+    let g0 : get_or key 0 0 ≡ 4 = elem-get key 0 k.element-pubkey.value k.element-pubkey.is ∙ k.if-pubkey-ne4.is in
+    let pp : num P ≡ c.p = k.from_be_bytes-p_big.ensures.value.0 ∙ C.p_is in
+    let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
+    let tp = k.from_be_bytes-p_big.ensures.value.1 in
+    let tn = k.from_be_bytes-n_big.ensures.value.1 in
+    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
+    let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
+    let QX = k.from_be_bytes-qx_big.result.limbs in
+    let QY = k.from_be_bytes-qy_big.result.limbs in
+    let c1 : k.saturating_add-2.result ≡ c.size + 1 = grind (k.saturating_add-2.ensures.value, cl, C.few, k.target-width) in
+    let c2 : k.saturating_add-3.result ≡ c.size + 1 = grind (k.saturating_add-3.ensures.value, cl, C.few, k.target-width) in
+    let x1 : k.index.result.now ≡ take c.size (drop 1 key) =
+      grind (k.index.ensures.value) ∙ drop-take 1 k.saturating_add-2.result key
+        ∙ ap (λ m. take m (drop 1 key)) {x = k.saturating_add-2.result - 1} {y = c.size} (grind (c1)) in
+    let y1 : k.index-2.result.now ≡ drop (c.size + 1) key = grind (k.index-2.ensures.value) ∙ ap (λ m. drop m key) c2 in
+    let ex : num QX ≡ be (take c.size (drop 1 key)) = k.from_be_bytes-qx_big.ensures.value.0 ∙ ap (λ l. be l) x1 in
+    let ey : num QY ≡ be (drop (c.size + 1) key) = k.from_be_bytes-qy_big.ensures.value.0 ∙ ap (λ l. be l) y1 in
+    let op = opened c key k.args.hash.now k.args.der_sig.now (num Rn) (num Sn) (num QX) (num QY) d.0 ln g0 ex ey in
+    let tx = k.from_be_bytes-qx_big.ensures.value.1 in
+    let ty = k.from_be_bytes-qy_big.ensures.value.1 in
+    let xl : num QX < num P = grind (k.cmp_u-2.ensures.value tx tp, k.if-cmp_u-ge0-2.is) in
+    let yl : num QY < num P = grind (k.cmp_u-else-cmp_u-ge0-2.ensures.value ty tp, k.if-cmp_u-ge0-else-cmp_u-ge0-2.is) in
+    let E = 8 * c.size in
+    let pf : num P < 2 ^ E = subst (λ z. z < 2 ^ E) (sym pp) C.p_fits in
+    let nf : num N < 2 ^ E = subst (λ z. z < 2 ^ E) (sym np) C.n_fits in
+    let fits : (l : List ℕ) → trimmed l → num l < 2 ^ E → length l < 2 ^ 26 = λ l t h. short l c.size t h C.few in
+    let pm = k.in-Some-new.field-0 in
+    let nm = k.in-Some-new-2.field-0 in
+    let pn : (pm.m ≡ P) × (1 < num P → trimmed P → length P < 2 ^ 26 → IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2) = grind (k.new-pmc.ensures.value, k.in-Some-new.is) in
+    let nn : (nm.m ≡ N) × (1 < num N → trimmed N → length N < 2 ^ 26 → IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2) = grind (k.new-nmc.ensures.value, k.in-Some-new-2.is) in
+    let M : IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2 = pn.1 (grind (pp, C.p_above)) tp (fits P tp pf) in
+    let L : IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2 = nn.1 (grind (np, C.n_above)) tn (fits N tn nf) in
+    let m = num pm.m in
+    let n = num nm.m in
+    let mp : m ≡ c.p = ap (λ l. num l) pn.0 ∙ pp in
+    let nq : n ≡ c.n = ap (λ l. num l) nn.0 ∙ np in
+    let R = residue m pm.k in
+    let below : (a : ℕ) → a < c.p → a < m = λ a h. subst (λ z. a < z) (sym mp) h in
+    let fitsp : (l : List ℕ) → trimmed l → num l < m → length l < 2 ^ 26 = λ l t h. fits l t (omega (h, pf, mp, pp)) in
+    let xm : num QX < m = subst (λ z. num QX < z) (pp ∙ sym mp) xl in
+    let ym : num QY < m = subst (λ z. num QY < z) (pp ∙ sym mp) yl in
+    let hx = k.to_mont-qxm.ensures.value M tx (fitsp QX tx xm) in
+    let hy = k.to_mont-qym.ensures.value M ty (fitsp QY ty ym) in
+    let qx : IsBelow k.to_mont-qxm.result pm.k m × (R (num k.to_mont-qxm.result) ≡ num QX) = (hx.0, hx.1 ∙ mod-eq_of_lt xm) in
+    let qy : IsBelow k.to_mont-qym.result pm.k m × (R (num k.to_mont-qym.result) ≡ num QY) = (hy.0, hy.1 ∙ mod-eq_of_lt ym) in
+    let BB = k.from_be_bytes.result.limbs in
+    let be1 : num BB ≡ c.b = k.from_be_bytes.ensures.value.0 ∙ C.b_is in
+    let bl : num BB < m = below (num BB) (subst (λ z. z < c.p) (sym be1) C.b_below) in
+    let hb = k.to_mont-bm.ensures.value M k.from_be_bytes.ensures.value.1 (fitsp BB k.from_be_bytes.ensures.value.1 bl) in
+    let qb : IsBelow k.to_mont-bm.result pm.k m × (R (num k.to_mont-bm.result) ≡ c.b) = (hb.0, hb.1 ∙ mod-eq_of_lt bl ∙ be1) in
+    let d-mont_mul-lhs = mulR M qy.0 qy.0 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-lhs.ensures.value in
+    let d-mont_mul-x2 = mulR M qx.0 qx.0 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-x2.ensures.value in
+    let d-mont_mul-x3 = mulR M d-mont_mul-x2.0 qx.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-x3.ensures.value in
+    let d-mont_add = addR M qx.0 qx.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_add.ensures.value in
+    let d-mont_add-three_x = addR M d-mont_add.0 qx.0 k.as_slice-9.ensures.value k.as_slice-10.ensures.value k.mont_add-three_x.ensures.value in
+    let d-mont_sub = subR M d-mont_mul-x3.0 d-mont_add-three_x.0 k.as_slice-11.ensures.value k.as_slice-12.ensures.value k.mont_sub.ensures.value in
+    let d-mont_add-rhs = addR M d-mont_sub.0 qb.0 k.as_slice-13.ensures.value k.as_slice-14.ensures.value k.mont_add-rhs.ensures.value in
+    let lh : R (num k.mont_mul-lhs.result) ≡ fm c.p (num QY) (num QY) = d-mont_mul-lhs.1 ∙ ap₂ (λ a b. fm a b b) mp qy.1 in
+    let rh : R (num k.mont_add-rhs.result) ≡ fa c.p (fs c.p (fm c.p (fm c.p (num QX) (num QX)) (num QX)) (thrice c.p (num QX))) c.b =
+      subst (λ z. R (num k.mont_add-rhs.result) ≡ fa z (fs z (fm z (fm z (num QX) (num QX)) (num QX)) (thrice z (num QX))) c.b) mp
+        (grind only (qx.1, qb.1, d-mont_mul-x2.1, d-mont_mul-x3.1, d-mont_add.1, d-mont_add-three_x.1, d-mont_sub.1, d-mont_add-rhs.1)) in
+    let differ : R (num k.mont_mul-lhs.result) ≢ R (num k.mont_add-rhs.result) = λ e.
+      let e1 = residue-same m pm.k (num k.mont_mul-lhs.result) (num k.mont_add-rhs.result) M.odd d-mont_mul-lhs.0.1 d-mont_add-rhs.0.1 e in
+      let e2 = num-same k.mont_mul-lhs.result k.mont_add-rhs.result (limbs-of k.mont_mul-lhs.result k.mont_mul-lhs.range-facts.1)
+        (limbs-of k.mont_add-rhs.result k.mont_add-rhs.range-facts.1) (d-mont_mul-lhs.0.0 ∙ sym d-mont_add-rhs.0.0) e1 in
+      grind (k.eq.ensures.value, k.if-not-eq.is, e2, list_eq_itself) in
+    let on : on_curve c (num QX) (num QY) ≡ false = grind only (lh, rh, differ) in
+    sym (op ∙ off c (num QX) (num QY) (be k.args.hash.now) (num Rn) (num Sn) on)
+
+pub ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont {𝓁} : ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont-goal {𝓁}
+ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont k = λ c C hl.
+    let Rn = k.in-Some.field-0.0.limbs in
+    let Sn = k.in-Some.field-0.1.limbs in
+    let P = k.from_be_bytes-p_big.result.limbs in
+    let N = k.from_be_bytes-n_big.result.limbs in
+    let key = k.args.pubkey.now in
+    let d : (der_sig k.args.der_sig.now ≡ Some (num Rn, num Sn)) × trimmed Rn × trimmed Sn = grind (k.decode_der_ecdsa_sig-r.ensures.value, k.in-Some.is) in
+    let cl : k.len-clen.result ≡ c.size = k.len-clen.ensures.value ∙ C.size_is in
+    let ln : length key ≡ 2 * c.size + 1 =
+      grind (k.len.ensures.value, k.if-len-saturating_add.is, k.saturating_add.ensures.value, k.saturating_mul.ensures.value, cl, C.few, k.target-width) in
+    let g0 : get_or key 0 0 ≡ 4 = elem-get key 0 k.element-pubkey.value k.element-pubkey.is ∙ k.if-pubkey-ne4.is in
+    let pp : num P ≡ c.p = k.from_be_bytes-p_big.ensures.value.0 ∙ C.p_is in
+    let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
+    let tp = k.from_be_bytes-p_big.ensures.value.1 in
+    let tn = k.from_be_bytes-n_big.ensures.value.1 in
+    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
+    let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
+    let QX = k.from_be_bytes-qx_big.result.limbs in
+    let QY = k.from_be_bytes-qy_big.result.limbs in
+    let c1 : k.saturating_add-2.result ≡ c.size + 1 = grind (k.saturating_add-2.ensures.value, cl, C.few, k.target-width) in
+    let c2 : k.saturating_add-3.result ≡ c.size + 1 = grind (k.saturating_add-3.ensures.value, cl, C.few, k.target-width) in
+    let x1 : k.index.result.now ≡ take c.size (drop 1 key) =
+      grind (k.index.ensures.value) ∙ drop-take 1 k.saturating_add-2.result key
+        ∙ ap (λ m. take m (drop 1 key)) {x = k.saturating_add-2.result - 1} {y = c.size} (grind (c1)) in
+    let y1 : k.index-2.result.now ≡ drop (c.size + 1) key = grind (k.index-2.ensures.value) ∙ ap (λ m. drop m key) c2 in
+    let ex : num QX ≡ be (take c.size (drop 1 key)) = k.from_be_bytes-qx_big.ensures.value.0 ∙ ap (λ l. be l) x1 in
+    let ey : num QY ≡ be (drop (c.size + 1) key) = k.from_be_bytes-qy_big.ensures.value.0 ∙ ap (λ l. be l) y1 in
+    let op = opened c key k.args.hash.now k.args.der_sig.now (num Rn) (num Sn) (num QX) (num QY) d.0 ln g0 ex ey in
+    let tx = k.from_be_bytes-qx_big.ensures.value.1 in
+    let ty = k.from_be_bytes-qy_big.ensures.value.1 in
+    let xl : num QX < num P = grind (k.cmp_u-2.ensures.value tx tp, k.if-cmp_u-ge0-2.is) in
+    let yl : num QY < num P = grind (k.cmp_u-else-cmp_u-ge0-2.ensures.value ty tp, k.if-cmp_u-ge0-else-cmp_u-ge0-2.is) in
+    let E = 8 * c.size in
+    let pf : num P < 2 ^ E = subst (λ z. z < 2 ^ E) (sym pp) C.p_fits in
+    let nf : num N < 2 ^ E = subst (λ z. z < 2 ^ E) (sym np) C.n_fits in
+    let fits : (l : List ℕ) → trimmed l → num l < 2 ^ E → length l < 2 ^ 26 = λ l t h. short l c.size t h C.few in
+    let pm = k.in-Some-new.field-0 in
+    let nm = k.in-Some-new-2.field-0 in
+    let pn : (pm.m ≡ P) × (1 < num P → trimmed P → length P < 2 ^ 26 → IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2) = grind (k.new-pmc.ensures.value, k.in-Some-new.is) in
+    let nn : (nm.m ≡ N) × (1 < num N → trimmed N → length N < 2 ^ 26 → IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2) = grind (k.new-nmc.ensures.value, k.in-Some-new-2.is) in
+    let M : IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2 = pn.1 (grind (pp, C.p_above)) tp (fits P tp pf) in
+    let L : IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2 = nn.1 (grind (np, C.n_above)) tn (fits N tn nf) in
+    let m = num pm.m in
+    let n = num nm.m in
+    let mp : m ≡ c.p = ap (λ l. num l) pn.0 ∙ pp in
+    let nq : n ≡ c.n = ap (λ l. num l) nn.0 ∙ np in
+    let R = residue m pm.k in
+    let below : (a : ℕ) → a < c.p → a < m = λ a h. subst (λ z. a < z) (sym mp) h in
+    let fitsp : (l : List ℕ) → trimmed l → num l < m → length l < 2 ^ 26 = λ l t h. fits l t (omega (h, pf, mp, pp)) in
+    let xm : num QX < m = subst (λ z. num QX < z) (pp ∙ sym mp) xl in
+    let ym : num QY < m = subst (λ z. num QY < z) (pp ∙ sym mp) yl in
+    let hx = k.to_mont-qxm.ensures.value M tx (fitsp QX tx xm) in
+    let hy = k.to_mont-qym.ensures.value M ty (fitsp QY ty ym) in
+    let qx : IsBelow k.to_mont-qxm.result pm.k m × (R (num k.to_mont-qxm.result) ≡ num QX) = (hx.0, hx.1 ∙ mod-eq_of_lt xm) in
+    let qy : IsBelow k.to_mont-qym.result pm.k m × (R (num k.to_mont-qym.result) ≡ num QY) = (hy.0, hy.1 ∙ mod-eq_of_lt ym) in
+    let BB = k.from_be_bytes.result.limbs in
+    let be1 : num BB ≡ c.b = k.from_be_bytes.ensures.value.0 ∙ C.b_is in
+    let bl : num BB < m = below (num BB) (subst (λ z. z < c.p) (sym be1) C.b_below) in
+    let hb = k.to_mont-bm.ensures.value M k.from_be_bytes.ensures.value.1 (fitsp BB k.from_be_bytes.ensures.value.1 bl) in
+    let qb : IsBelow k.to_mont-bm.result pm.k m × (R (num k.to_mont-bm.result) ≡ c.b) = (hb.0, hb.1 ∙ mod-eq_of_lt bl ∙ be1) in
+    let d-mont_mul-lhs = mulR M qy.0 qy.0 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-lhs.ensures.value in
+    let d-mont_mul-x2 = mulR M qx.0 qx.0 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-x2.ensures.value in
+    let d-mont_mul-x3 = mulR M d-mont_mul-x2.0 qx.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-x3.ensures.value in
+    let d-mont_add = addR M qx.0 qx.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_add.ensures.value in
+    let d-mont_add-three_x = addR M d-mont_add.0 qx.0 k.as_slice-9.ensures.value k.as_slice-10.ensures.value k.mont_add-three_x.ensures.value in
+    let d-mont_sub = subR M d-mont_mul-x3.0 d-mont_add-three_x.0 k.as_slice-11.ensures.value k.as_slice-12.ensures.value k.mont_sub.ensures.value in
+    let d-mont_add-rhs = addR M d-mont_sub.0 qb.0 k.as_slice-13.ensures.value k.as_slice-14.ensures.value k.mont_add-rhs.ensures.value in
+    let lh : R (num k.mont_mul-lhs.result) ≡ fm c.p (num QY) (num QY) = d-mont_mul-lhs.1 ∙ ap₂ (λ a b. fm a b b) mp qy.1 in
+    let rh : R (num k.mont_add-rhs.result) ≡ fa c.p (fs c.p (fm c.p (fm c.p (num QX) (num QX)) (num QX)) (thrice c.p (num QX))) c.b =
+      subst (λ z. R (num k.mont_add-rhs.result) ≡ fa z (fs z (fm z (fm z (num QX) (num QX)) (num QX)) (thrice z (num QX))) c.b) mp
+        (grind only (qx.1, qb.1, d-mont_mul-x2.1, d-mont_mul-x3.1, d-mont_add.1, d-mont_add-three_x.1, d-mont_sub.1, d-mont_add-rhs.1)) in
+    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
+    let on : on_curve c (num QX) (num QY) ≡ true = grind only (sym lh ∙ ap (λ l. R (num l)) same ∙ rh) in
+    let iw = inside c (num QX) (num QY) (be k.args.hash.now) (num Rn) (num Sn)
+      (r0, rl, s0, sl, subst (λ z. num QX < z) pp xl, subst (λ z. num QY < z) pp yl) on in
+    let two : num k.vec!from_array.result ≡ 2 = two-is k.vec!from_array.result k.vec!from_array.ensures.value in
+    let ne : num k.sub_u-n_minus_2.result.limbs ≡ n - 2 = k.sub_u-n_minus_2.ensures.value (grind (two, np, C.n_above)) ∙ grind (two, np, nq) in
+    let pe : num k.sub_u-p_minus_2.result.limbs ≡ m - 2 = k.sub_u-p_minus_2.ensures.value (grind (two, pp, C.p_above)) ∙ grind (two, pp, mp) in
+    let mf : m < 2 ^ E = subst (λ z. z < 2 ^ E) (pp ∙ sym mp) pf in
+    let nf2 : n < 2 ^ E = subst (λ z. z < 2 ^ E) (np ∙ sym nq) nf in
+    let nl : length k.sub_u-n_minus_2.result.limbs < 2 ^ 26 = fits k.sub_u-n_minus_2.result.limbs k.sub_u-n_minus_2.ensures.trim (omega (ne, nf2)) in
+    let pl : length k.sub_u-p_minus_2.result.limbs < 2 ^ 26 = fits k.sub_u-p_minus_2.result.limbs k.sub_u-p_minus_2.ensures.trim (omega (pe, mf)) in
+    let Q = residue n nm.k in
+    let rn : num Rn < n = subst (λ z. num Rn < z) (sym nq) rl in
+    let sn : num Sn < n = subst (λ z. num Sn < z) (sym nq) sl in
+    let hs = k.to_mont-sm.ensures.value L d.2 (fits Sn d.2 (omega (sn, nf2))) in
+    let hr = k.to_mont-rm.ensures.value L d.1 (fits Rn d.1 (omega (rn, nf2))) in
+    let ZB = k.from_be_bytes-z_big.result.limbs in
+    let zz = k.from_be_bytes-z_big.ensures.value in
+    let zf : num ZB < 2 ^ (8 * length k.args.hash.now) = grind only (be-lt k.args.hash.now 0 k.ranges.hash-items, zz.0) in
+    let hz = k.to_mont-zm.ensures.value L zz.1 (short ZB (length k.args.hash.now) zz.1 zf hl) in
+    let W = inverse E n (num Sn) in
+    let hw = powR E L hs.0 k.as_slice-15.ensures.value nl ne nf2 k.mont_pow_raw-wm.ensures.value in
+    let w1 : Q (num k.mont_pow_raw-wm.result) ≡ W = hw.1 ∙ ap (λ a. inverse E n a) (hs.1 ∙ mod-eq_of_lt sn) in
+    let m1 = mulR L hz.0 hw.0 k.as_slice-16.ensures.value k.as_slice-17.ensures.value k.mont_mul.ensures.value in
+    let m2 = mulR L hr.0 hw.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_mul-2.ensures.value in
+    let U1 = k.from_mont-u1.result.limbs in
+    let U2 = k.from_mont-u2.result.limbs in
+    let u1 : num U1 ≡ fm n (be k.args.hash.now) W =
+      k.from_mont-u1.ensures.value L (ap length k.as_slice-18.ensures.value ∙ m1.0.0) ∙ ap (λ l. Q (num l)) k.as_slice-18.ensures.value
+        ∙ m1.1 ∙ ap₂ (λ a b. fm n a b) hz.1 w1 ∙ mod-mul-mod (num ZB) W n ∙ ap (λ a. fm n a W) zz.0 in
+    let u2 : num U2 ≡ fm n (num Rn) W =
+      k.from_mont-u2.ensures.value L (ap length k.as_slice-21.ensures.value ∙ m2.0.0) ∙ ap (λ l. Q (num l)) k.as_slice-21.ensures.value
+        ∙ m2.1 ∙ ap₂ (λ a b. fm n a b) (hr.1 ∙ mod-eq_of_lt rn) w1 in
+    let np0 : 0 < n = omega (rn) in
+    let f1 : num U1 < 2 ^ E = native.Nat.lt_trans (subst (λ z. z < n) (sym u1) (mod-lt (be k.args.hash.now * W) np0)) nf2 in
+    let f2 : num U2 < 2 ^ E = native.Nat.lt_trans (subst (λ z. z < n) (sym u2) (mod-lt (num Rn * W) np0)) nf2 in
+    let GX = k.from_be_bytes-2.result.limbs in
+    let GY = k.from_be_bytes-3.result.limbs in
+    let gx1 : num GX ≡ c.gx = k.from_be_bytes-2.ensures.value.0 ∙ C.gx_is in
+    let gy1 : num GY ≡ c.gy = k.from_be_bytes-3.ensures.value.0 ∙ C.gy_is in
+    let gxl : num GX < m = below (num GX) (subst (λ z. z < c.p) (sym gx1) C.gx_below) in
+    let gyl : num GY < m = below (num GY) (subst (λ z. z < c.p) (sym gy1) C.gy_below) in
+    let hgx = k.to_mont.ensures.value M k.from_be_bytes-2.ensures.value.1 (fitsp GX k.from_be_bytes-2.ensures.value.1 gxl) in
+    let hgy = k.to_mont-2.ensures.value M k.from_be_bytes-3.ensures.value.1 (fitsp GY k.from_be_bytes-3.ensures.value.1 gyl) in
+    let o = oneR M in
+    let g = k.affine-g_pt.result in
+    let q = k.affine-q_pt.result in
+    let ag = k.affine-g_pt.ensures.value in
+    let aq = k.affine-q_pt.ensures.value in
+    let bg : AreBelow m pm.k g.x g.y g.z = (rw ag.0 hgx.0, rw ag.1 hgy.0, rw ag.2 o.0) in
+    let bq : AreBelow m pm.k q.x q.y q.z = (rw aq.0 qx.0, rw aq.1 qy.0, rw aq.2 o.0) in
+    let jg : jac m pm.k g.x g.y g.z g.inf ≡ Some (c.gx, c.gy, 1) =
+      rw (ag.0, ag.1, ag.2, ag.3) (grind only (hgx.1 ∙ mod-eq_of_lt gxl ∙ gx1, hgy.1 ∙ mod-eq_of_lt gyl ∙ gy1, o.1)) in
+    let jq : jac m pm.k q.x q.y q.z q.inf ≡ Some (num QX, num QY, 1) = rw (aq.0, aq.1, aq.2, aq.3) (grind only (qx.1, qy.1, o.1)) in
+    let T = k.shamir_mul-res.result in
+    let sh = k.shamir_mul-res.ensures.value M bg bq (fits U1 k.from_mont-u1.ensures.trim f1) (fits U2 k.from_mont-u2.ensures.trim f2) in
+    let J = sum_of c (num QX) (num QY) (be k.args.hash.now) (num Rn) (inverse E c.n (num Sn)) in
+    let jj : jac m pm.k T.x T.y T.z T.inf ≡ J =
+      sh.1 E f1 f2 ∙ ap₂ (λ a b. joint m a b E (num U1) (num U2)) jg jq ∙ ap₂ (λ a b. joint m (Some (c.gx, c.gy, 1)) (Some (num QX, num QY, 1)) E a b) u1 u2
+        ∙ ap₂ (λ a b. joint a (Some (c.gx, c.gy, 1)) (Some (num QX, num QY, 1)) E (fm b (be k.args.hash.now) (inverse E b (num Sn))) (fm b (num Rn) (inverse E b (num Sn)))) mp nq in
+    let to : ecdsa c key k.args.hash.now k.args.der_sig.now ≡ x_is c (jac m pm.k T.x T.y T.z T.inf) (num Rn) = op ∙ iw ∙ ap (λ a. x_is c a (num Rn)) (sym jj) in
+    sym (to ∙ elim k.after-if-inf-2.branch [
+      inl a ↦ rw a.if-inf.is refl
+    | inr a ↦
+        let z : eqb (R (num T.z)) 0 ≡ true = zero-is m pm.k (num T.z) M.odd sh.0.2.1 ∙ grind (a.is_zero_mont.ensures.value, a.as_slice-else-inf.ensures.value, a.if-is_zero_mont.is) in
+        rw a.if-inf.is (ap (λ b. cond b false (eqb (fm c.p (R (num T.x)) (inverse E c.p (fm c.p (R (num T.z)) (R (num T.z)))) % c.n) (num Rn))) z) ])
+
+pub ecdsa-ecdsa_verify_curve-returns {𝓁} : ecdsa-ecdsa_verify_curve-returns-goal {𝓁}
+ecdsa-ecdsa_verify_curve-returns k = λ c C hl.
+    let Rn = k.in-Some.field-0.0.limbs in
+    let Sn = k.in-Some.field-0.1.limbs in
+    let P = k.from_be_bytes-p_big.result.limbs in
+    let N = k.from_be_bytes-n_big.result.limbs in
+    let key = k.args.pubkey.now in
+    let d : (der_sig k.args.der_sig.now ≡ Some (num Rn, num Sn)) × trimmed Rn × trimmed Sn = grind (k.decode_der_ecdsa_sig-r.ensures.value, k.in-Some.is) in
+    let cl : k.len-clen.result ≡ c.size = k.len-clen.ensures.value ∙ C.size_is in
+    let ln : length key ≡ 2 * c.size + 1 =
+      grind (k.len.ensures.value, k.if-len-saturating_add.is, k.saturating_add.ensures.value, k.saturating_mul.ensures.value, cl, C.few, k.target-width) in
+    let g0 : get_or key 0 0 ≡ 4 = elem-get key 0 k.element-pubkey.value k.element-pubkey.is ∙ k.if-pubkey-ne4.is in
+    let pp : num P ≡ c.p = k.from_be_bytes-p_big.ensures.value.0 ∙ C.p_is in
+    let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
+    let tp = k.from_be_bytes-p_big.ensures.value.1 in
+    let tn = k.from_be_bytes-n_big.ensures.value.1 in
+    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
+    let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
+    let QX = k.from_be_bytes-qx_big.result.limbs in
+    let QY = k.from_be_bytes-qy_big.result.limbs in
+    let c1 : k.saturating_add-2.result ≡ c.size + 1 = grind (k.saturating_add-2.ensures.value, cl, C.few, k.target-width) in
+    let c2 : k.saturating_add-3.result ≡ c.size + 1 = grind (k.saturating_add-3.ensures.value, cl, C.few, k.target-width) in
+    let x1 : k.index.result.now ≡ take c.size (drop 1 key) =
+      grind (k.index.ensures.value) ∙ drop-take 1 k.saturating_add-2.result key
+        ∙ ap (λ m. take m (drop 1 key)) {x = k.saturating_add-2.result - 1} {y = c.size} (grind (c1)) in
+    let y1 : k.index-2.result.now ≡ drop (c.size + 1) key = grind (k.index-2.ensures.value) ∙ ap (λ m. drop m key) c2 in
+    let ex : num QX ≡ be (take c.size (drop 1 key)) = k.from_be_bytes-qx_big.ensures.value.0 ∙ ap (λ l. be l) x1 in
+    let ey : num QY ≡ be (drop (c.size + 1) key) = k.from_be_bytes-qy_big.ensures.value.0 ∙ ap (λ l. be l) y1 in
+    let op = opened c key k.args.hash.now k.args.der_sig.now (num Rn) (num Sn) (num QX) (num QY) d.0 ln g0 ex ey in
+    let tx = k.from_be_bytes-qx_big.ensures.value.1 in
+    let ty = k.from_be_bytes-qy_big.ensures.value.1 in
+    let xl : num QX < num P = grind (k.cmp_u-2.ensures.value tx tp, k.if-cmp_u-ge0-2.is) in
+    let yl : num QY < num P = grind (k.cmp_u-else-cmp_u-ge0-2.ensures.value ty tp, k.if-cmp_u-ge0-else-cmp_u-ge0-2.is) in
+    let E = 8 * c.size in
+    let pf : num P < 2 ^ E = subst (λ z. z < 2 ^ E) (sym pp) C.p_fits in
+    let nf : num N < 2 ^ E = subst (λ z. z < 2 ^ E) (sym np) C.n_fits in
+    let fits : (l : List ℕ) → trimmed l → num l < 2 ^ E → length l < 2 ^ 26 = λ l t h. short l c.size t h C.few in
+    let pm = k.in-Some-new.field-0 in
+    let nm = k.in-Some-new-2.field-0 in
+    let pn : (pm.m ≡ P) × (1 < num P → trimmed P → length P < 2 ^ 26 → IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2) = grind (k.new-pmc.ensures.value, k.in-Some-new.is) in
+    let nn : (nm.m ≡ N) × (1 < num N → trimmed N → length N < 2 ^ 26 → IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2) = grind (k.new-nmc.ensures.value, k.in-Some-new-2.is) in
+    let M : IsMont pm.m pm.k pm.n0_inv pm.r_mod pm.r2 = pn.1 (grind (pp, C.p_above)) tp (fits P tp pf) in
+    let L : IsMont nm.m nm.k nm.n0_inv nm.r_mod nm.r2 = nn.1 (grind (np, C.n_above)) tn (fits N tn nf) in
+    let m = num pm.m in
+    let n = num nm.m in
+    let mp : m ≡ c.p = ap (λ l. num l) pn.0 ∙ pp in
+    let nq : n ≡ c.n = ap (λ l. num l) nn.0 ∙ np in
+    let R = residue m pm.k in
+    let below : (a : ℕ) → a < c.p → a < m = λ a h. subst (λ z. a < z) (sym mp) h in
+    let fitsp : (l : List ℕ) → trimmed l → num l < m → length l < 2 ^ 26 = λ l t h. fits l t (omega (h, pf, mp, pp)) in
+    let xm : num QX < m = subst (λ z. num QX < z) (pp ∙ sym mp) xl in
+    let ym : num QY < m = subst (λ z. num QY < z) (pp ∙ sym mp) yl in
+    let hx = k.to_mont-qxm.ensures.value M tx (fitsp QX tx xm) in
+    let hy = k.to_mont-qym.ensures.value M ty (fitsp QY ty ym) in
+    let qx : IsBelow k.to_mont-qxm.result pm.k m × (R (num k.to_mont-qxm.result) ≡ num QX) = (hx.0, hx.1 ∙ mod-eq_of_lt xm) in
+    let qy : IsBelow k.to_mont-qym.result pm.k m × (R (num k.to_mont-qym.result) ≡ num QY) = (hy.0, hy.1 ∙ mod-eq_of_lt ym) in
+    let BB = k.from_be_bytes.result.limbs in
+    let be1 : num BB ≡ c.b = k.from_be_bytes.ensures.value.0 ∙ C.b_is in
+    let bl : num BB < m = below (num BB) (subst (λ z. z < c.p) (sym be1) C.b_below) in
+    let hb = k.to_mont-bm.ensures.value M k.from_be_bytes.ensures.value.1 (fitsp BB k.from_be_bytes.ensures.value.1 bl) in
+    let qb : IsBelow k.to_mont-bm.result pm.k m × (R (num k.to_mont-bm.result) ≡ c.b) = (hb.0, hb.1 ∙ mod-eq_of_lt bl ∙ be1) in
+    let d-mont_mul-lhs = mulR M qy.0 qy.0 k.as_slice.ensures.value k.as_slice-2.ensures.value k.mont_mul-lhs.ensures.value in
+    let d-mont_mul-x2 = mulR M qx.0 qx.0 k.as_slice-3.ensures.value k.as_slice-4.ensures.value k.mont_mul-x2.ensures.value in
+    let d-mont_mul-x3 = mulR M d-mont_mul-x2.0 qx.0 k.as_slice-5.ensures.value k.as_slice-6.ensures.value k.mont_mul-x3.ensures.value in
+    let d-mont_add = addR M qx.0 qx.0 k.as_slice-7.ensures.value k.as_slice-8.ensures.value k.mont_add.ensures.value in
+    let d-mont_add-three_x = addR M d-mont_add.0 qx.0 k.as_slice-9.ensures.value k.as_slice-10.ensures.value k.mont_add-three_x.ensures.value in
+    let d-mont_sub = subR M d-mont_mul-x3.0 d-mont_add-three_x.0 k.as_slice-11.ensures.value k.as_slice-12.ensures.value k.mont_sub.ensures.value in
+    let d-mont_add-rhs = addR M d-mont_sub.0 qb.0 k.as_slice-13.ensures.value k.as_slice-14.ensures.value k.mont_add-rhs.ensures.value in
+    let lh : R (num k.mont_mul-lhs.result) ≡ fm c.p (num QY) (num QY) = d-mont_mul-lhs.1 ∙ ap₂ (λ a b. fm a b b) mp qy.1 in
+    let rh : R (num k.mont_add-rhs.result) ≡ fa c.p (fs c.p (fm c.p (fm c.p (num QX) (num QX)) (num QX)) (thrice c.p (num QX))) c.b =
+      subst (λ z. R (num k.mont_add-rhs.result) ≡ fa z (fs z (fm z (fm z (num QX) (num QX)) (num QX)) (thrice z (num QX))) c.b) mp
+        (grind only (qx.1, qb.1, d-mont_mul-x2.1, d-mont_mul-x3.1, d-mont_add.1, d-mont_add-three_x.1, d-mont_sub.1, d-mont_add-rhs.1)) in
+    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
+    let on : on_curve c (num QX) (num QY) ≡ true = grind only (sym lh ∙ ap (λ l. R (num l)) same ∙ rh) in
+    let iw = inside c (num QX) (num QY) (be k.args.hash.now) (num Rn) (num Sn)
+      (r0, rl, s0, sl, subst (λ z. num QX < z) pp xl, subst (λ z. num QY < z) pp yl) on in
+    let two : num k.vec!from_array.result ≡ 2 = two-is k.vec!from_array.result k.vec!from_array.ensures.value in
+    let ne : num k.sub_u-n_minus_2.result.limbs ≡ n - 2 = k.sub_u-n_minus_2.ensures.value (grind (two, np, C.n_above)) ∙ grind (two, np, nq) in
+    let pe : num k.sub_u-p_minus_2.result.limbs ≡ m - 2 = k.sub_u-p_minus_2.ensures.value (grind (two, pp, C.p_above)) ∙ grind (two, pp, mp) in
+    let mf : m < 2 ^ E = subst (λ z. z < 2 ^ E) (pp ∙ sym mp) pf in
+    let nf2 : n < 2 ^ E = subst (λ z. z < 2 ^ E) (np ∙ sym nq) nf in
+    let nl : length k.sub_u-n_minus_2.result.limbs < 2 ^ 26 = fits k.sub_u-n_minus_2.result.limbs k.sub_u-n_minus_2.ensures.trim (omega (ne, nf2)) in
+    let pl : length k.sub_u-p_minus_2.result.limbs < 2 ^ 26 = fits k.sub_u-p_minus_2.result.limbs k.sub_u-p_minus_2.ensures.trim (omega (pe, mf)) in
+    let Q = residue n nm.k in
+    let rn : num Rn < n = subst (λ z. num Rn < z) (sym nq) rl in
+    let sn : num Sn < n = subst (λ z. num Sn < z) (sym nq) sl in
+    let hs = k.to_mont-sm.ensures.value L d.2 (fits Sn d.2 (omega (sn, nf2))) in
+    let hr = k.to_mont-rm.ensures.value L d.1 (fits Rn d.1 (omega (rn, nf2))) in
+    let ZB = k.from_be_bytes-z_big.result.limbs in
+    let zz = k.from_be_bytes-z_big.ensures.value in
+    let zf : num ZB < 2 ^ (8 * length k.args.hash.now) = grind only (be-lt k.args.hash.now 0 k.ranges.hash-items, zz.0) in
+    let hz = k.to_mont-zm.ensures.value L zz.1 (short ZB (length k.args.hash.now) zz.1 zf hl) in
+    let W = inverse E n (num Sn) in
+    let hw = powR E L hs.0 k.as_slice-15.ensures.value nl ne nf2 k.mont_pow_raw-wm.ensures.value in
+    let w1 : Q (num k.mont_pow_raw-wm.result) ≡ W = hw.1 ∙ ap (λ a. inverse E n a) (hs.1 ∙ mod-eq_of_lt sn) in
+    let m1 = mulR L hz.0 hw.0 k.as_slice-16.ensures.value k.as_slice-17.ensures.value k.mont_mul.ensures.value in
+    let m2 = mulR L hr.0 hw.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_mul-2.ensures.value in
+    let U1 = k.from_mont-u1.result.limbs in
+    let U2 = k.from_mont-u2.result.limbs in
+    let u1 : num U1 ≡ fm n (be k.args.hash.now) W =
+      k.from_mont-u1.ensures.value L (ap length k.as_slice-18.ensures.value ∙ m1.0.0) ∙ ap (λ l. Q (num l)) k.as_slice-18.ensures.value
+        ∙ m1.1 ∙ ap₂ (λ a b. fm n a b) hz.1 w1 ∙ mod-mul-mod (num ZB) W n ∙ ap (λ a. fm n a W) zz.0 in
+    let u2 : num U2 ≡ fm n (num Rn) W =
+      k.from_mont-u2.ensures.value L (ap length k.as_slice-21.ensures.value ∙ m2.0.0) ∙ ap (λ l. Q (num l)) k.as_slice-21.ensures.value
+        ∙ m2.1 ∙ ap₂ (λ a b. fm n a b) (hr.1 ∙ mod-eq_of_lt rn) w1 in
+    let np0 : 0 < n = omega (rn) in
+    let f1 : num U1 < 2 ^ E = native.Nat.lt_trans (subst (λ z. z < n) (sym u1) (mod-lt (be k.args.hash.now * W) np0)) nf2 in
+    let f2 : num U2 < 2 ^ E = native.Nat.lt_trans (subst (λ z. z < n) (sym u2) (mod-lt (num Rn * W) np0)) nf2 in
+    let GX = k.from_be_bytes-2.result.limbs in
+    let GY = k.from_be_bytes-3.result.limbs in
+    let gx1 : num GX ≡ c.gx = k.from_be_bytes-2.ensures.value.0 ∙ C.gx_is in
+    let gy1 : num GY ≡ c.gy = k.from_be_bytes-3.ensures.value.0 ∙ C.gy_is in
+    let gxl : num GX < m = below (num GX) (subst (λ z. z < c.p) (sym gx1) C.gx_below) in
+    let gyl : num GY < m = below (num GY) (subst (λ z. z < c.p) (sym gy1) C.gy_below) in
+    let hgx = k.to_mont.ensures.value M k.from_be_bytes-2.ensures.value.1 (fitsp GX k.from_be_bytes-2.ensures.value.1 gxl) in
+    let hgy = k.to_mont-2.ensures.value M k.from_be_bytes-3.ensures.value.1 (fitsp GY k.from_be_bytes-3.ensures.value.1 gyl) in
+    let o = oneR M in
+    let g = k.affine-g_pt.result in
+    let q = k.affine-q_pt.result in
+    let ag = k.affine-g_pt.ensures.value in
+    let aq = k.affine-q_pt.ensures.value in
+    let bg : AreBelow m pm.k g.x g.y g.z = (rw ag.0 hgx.0, rw ag.1 hgy.0, rw ag.2 o.0) in
+    let bq : AreBelow m pm.k q.x q.y q.z = (rw aq.0 qx.0, rw aq.1 qy.0, rw aq.2 o.0) in
+    let jg : jac m pm.k g.x g.y g.z g.inf ≡ Some (c.gx, c.gy, 1) =
+      rw (ag.0, ag.1, ag.2, ag.3) (grind only (hgx.1 ∙ mod-eq_of_lt gxl ∙ gx1, hgy.1 ∙ mod-eq_of_lt gyl ∙ gy1, o.1)) in
+    let jq : jac m pm.k q.x q.y q.z q.inf ≡ Some (num QX, num QY, 1) = rw (aq.0, aq.1, aq.2, aq.3) (grind only (qx.1, qy.1, o.1)) in
+    let T = k.shamir_mul-res.result in
+    let sh = k.shamir_mul-res.ensures.value M bg bq (fits U1 k.from_mont-u1.ensures.trim f1) (fits U2 k.from_mont-u2.ensures.trim f2) in
+    let J = sum_of c (num QX) (num QY) (be k.args.hash.now) (num Rn) (inverse E c.n (num Sn)) in
+    let jj : jac m pm.k T.x T.y T.z T.inf ≡ J =
+      sh.1 E f1 f2 ∙ ap₂ (λ a b. joint m a b E (num U1) (num U2)) jg jq ∙ ap₂ (λ a b. joint m (Some (c.gx, c.gy, 1)) (Some (num QX, num QY, 1)) E a b) u1 u2
+        ∙ ap₂ (λ a b. joint a (Some (c.gx, c.gy, 1)) (Some (num QX, num QY, 1)) E (fm b (be k.args.hash.now) (inverse E b (num Sn))) (fm b (num Rn) (inverse E b (num Sn)))) mp nq in
+    let to : ecdsa c key k.args.hash.now k.args.der_sig.now ≡ x_is c (jac m pm.k T.x T.y T.z T.inf) (num Rn) = op ∙ iw ∙ ap (λ a. x_is c a (num Rn)) (sym jj) in
+    let z : eqb (R (num T.z)) 0 ≡ false = zero-is m pm.k (num T.z) M.odd sh.0.2.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-else-inf.ensures.value, k.if-is_zero_mont.is) in
+    let z2 = mulR M sh.0.2 sh.0.2 k.as_slice-22.ensures.value k.as_slice-23.ensures.value k.mont_mul-z2.ensures.value in
+    let zi = powR E M z2.0 k.as_slice-24.ensures.value pl pe mf k.mont_pow_raw-z2_inv.ensures.value in
+    let xa = mulR M sh.0.0 zi.0 k.as_slice-25.ensures.value k.as_slice-26.ensures.value k.mont_mul-3.ensures.value in
+    let XA = k.from_mont-x_aff.result.limbs in
+    let F = fm m (R (num T.x)) (inverse E m (fm m (R (num T.z)) (R (num T.z)))) in
+    let x2 : num XA ≡ F =
+      k.from_mont-x_aff.ensures.value M (ap length k.as_slice-27.ensures.value ∙ xa.0.0) ∙ ap (λ l. R (num l)) k.as_slice-27.ensures.value
+        ∙ xa.1 ∙ ap (λ a. fm m (R (num T.x)) a) (zi.1 ∙ ap (λ a. inverse E m a) z2.1) in
+    let m0 : 0 < m = omega (xm) in
+    let xf : num XA < m = subst (λ a. a < m) (sym x2) (mod-lt (R (num T.x) * inverse E m (fm m (R (num T.z)) (R (num T.z)))) m0) in
+    let v1 : num k.rem_u-v.result.limbs ≡ F % c.n =
+      k.rem_u-v.ensures.value k.from_mont-x_aff.ensures.trim tn (fitsp XA k.from_mont-x_aff.ensures.trim xf) (grind (np, C.n_above)) ∙ ap₂ (λ a b. a % b) x2 np in
+    let fin : eqb (num k.rem_u-v.result.limbs) (num Rn) ≡ ecdsa c key k.args.hash.now k.args.der_sig.now =
+      sym (to ∙ rw k.if-inf.is (ap (λ b. cond b false (eqb (fm c.p (R (num T.x)) (inverse E c.p (fm c.p (R (num T.z)) (R (num T.z)))) % c.n) (num Rn))) z
+        ∙ ap₂ (λ a b. eqb (fm a (R (num T.x)) (inverse E a (fm a (R (num T.z)) (R (num T.z)))) % c.n) (num Rn)) (sym mp) mp ∙ ap (λ a. eqb a (num Rn)) (sym v1))) in
+    grind (k.cmp_u-3.ensures.value (k.rem_u-v.ensures.trim k.from_mont-x_aff.ensures.trim) d.1) ∙ fin
+
+pub ecdsa-ecdsa_p384_verify_hash-returns {𝓁} : ecdsa-ecdsa_p384_verify_hash-returns-goal {𝓁}
+unfolding Rattle.rattle_tls_sig.specs.be_from
+ecdsa-ecdsa_p384_verify_hash-returns k = k.ecdsa_verify_curve.ensures.value P384 (record {
+  size_is = grind;
+  few = grind;
+  p_is = refl;
+  n_is = refl;
+  b_is = refl;
+  gx_is = refl;
+  gy_is = refl;
+  p_odd = grind;
+  n_odd = grind;
+  p_above = grind;
+  n_above = grind;
+  p_fits = grind;
+  n_fits = grind;
+  b_below = grind;
+  gx_below = grind;
+  gy_below = grind;
+}) (grind)

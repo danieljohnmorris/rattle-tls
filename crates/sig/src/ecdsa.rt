@@ -169,8 +169,10 @@ fn shamir_mul(mc: &MontCtx, g: &JacPoint, u1: &BigUint, q: &JacPoint, u2: &BigUi
 
 /// Parse strict canonical DER-encoded ECDSA signature `SEQUENCE { INTEGER r, INTEGER s }`.
 /// Rejects non-minimal lengths, negative integers, superfluous leading zeros, and trailing bytes.
-#[partial]
-pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> {
+#[total]
+pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)>
+    ensures { elim result [ Some t ↦ (specs.der_sig der.now ≡ Some (specs.num t.0.limbs, specs.num t.1.limbs)) × specs.trimmed t.0.limbs × specs.trimmed t.1.limbs | None ↦ specs.der_sig der.now ≡ None ] }
+{
     if der.len() < 8 || der[0] != 0x30 { return None; }
     let (seq_len, mut off) = if (der[1] & 0x80) == 0 {
         (der[1] as usize, 2usize)
@@ -189,7 +191,7 @@ pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> {
     let rlen = der[off.saturating_add(1)] as usize;
     off = off.saturating_add(2);
     let rend = off.checked_add(rlen)?;
-    if rlen == 0 || rend > end || (der[off] & 0x80) != 0 { return None; }
+    if rlen == 0 || rlen >= 0x80 || rend > end || (der[off] & 0x80) != 0 { return None; }
     if rlen > 1 && der[off] == 0x00 && (der[off.saturating_add(1)] & 0x80) == 0 { return None; }
     let r = BigUint::from_be_bytes(&der[off..rend]);
     off = rend;
@@ -199,13 +201,13 @@ pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)> {
     let slen = der[off.saturating_add(1)] as usize;
     off = off.saturating_add(2);
     let send = off.checked_add(slen)?;
-    if slen == 0 || send != end || (der[off] & 0x80) != 0 { return None; }
+    if slen == 0 || slen >= 0x80 || send != end || (der[off] & 0x80) != 0 { return None; }
     if slen > 1 && der[off] == 0x00 && (der[off.saturating_add(1)] & 0x80) == 0 { return None; }
     let s = BigUint::from_be_bytes(&der[off..send]);
     Some((r, s))
 }
 
-#[partial]
+#[total]
 fn ecdsa_verify_curve(
     p_bytes: &[u8],
     n_bytes: &[u8],
@@ -215,7 +217,9 @@ fn ecdsa_verify_curve(
     pubkey: &[u8],
     hash: &[u8],
     der_sig: &[u8],
-) -> bool {
+) -> bool
+    ensures { (c : specs.Curve) → specs.IsCurve c p_bytes.now n_bytes.now b_bytes.now gx_bytes.now gy_bytes.now → length hash.now ≤ 1024 → result ≡ specs.ecdsa c pubkey.now hash.now der_sig.now }
+{
     let clen = p_bytes.len();
     if pubkey.len() != clen.saturating_mul(2).saturating_add(1) || pubkey[0] != 0x04 { return false; }
     let Some((r, s)) = decode_der_ecdsa_sig(der_sig) else { return false; };
@@ -283,8 +287,10 @@ pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
 }
 
 /// Verify a DER signature with a 97-byte uncompressed P-384 point and an existing SHA-384 digest. No rehashing.
-#[partial]
-pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool {
+#[total]
+pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool
+    ensures { result ≡ specs.ecdsa_p384 pubkey.now hash.now der_sig.now }
+{
     ecdsa_verify_curve(&P384_P, &P384_N, &P384_B, &P384_GX, &P384_GY, pubkey, hash, der_sig)
 }
 

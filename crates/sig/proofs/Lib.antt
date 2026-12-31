@@ -8,6 +8,8 @@ pub mod Big
 pub mod Mont
 pub mod Mul
 pub mod Points
+pub mod Der
+pub mod Check
 from Rattle.core.specs.Lemmas.Auto use auto
 
 pub ruleset default_tactic = (auto)

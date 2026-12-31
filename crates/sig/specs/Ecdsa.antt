@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     ◌&&◌, Bool, List, [], None, Option, Some, cond, eqb, false, length, ltb, true, ℕ,
-    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, take, drop
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, take, drop
 from native.List use get_or
 from Rattle.rattle_tls_sig.specs.Numbers use be
 
@@ -104,6 +104,25 @@ pub record Curve : Type 0 where
   pub gx : ℕ
   pub gy : ℕ
   pub size : ℕ
+
+-- What the code needs of a curve and of its numbers as bytes.
+pub record IsCurve (c : Curve) (p n b gx gy : List ℕ) : Type 0 where
+  pub size_is : length p ≡ c.size
+  pub few : c.size ≤ 1024
+  pub p_is : be p ≡ c.p
+  pub n_is : be n ≡ c.n
+  pub b_is : be b ≡ c.b
+  pub gx_is : be gx ≡ c.gx
+  pub gy_is : be gy ≡ c.gy
+  pub p_odd : c.p % 2 ≡ 1
+  pub n_odd : c.n % 2 ≡ 1
+  pub p_above : 2 < c.p
+  pub n_above : 2 < c.n
+  pub p_fits : c.p < 2 ^ (8 * c.size)
+  pub n_fits : c.n < 2 ^ (8 * c.size)
+  pub b_below : c.b < c.p
+  pub gx_below : c.gx < c.p
+  pub gy_below : c.gy < c.p
 
 -- y^2 = x^3 - 3 x + b.
 abbrev pub on_curve : Curve → ℕ → ℕ → Bool
