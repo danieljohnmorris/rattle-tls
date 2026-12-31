@@ -23,7 +23,7 @@ fm m a b = (a * b) % m
 abbrev pub pow_step : ℕ → ℕ → ℕ → ℕ → ℕ
 pow_step m a bit r = cond (eqb bit 0) (fm m r r) (fm m (fm m r r) a)
 
--- a^e mod m, for e below 2^n (proofs/Numbers.antt, pow-is).
+-- a^e mod m, for e below 2^n, by squaring from the highest bit.
 unfoldable pub pow : ℕ → ℕ → ℕ → ℕ → ℕ
 pow m a zero e = 1 % m
 pow m a (suc n) e = pow_step m a (e % 2) (pow m a n (e / 2))

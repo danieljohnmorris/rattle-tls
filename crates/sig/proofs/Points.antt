@@ -119,7 +119,7 @@ ecdsa-jac_double-returns k = λ c w.
     let d-mont_mul-yz = mulR c w.1 w.2 k.as_slice-42.ensures.value k.as_slice-43.ensures.value k.mont_mul-yz.ensures.value in
     let d-mont_add-z3 = addR c d-mont_mul-yz.0 d-mont_mul-yz.0 k.as_slice-44.ensures.value k.as_slice-45.ensures.value k.mont_add-z3.ensures.value in
     let nz : eqb (residue m n (num k.args.p.now.y)) 0 ≡ false =
-      zero-is m n (num k.args.p.now.y) c.odd w.1.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice.ensures.value, k.if-is_zero_mont.is) in
+      zero-is m n (num k.args.p.now.y) c.odd w.1.1 ∙ grind only (k.is_zero_mont.ensures.value, k.as_slice.ensures.value, k.if-is_zero_mont.is) in
     ((d-mont_sub-x3.0, d-mont_sub-y3.0, d-mont_add-z3.0),
      grind (k.if-inf.is, nz, d-mont_mul-z2.1, d-mont_sub-xm.1, d-mont_add-xp.1, d-mont_mul-delta.1, d-mont_add-d2.1, d-mont_add-m.1, d-mont_mul-y2.1, d-mont_mul-xy2.1, d-mont_add-s2.1, d-mont_add-s.1, d-mont_mul-m2.1, d-mont_add-two_s.1, d-mont_sub-x3.1, d-mont_mul-y4.1, d-mont_add-y4_2.1, d-mont_add-y4_4.1, d-mont_add-y4_8.1, d-mont_sub-smx3.1, d-mont_mul.1, d-mont_sub-y3.1, d-mont_mul-yz.1, d-mont_add-z3.1))
 
@@ -138,10 +138,10 @@ ecdsa-jac_add-returns-then-is_zero_mont k = λ c w v.
     let d-mont_sub-h = subR c d-mont_mul-u2.0 d-mont_mul-u1.0 k.as_slice-17.ensures.value k.as_slice-18.ensures.value k.mont_sub-h.ensures.value in
     let d-mont_sub-r = subR c d-mont_mul-s2.0 d-mont_mul-s1.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_sub-r.ensures.value in
     let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ true =
-      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind only (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
     let rz : eqb (residue m n (num k.mont_sub-r.result)) 0 ≡ true =
       zero-is m n (num k.mont_sub-r.result) c.odd d-mont_sub-r.0.1
-        ∙ grind (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
+        ∙ grind only (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
     let q = k.jac_double.ensures.value c w in
     (q.0, q.1 ∙ grind (k.if-inf.is, k.if-inf-2.is, hz, rz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1))
 
@@ -160,10 +160,10 @@ ecdsa-jac_add-returns-then-is_zero_mont-2 k = λ c w v.
     let d-mont_sub-h = subR c d-mont_mul-u2.0 d-mont_mul-u1.0 k.as_slice-17.ensures.value k.as_slice-18.ensures.value k.mont_sub-h.ensures.value in
     let d-mont_sub-r = subR c d-mont_mul-s2.0 d-mont_mul-s1.0 k.as_slice-19.ensures.value k.as_slice-20.ensures.value k.mont_sub-r.ensures.value in
     let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ true =
-      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind only (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
     let rz : eqb (residue m n (num k.mont_sub-r.result)) 0 ≡ false =
       zero-is m n (num k.mont_sub-r.result) c.odd d-mont_sub-r.0.1
-        ∙ grind (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
+        ∙ grind only (k.is_zero_mont-then-is_zero_mont.ensures.value, k.as_slice-then-is_zero_mont.ensures.value, k.if-is_zero_mont-then-is_zero_mont.is) in
     let q = k.infinity.ensures.value c in
     (q.0, grind (q.1, k.if-inf.is, k.if-inf-2.is, hz, rz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1))
 
@@ -195,7 +195,7 @@ ecdsa-jac_add-returns k = λ c w v.
     let d-mont_mul-5 = mulR c w.2 v.2 k.as_slice-44.ensures.value k.as_slice-45.ensures.value k.mont_mul-5.ensures.value in
     let d-mont_mul-z3 = mulR c d-mont_mul-5.0 d-mont_sub-h.0 k.as_slice-46.ensures.value k.as_slice-47.ensures.value k.mont_mul-z3.ensures.value in
     let hz : eqb (residue m n (num k.mont_sub-h.result)) 0 ≡ false =
-      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
+      zero-is m n (num k.mont_sub-h.result) c.odd d-mont_sub-h.0.1 ∙ grind only (k.is_zero_mont.ensures.value, k.as_slice-21.ensures.value, k.if-is_zero_mont.is) in
     ((d-mont_sub-x3.0, d-mont_sub-y3.0, d-mont_mul-z3.0),
      grind (k.if-inf.is, k.if-inf-2.is, hz, d-mont_mul-z1z1.1, d-mont_mul-z2z2.1, d-mont_mul-u1.1, d-mont_mul-u2.1, d-mont_mul.1, d-mont_mul-s1.1, d-mont_mul-2.1, d-mont_mul-s2.1, d-mont_sub-h.1, d-mont_sub-r.1, d-mont_mul-h2.1, d-mont_mul-h3.1, d-mont_mul-v.1, d-mont_mul-r2.1, d-mont_add-two_v.1, d-mont_sub.1, d-mont_sub-x3.1, d-mont_sub-vmx3.1, d-mont_mul-3.1, d-mont_mul-4.1, d-mont_sub-y3.1, d-mont_mul-5.1, d-mont_mul-z3.1))
 

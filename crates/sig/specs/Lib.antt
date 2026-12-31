@@ -2,6 +2,7 @@
 -- What ECDSA verification answers, and the numbers its code computes with.
 pub mod Numbers
 pub mod Ecdsa
+pub from Rattle.rattle_tls_crypto.specs.ed use sha384
 unfoldable pub from Rattle.rattle_tls_sig.specs.Numbers use weight, low, be_from
 unfoldable pub from Rattle.rattle_tls_sig.specs.Ecdsa use pow, joint
 pub from Rattle.rattle_tls_sig.specs.Numbers use num, limbs, trimmed, be, order, slot, residue, IsMont, IsBelow, AreBelow, jac, wrap_sub

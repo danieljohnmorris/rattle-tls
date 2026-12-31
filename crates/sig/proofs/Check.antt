@@ -160,8 +160,8 @@ ecdsa-ecdsa_verify_curve-returns-then-not-eq k = λ c C hl.
     let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
     let tp = k.from_be_bytes-p_big.ensures.value.1 in
     let tn = k.from_be_bytes-n_big.ensures.value.1 in
-    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
-    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let r0 : 0 < num Rn = grind only (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind only (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
     let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
     let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
     let QX = k.from_be_bytes-qx_big.result.limbs in
@@ -242,8 +242,8 @@ ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont k = λ c C hl.
     let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
     let tp = k.from_be_bytes-p_big.ensures.value.1 in
     let tn = k.from_be_bytes-n_big.ensures.value.1 in
-    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
-    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let r0 : 0 < num Rn = grind only (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind only (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
     let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
     let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
     let QX = k.from_be_bytes-qx_big.result.limbs in
@@ -300,7 +300,7 @@ ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont k = λ c C hl.
     let rh : R (num k.mont_add-rhs.result) ≡ fa c.p (fs c.p (fm c.p (fm c.p (num QX) (num QX)) (num QX)) (thrice c.p (num QX))) c.b =
       subst (λ z. R (num k.mont_add-rhs.result) ≡ fa z (fs z (fm z (fm z (num QX) (num QX)) (num QX)) (thrice z (num QX))) c.b) mp
         (grind only (qx.1, qb.1, d-mont_mul-x2.1, d-mont_mul-x3.1, d-mont_add.1, d-mont_add-three_x.1, d-mont_sub.1, d-mont_add-rhs.1)) in
-    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
+    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind only (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
     let on : on_curve c (num QX) (num QY) ≡ true = grind only (sym lh ∙ ap (λ l. R (num l)) same ∙ rh) in
     let iw = inside c (num QX) (num QY) (be k.args.hash.now) (num Rn) (num Sn)
       (r0, rl, s0, sl, subst (λ z. num QX < z) pp xl, subst (λ z. num QY < z) pp yl) on in
@@ -383,8 +383,8 @@ ecdsa-ecdsa_verify_curve-returns k = λ c C hl.
     let np : num N ≡ c.n = k.from_be_bytes-n_big.ensures.value.0 ∙ C.n_is in
     let tp = k.from_be_bytes-p_big.ensures.value.1 in
     let tn = k.from_be_bytes-n_big.ensures.value.1 in
-    let r0 : 0 < num Rn = grind (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
-    let s0 : 0 < num Sn = grind (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
+    let r0 : 0 < num Rn = grind only (k.is_zero.ensures.exact, k.if-is_zero.is, empty-is Rn d.1) in
+    let s0 : 0 < num Sn = grind only (k.is_zero-else-is_zero.ensures.exact, k.if-is_zero-else-is_zero.is, empty-is Sn d.2) in
     let rl : num Rn < c.n = grind (k.cmp_u.ensures.value d.1 tn, k.if-cmp_u-ge0.is, np) in
     let sl : num Sn < c.n = grind (k.cmp_u-else-cmp_u-ge0.ensures.value d.2 tn, k.if-cmp_u-ge0-else-cmp_u-ge0.is, np) in
     let QX = k.from_be_bytes-qx_big.result.limbs in
@@ -441,7 +441,7 @@ ecdsa-ecdsa_verify_curve-returns k = λ c C hl.
     let rh : R (num k.mont_add-rhs.result) ≡ fa c.p (fs c.p (fm c.p (fm c.p (num QX) (num QX)) (num QX)) (thrice c.p (num QX))) c.b =
       subst (λ z. R (num k.mont_add-rhs.result) ≡ fa z (fs z (fm z (fm z (num QX) (num QX)) (num QX)) (thrice z (num QX))) c.b) mp
         (grind only (qx.1, qb.1, d-mont_mul-x2.1, d-mont_mul-x3.1, d-mont_add.1, d-mont_add-three_x.1, d-mont_sub.1, d-mont_add-rhs.1)) in
-    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
+    let same : k.mont_mul-lhs.result ≡ k.mont_add-rhs.result = grind only (k.eq.ensures.value, k.if-not-eq.is, same_if_list_eq) in
     let on : on_curve c (num QX) (num QY) ≡ true = grind only (sym lh ∙ ap (λ l. R (num l)) same ∙ rh) in
     let iw = inside c (num QX) (num QY) (be k.args.hash.now) (num Rn) (num Sn)
       (r0, rl, s0, sl, subst (λ z. num QX < z) pp xl, subst (λ z. num QY < z) pp yl) on in

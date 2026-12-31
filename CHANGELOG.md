@@ -4,6 +4,8 @@ All notable changes to `rattle-tls` are documented in this file.
 
 ## Unreleased
 
+- Added functional contracts and an AnTT proof for ECDSA P-384 verification, from the big number arithmetic to `ecdsa_p384_verify_hash`, with seventeen refusal cases in `scripts/prove_sig.py`. The DER reader now rejects an `INTEGER` length byte of 128 or more itself. Such a signature was already refused later. See [proof scope](docs/proofs.md#production-ecdsa-p-384-verification).
+
 - Check standalone proof suites and refusal identities before running. The client model now checks unexpected events through the CertificateVerify state. The loopback matrix reports the installed OpenSSL version.
 
 - Check registry dependency floors and direct crate dependencies against the native build graph in `python3 scripts/ci_check.py`. The checkout still targets published 0.5.0 seeds.

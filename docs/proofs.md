@@ -6,7 +6,7 @@ Start with the [Linux setup](../CONTRIBUTING.md#first-build-on-linux). There are
 - `python3 scripts/verify_linux.py --library core` checks the production crate, including the contracts in `src/fsm.rt` and `src/laws_adv.rt`. Use `x509` for `src/laws.rt`. The `crypto` and `sig` builds check the obligations declared today. A `#[partial]` hash function with no digest postcondition has no functional equivalence proof.
 - `python3 scripts/verify_linux.py` checks all four libraries, then proves and runs the three standalone kernels below on x86-64 Linux. The kernels contain their own `#![total]` functions. Their verdicts do not cover the production transport.
 
-The [claims table](claims.md) lists runtime evidence separately. `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers. For [signature verification](sig.md), `python3 scripts/verify_linux.py --library sig` checks `crypto` and `sig`. All eight signature verifiers are `#[partial]`. Their contracts don't specify which signatures must pass. The offline vectors and the Go and OpenSSL comparisons test those results.
+The [claims table](claims.md) lists runtime evidence separately. `tests/test_crypto_vectors.rt` compares SHA-256 results with known answers. For [signature verification](sig.md), `python3 scripts/verify_linux.py --library sig` checks `crypto` and `sig`. The two P-384 verifiers have [functional contracts](#production-ecdsa-p-384-verification). The other six are `#[partial]`, and their contracts don't specify which signatures must pass. The offline vectors and the Go and OpenSSL comparisons test those results.
 
 `python3 scripts/verify_linux.py --library x509` requires theorem and typing outputs for `core`, `crypto`, `sig` and `x509`. The production laws specify the depth and inclusive time predicates, selected CA, path length and wildcard rules, and key epoch changes. The key usage predicates live in `core`. These contracts do not say that the partial parser extracts the right inputs or that the verifier accepts exactly the right paths. The [external certificate cases](x509.md) exercise those calls with fixed inputs. They do not extend the proofs.
 
@@ -61,6 +61,44 @@ The [production driver](../CONTRIBUTING.md#production-sha-256) also changes
 the basepoint, ladder constant, zero-test mask, rejection branch and returned
 secret separately. Each change must fail at the corresponding proof declaration
 before the original library is checked again.
+
+## Production ECDSA P-384 verification
+
+The contracts in `crates/sig/src` say which signatures pass, in both directions.
+`ecdsa_p384_verify_hash` is `#[total]` and returns exactly
+`specs.ecdsa_p384 pubkey.now hash.now der_sig.now` for every public key slice,
+48-byte digest and signature slice. `ecdsa_p384_verify` returns the same with
+`sha384 msg.now` as the digest; it stays `#[partial]` because the production
+SHA-384 has no termination proof. No caller obligation is added.
+
+`crates/sig/specs/Ecdsa.antt` states [FIPS 186-5](https://doi.org/10.6028/NIST.FIPS.186-5)
+§6.4.2 on natural numbers, without limbs or Montgomery form:
+
+- the DER form of the signature: `SEQUENCE` of two minimal non-negative `INTEGER`s and no trailing bytes
+- an uncompressed 97-byte key with both coordinates below `p` that satisfies the curve equation
+- `r` and `s` from 1 to `n - 1`, `u1 = e / s`, `u2 = r / s`, and the `x` of `u1 G + u2 Q` equal to `r` modulo `n`
+- the P-384 constants of SP 800-186, compared with the bytes in the code
+
+The proofs cover `BigUint`, Montgomery setup, multiplication, sums and powers, the
+point operations, the joint double-and-add loop and the DER reader. Contracts on
+the internal functions are conditional (`IsMont → …`), so RSA calls get no new
+obligation. The specification itself is computed on the RFC 6979 A.2.6 `sample`
+signature, and on the same signature with its last bit changed.
+
+What this does **not** establish:
+
+- The specification adds points with the usual Jacobian formulas for `a = -3`. That these formulas
+  are the group law of the curve is not proved.
+- Division modulo `p` or `n` is written as the power `m - 2`. That `p` and `n` are prime, which makes
+  this the inverse, is not proved.
+- Nothing is claimed about P-256 or RSA results, side channels or the strength of ECDSA. The code
+  and trust assumptions listed for SHA-256 apply here too.
+
+`python3 scripts/prove_sig.py` builds the production proof with the pinned tools,
+then makes seventeen changes one at a time (a lost Montgomery carry, a skipped
+range check, a wrong curve constant and so on). Each must fail in the
+declaration named in the script, not through a missing name or a search limit,
+before the original is checked again.
 
 ## AnTT verification kernels
 

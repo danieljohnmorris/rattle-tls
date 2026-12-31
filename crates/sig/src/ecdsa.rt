@@ -65,14 +65,12 @@ struct JacPoint {
 impl JacPoint {
     #[total]
     fn infinity(mc: &MontCtx) -> JacPoint
-        ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (result.inf ≡ true) }
-    {
+        ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (result.inf ≡ true) } {
         JacPoint { x: mc.zero_mont(), y: mc.one_mont(), z: mc.zero_mont(), inf: true }
     }
     #[total]
     fn affine(mc: &MontCtx, x: Vec<u32>, y: Vec<u32>) -> JacPoint
-        ensures { (result.x ≡ x) × (result.y ≡ y) × (result.z ≡ mc.now.r_mod) × (result.inf ≡ false) }
-    {
+        ensures { (result.x ≡ x) × (result.y ≡ y) × (result.z ≡ mc.now.r_mod) × (result.inf ≡ false) } {
         JacPoint { x, y, z: mc.one_mont(), inf: false }
     }
 }
@@ -80,8 +78,7 @@ impl JacPoint {
 /// Jacobian point doubling for Weierstrass curve `y^2 = x^3 - 3x + b` (a = -3).
 #[total]
 fn jac_double(mc: &MontCtx, p: &JacPoint) -> JacPoint
-    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.double (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z p.now.inf)) }
-{
+    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.double (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z p.now.inf)) } {
     if p.inf || mc.is_zero_mont(p.y.as_slice()) { return JacPoint::infinity(mc); }
     let z2 = mc.mont_mul(p.z.as_slice(), p.z.as_slice());
     let xm = mc.mont_sub(p.x.as_slice(), z2.as_slice());
@@ -114,8 +111,7 @@ fn jac_double(mc: &MontCtx, p: &JacPoint) -> JacPoint
 /// Complete Jacobian point addition (`P + Q`).
 #[total]
 fn jac_add(mc: &MontCtx, p: &JacPoint, q: &JacPoint) -> JacPoint
-    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.add (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z p.now.inf) (specs.jac (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z q.now.inf)) }
-{
+    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × (specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.add (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k p.now.x p.now.y p.now.z p.now.inf) (specs.jac (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z q.now.inf)) } {
     if p.inf { return q.clone(); }
     if q.inf { return p.clone(); }
     let z1z1 = mc.mont_mul(p.z.as_slice(), p.z.as_slice());
@@ -148,8 +144,7 @@ fn jac_add(mc: &MontCtx, p: &JacPoint, q: &JacPoint) -> JacPoint
 /// Shamir's simultaneous multi-scalar multiplication `u1 * G + u2 * Q`.
 #[total]
 fn shamir_mul(mc: &MontCtx, g: &JacPoint, u1: &BigUint, q: &JacPoint, u2: &BigUint) -> JacPoint
-    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k g.now.x g.now.y g.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z → length u1.now.limbs < 2 ^ 26 → length u2.now.limbs < 2 ^ 26 → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × ((n : ℕ) → specs.num u1.now.limbs < 2 ^ n → specs.num u2.now.limbs < 2 ^ n → specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.joint (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k g.now.x g.now.y g.now.z g.now.inf) (specs.jac (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z q.now.inf) n (specs.num u1.now.limbs) (specs.num u2.now.limbs)) }
-{
+    ensures { specs.IsMont mc.now.m mc.now.k mc.now.n0_inv mc.now.r_mod mc.now.r2 → specs.AreBelow (specs.num mc.now.m) mc.now.k g.now.x g.now.y g.now.z → specs.AreBelow (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z → length u1.now.limbs < 2 ^ 26 → length u2.now.limbs < 2 ^ 26 → specs.AreBelow (specs.num mc.now.m) mc.now.k result.x result.y result.z × ((n : ℕ) → specs.num u1.now.limbs < 2 ^ n → specs.num u2.now.limbs < 2 ^ n → specs.jac (specs.num mc.now.m) mc.now.k result.x result.y result.z result.inf ≡ specs.joint (specs.num mc.now.m) (specs.jac (specs.num mc.now.m) mc.now.k g.now.x g.now.y g.now.z g.now.inf) (specs.jac (specs.num mc.now.m) mc.now.k q.now.x q.now.y q.now.z q.now.inf) n (specs.num u1.now.limbs) (specs.num u2.now.limbs)) } {
     let gq = jac_add(mc, g, q);
     let b1 = u1.bit_len();
     let b2 = u2.bit_len();
@@ -171,8 +166,7 @@ fn shamir_mul(mc: &MontCtx, g: &JacPoint, u1: &BigUint, q: &JacPoint, u2: &BigUi
 /// Rejects non-minimal lengths, negative integers, superfluous leading zeros, and trailing bytes.
 #[total]
 pub fn decode_der_ecdsa_sig(der: &[u8]) -> Option<(BigUint, BigUint)>
-    ensures { elim result [ Some t ↦ (specs.der_sig der.now ≡ Some (specs.num t.0.limbs, specs.num t.1.limbs)) × specs.trimmed t.0.limbs × specs.trimmed t.1.limbs | None ↦ specs.der_sig der.now ≡ None ] }
-{
+    ensures { elim result [ Some t ↦ (specs.der_sig der.now ≡ Some (specs.num t.0.limbs, specs.num t.1.limbs)) × specs.trimmed t.0.limbs × specs.trimmed t.1.limbs | None ↦ specs.der_sig der.now ≡ None ] } {
     if der.len() < 8 || der[0] != 0x30 { return None; }
     let (seq_len, mut off) = if (der[1] & 0x80) == 0 {
         (der[1] as usize, 2usize)
@@ -218,8 +212,7 @@ fn ecdsa_verify_curve(
     hash: &[u8],
     der_sig: &[u8],
 ) -> bool
-    ensures { (c : specs.Curve) → specs.IsCurve c p_bytes.now n_bytes.now b_bytes.now gx_bytes.now gy_bytes.now → length hash.now ≤ 1024 → result ≡ specs.ecdsa c pubkey.now hash.now der_sig.now }
-{
+    ensures { (c : specs.Curve) → specs.IsCurve c p_bytes.now n_bytes.now b_bytes.now gx_bytes.now gy_bytes.now → length hash.now ≤ 1024 → result ≡ specs.ecdsa c pubkey.now hash.now der_sig.now } {
     let clen = p_bytes.len();
     if pubkey.len() != clen.saturating_mul(2).saturating_add(1) || pubkey[0] != 0x04 { return false; }
     let Some((r, s)) = decode_der_ecdsa_sig(der_sig) else { return false; };
@@ -289,14 +282,14 @@ pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
 /// Verify a DER signature with a 97-byte uncompressed P-384 point and an existing SHA-384 digest. No rehashing.
 #[total]
 pub fn ecdsa_p384_verify_hash(pubkey: &[u8], hash: &[u8; 48], der_sig: &[u8]) -> bool
-    ensures { result ≡ specs.ecdsa_p384 pubkey.now hash.now der_sig.now }
-{
+    ensures { result ≡ specs.ecdsa_p384 pubkey.now hash.now der_sig.now } {
     ecdsa_verify_curve(&P384_P, &P384_N, &P384_B, &P384_GX, &P384_GY, pubkey, hash, der_sig)
 }
 
 /// Verify a DER signature over `msg` with a 97-byte uncompressed P-384 point. Hashes `msg` with SHA-384 (`0x0503`).
 #[partial]
-pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
+pub fn ecdsa_p384_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool
+    ensures { result ≡ specs.ecdsa_p384 pubkey.now (specs.sha384 msg.now) der_sig.now } {
     let h = sha384(msg);
     ecdsa_p384_verify_hash(pubkey, &h, der_sig)
 }
