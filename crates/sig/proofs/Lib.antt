@@ -6,6 +6,7 @@ pub mod Vectors
 pub mod Numbers
 pub mod Big
 pub mod Mont
+pub mod Mul
 from Rattle.core.specs.Lemmas.Auto use auto
 
 pub ruleset default_tactic = (auto)

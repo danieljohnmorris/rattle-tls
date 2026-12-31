@@ -1,0 +1,407 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Montgomery's product: t becomes (t + a_i b + u m) / 2^32 for each limb of a.
+from RattleGenerated.Prelude use ThisTarget
+mod Mul ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and
+from RattleGenerated.Prelude use
+    ◌⊎◌, ◌≢◌, List, [], Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, drop, take, true, false, Bool
+from native.List use get_elem?, get_or, set, length-set, length-append, length-take, get_or-append, get_or-append_right, get_or-take
+from native.Nat use le_refl, mul-le-mul_right, mul-le-mul, mod-lt, mod-eq_of_lt, div-add-mod', add-mul-mod_self_right, mul-mod-mod
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.rattle_tls_sig.crate.needs use
+    bigint-impl-MontCtx-mont_mul-loop-zi-preserved-goal, bigint-impl-MontCtx-mont_mul-loop-i-init-goal,
+    bigint-impl-MontCtx-mont_mul-loop-j-init-goal, bigint-impl-MontCtx-mont_mul-loop-j-preserved-goal,
+    bigint-impl-MontCtx-mont_mul-loop-j2-init-goal, bigint-impl-MontCtx-mont_mul-loop-j2-preserved-goal,
+    bigint-impl-MontCtx-mont_mul-loop-i-preserved-goal, bigint-impl-MontCtx-mont_mul-returns-goal
+from Rattle.rattle_tls_sig.crate.proofs.Numbers use
+    limbs-of, low-write, and32, elem-get, set-at, weight-zero, weight-suc, low-zero, low-suc, weight-pos, low-ext, low-lt, low-num
+from Rattle.rattle_tls_sig.crate.proofs.Mont use clones-eq, put, same-mod, at-least, below, less-m, slot-is
+from Rattle.rattle_tls_sig.specs use weight, low, num, limbs, order, slot, residue, wrap_sub, IsMont, IsBelow
+
+pub all-zeros : (l : List ℕ) (n : ℕ) → ((j : ℕ) → get_or l j 0 ≡ 0) → low l n ≡ 0
+all-zeros l zero h = low-zero l
+all-zeros l (suc n) h = grind (low-suc l n, h n, all-zeros l n h)
+
+pub zeros-app : (l : List ℕ) (j : ℕ) → ((n : ℕ) → get_or l n 0 ≡ 0) → get_or (l ++ (0 ∷ [])) j 0 ≡ 0
+zeros-app l j h =
+    let cases : (j < length l) ⊎ (length l ≤ j) = omega in
+    elim cases [
+      inl c ↦ get_or-append l (0 ∷ []) 0 j c ∙ h j
+    | inr c ↦ get_or-append_right l (0 ∷ []) 0 j c ∙ (
+        let n = j - length l in
+        let two : (n ≡ 0) ⊎ (0 < n) = omega in
+        elim two [ inl e ↦ rw e refl | inr p ↦ (let e : n ≡ suc (n - 1) = grind (p) in rw e refl) ])
+    ]
+
+pub bigint-impl-MontCtx-mont_mul-loop-zi-preserved {𝓁} : bigint-impl-MontCtx-mont_mul-loop-zi-preserved-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-zi-preserved k =
+    let inv = k.loop-zi.invariant in
+    let two : k.saturating_add-2.result ≤ k.args.self.now.k + 2 = grind (k.saturating_add-2.ensures.bounds) in
+    let s : k.saturating_add-zi.result ≡ suc k.loop-zi.zi = grind (k.saturating_add-zi.ensures.value, k.loop-zi-test.is, k.saturating_add-2.range, k.target-width) in
+    let n = k.push.ensures.value in
+    (grind (s, k.loop-zi-test.is, two), rw (n, s) (grind (length-append k.loop-zi.t (0 ∷ []), inv.1)), λ j. rw n (zeros-app k.loop-zi.t j inv.2))
+
+pub bigint-impl-MontCtx-mont_mul-loop-i-init {𝓁} : bigint-impl-MontCtx-mont_mul-loop-i-init-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-i-init k =
+    let inv = k.loop-zi.invariant in
+    let two : k.saturating_add-2.result ≡ k.args.self.now.k + 2 =
+      grind (k.saturating_add-2.ensures.value, k.if-len-k.is, k.len.ensures.value, k.ranges.a-length, k.target-width) in
+    let z = all-zeros k.loop-zi.t (k.args.self.now.k + 1) inv.2 in
+    (grind, grind (inv.1, inv.0, two, k.loop-zi-test.is), inv.2 (k.args.self.now.k + 1), λ h.
+      (0, grind (weight-zero), grind (z, low-zero k.args.a.now)))
+
+pub bigint-impl-MontCtx-mont_mul-loop-j-init {𝓁} : bigint-impl-MontCtx-mont_mul-loop-j-init-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-j-init k =
+    (grind, k.loop-i.invariant.1, grind, λ n h. refl, grind (low-zero k.args.b.now))
+
+-- x + a b + c fits in 64 bits.
+pub fits : (a b c x : ℕ) → a < 4294967296 → b < 4294967296 → c < 4294967296 → x < 4294967296 → x + a * b + c < 18446744073709551616
+fits a b c x ha hb hc hx =
+    let la : a ≤ 4294967295 = omega (ha) in
+    let lb : b ≤ 4294967295 = omega (hb) in
+    omega (mul-le-mul la lb, hc, hx)
+
+pub bigint-impl-MontCtx-mont_mul-loop-j-preserved {𝓁} : bigint-impl-MontCtx-mont_mul-loop-j-preserved-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-j-preserved k =
+    let inv = k.loop-j.invariant in
+    let i = k.loop-j.j in
+    let L = k.loop-j.t in
+    let O = k.loop-i.t in
+    let B = k.args.b.now in
+    let x = k.element-value.value in
+    let b = k.element-b.value in
+    let a = k.ai.result in
+    let c = k.loop-j.c in
+    let v = k.wrapping_add-sum.result in
+    let l : i < length L = grind (k.if-j-len.is, k.len-then-j-k.ensures.value) in
+    let al : a < 4294967296 = grind (k.ai.is, k.ranges-a.value) in
+    let f = fits a b c x al k.ranges-b.value inv.2 k.ranges-value.value in
+    let m : k.wrapping_mul.result ≡ a * b = grind (k.wrapping_mul.ensures.value, f) in
+    let m2 : k.wrapping_add.result ≡ x + a * b = grind (k.wrapping_add.ensures.value, m, f) in
+    let vs : v ≡ x + a * b + c = grind (k.wrapping_add-sum.ensures.value, m2, f) in
+    let ga : get_or O i 0 ≡ x = sym (inv.3 i (le_refl i)) ∙ grind (elem-get k.deref.result.now i x k.element-value.is, k.deref.ensures.value) in
+    let gb = elem-get B i b k.element-b.is in
+    let s : k.saturating_add-j.result ≡ suc i = grind (k.saturating_add-j.ensures.value, k.if-j-k.is, k.ranges.self-k, k.target-width) in
+    let n : k.borrow-deref_mut.new ≡ set L i (v % 4294967296) = grind (and32 v, k.end-value, k.deref_mut.ensures.before, k.deref_mut.ensures.after) in
+    (grind (s, k.if-j-k.is), rw n (length-set L i (v % 4294967296) ∙ inv.1), grind (k.c.is, vs, f),
+     λ j h. rw n (grind (set-at L i j (v % 4294967296) l, inv.3 j (grind (h, s)), h, s)),
+     rw (n, s, k.c.is) (grind (put L i v l, ap (λ x. x * weight i) vs, inv.4, low-suc O i, low-suc B i, ga, gb)))
+
+-- ---- After the first pass
+
+-- The two top limbs take the carry c.
+pub top-up : (L T : List ℕ) (k c s V : ℕ) → length L ≡ k + 2 → s ≡ get_or L k 0 + c
+    → T ≡ set (set L k (s % 4294967296)) (k + 1) (s / 4294967296) → low L k + c * weight k ≡ V
+    → (length T ≡ k + 2) × (get_or T (k + 1) 0 ≡ s / 4294967296)
+      × (low T (k + 1) + s / 4294967296 * weight (k + 1) ≡ V + get_or L k 0 * weight k)
+top-up L T k c s V l e t v =
+    let N = set L k (s % 4294967296) in
+    let ln : length N ≡ k + 2 = length-set L k (s % 4294967296) ∙ l in
+    let kl : k < length L = grind (l) in
+    let k1 : k + 1 < length N = grind (ln) in
+    let x : low T (suc k) ≡ low N (suc k) = rw t (low-ext (set N (k + 1) (s / 4294967296)) N (suc k) (λ j h. grind (set-at N (k + 1) j (s / 4294967296) k1, h))) in
+    let p = put L k s kl in
+    let sk : k + 1 ≡ suc k = grind in
+    (rw t (length-set N (k + 1) (s / 4294967296) ∙ ln), rw t (grind (set-at N (k + 1) (k + 1) (s / 4294967296) k1)),
+     rw sk (grind (x, p, v, ap (λ y. y * weight k) e)))
+
+-- u is chosen so that t + u m0 ends in 32 zeros.
+pub clears : (t n0 m0 : ℕ) → (n0 * m0 + 1) % 4294967296 ≡ 0 → (t + (t * n0) % 4294967296 * m0) % 4294967296 ≡ 0
+clears t n0 m0 h =
+    let P : ℕ = 4294967296 in
+    let g = (n0 * m0 + 1) / P in
+    let q = (t * n0) / P in
+    let d1 : n0 * m0 + 1 ≡ g * P = grind (div-add-mod' (n0 * m0 + 1) P, h) in
+    let d2 = div-add-mod' (t * n0) P in
+    let e : (t + (t * n0) % P * m0) + (q * m0) * P ≡ 0 + (t * g) * P = grind (ap (λ x. t * x) d1, ap (λ x. x * m0) d2) in
+    same-mod (t + (t * n0) % P * m0) (q * m0) 0 (t * g) P e
+
+pub bigint-impl-MontCtx-mont_mul-loop-j2-init {𝓁} : bigint-impl-MontCtx-mont_mul-loop-j2-init-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-j2-init k =
+    let n = k.args.self.now.k in
+    let M = k.args.self.now.m in
+    let B = k.args.b.now in
+    let T0 = k.loop-i.t in
+    let L = k.loop-j.t in
+    let T1 = k.after-if-k1-len.t in
+    let a = k.ai.result in
+    let P : ℕ = 4294967296 in
+    let ji = k.loop-j.invariant in
+    let j : k.loop-j.j ≡ n = elim k.not-then-j-k.branch [
+        inl b ↦ grind (b.if-j-k.is, ji.0)
+      | inr b ↦ elim b [
+          inl d ↦ absurd (grind (d.if-j-len.is, d.if-j-k.is, d.len-then-j-k.ensures.value, ji.1))
+        | inr d ↦ absurd (grind (d.if-j-len-then-j-len.is, d.if-j-k.is, d.len-then-j-len.ensures.value, k.if-len-k-else-len-k.is, k.len-else-len-k.ensures.value)) ] ] in
+    let k1 : k.saturating_add-k1.result ≡ n + 1 = grind (k.saturating_add-k1.ensures.value, k.if-len-k.is, k.len.ensures.value, k.ranges.a-length, k.target-width) in
+    let sk = get_or L n 0 + k.loop-j.c in
+    let gl : get_or L n 0 ≡ get_or T0 n 0 = ji.3 n (grind (j)) in
+    let lx : get_or L n 0 < P = limbs-of L k.ranges-loop-j.t-facts.1 n in
+    let hi : sk / P < 2 = omega (lx, ji.2) in
+    let t1 : T1 ≡ set (set L n (sk % P)) (n + 1) (sk / P) = elim k.after-if-k1-len.branch [
+        inl b ↦
+          let x : get_or L n 0 ≡ b.element-value.value = grind (elem-get b.deref-then-k-k1.result.now n b.element-value.value b.element-value.is, b.deref-then-k-k1.ensures.value) in
+          let v : b.wrapping_add-sk.result ≡ sk = grind (b.wrapping_add-sk.ensures.value, x, lx, ji.2) in
+          let e : b.borrow-deref_mut-then-k-k1.new ≡ set L n (sk % P) =
+            grind (and32 b.wrapping_add-sk.result, v, b.end-value, b.deref_mut-then-k-k1.ensures.before, b.deref_mut-then-k-k1.ensures.after) in
+          let h2 : bit_and (b.wrapping_add-sk.result / 2 ^ 32) 4294967295 ≡ sk / P = and32 (b.wrapping_add-sk.result / 2 ^ 32) ∙ grind (v, hi) in
+          b.t-is ∙ grind (h2, e, k1, b.end-value-2, b.deref_mut-then-k-k1-2.ensures.before, b.deref_mut-then-k-k1-2.ensures.after)
+      | inr b ↦ elim b.not-then-k1-len.branch [
+          inl c ↦ absurd (grind (c.if-k1-len.is, k.len-2.ensures.value, k1, ji.1))
+        | inr c ↦ absurd (grind (c.if-k-k1.is, k1)) ] ] in
+    let V1 = low T0 n + a * low B n in
+    let up = top-up L T1 n k.loop-j.c sk V1 ji.1 refl t1 (subst (λ i. low L i + k.loop-j.c * weight i ≡ low T0 i + a * low B i) j ji.4) in
+    let x0 : get_or T1 0 0 ≡ k.element-value.value = grind (elem-get k.deref-2.result.now 0 k.element-value.value k.element-value.is, k.deref-2.ensures.value) in
+    let u : k.u.result ≡ (get_or T1 0 0 * k.args.self.now.n0_inv) % P = grind (k.u.is, k.wrapping_mul-2.ensures.value, x0) in
+    let x1 : get_or T1 0 0 ≡ k.element-value-2.value = grind (elem-get k.deref-3.result.now 0 k.element-value-2.value k.element-value-2.is, k.deref-3.ensures.value) in
+    let m0 : get_or M 0 0 ≡ k.element-value-3.value = grind (elem-get k.deref-4.result.now 0 k.element-value-3.value k.element-value-3.is, k.deref-4.ensures.value) in
+    let ul : k.u.result < P = grind (u) in
+    let f = fits k.u.result k.element-value-3.value 0 k.element-value-2.value ul k.ranges-value-3.value (grind) k.ranges-value-2.value in
+    let v0 : k.wrapping_mul-3.result ≡ k.u.result * k.element-value-3.value = grind (k.wrapping_mul-3.ensures.value, f) in
+    let v : k.wrapping_add-2.result ≡ get_or T1 0 0 + k.u.result * get_or M 0 0 = grind (k.wrapping_add-2.ensures.value, v0, f, x1, m0) in
+    (grind, grind (k.if-k-eq0.is), up.0, grind (k.c2.is, v0, k.wrapping_add-2.ensures.value, f), λ i h. refl, λ h.
+      let z : k.wrapping_add-2.result % P ≡ 0 = ap (λ x. x % P) v ∙ ap (λ y. (get_or T1 0 0 + y * get_or M 0 0) % P) u ∙ clears (get_or T1 0 0) k.args.self.now.n0_inv (get_or M 0 0) h in
+      grind (z, k.c2.is, v, low-zero T1, low-suc T1 0, low-suc M 0, low-zero M, weight-zero, weight-suc 0))
+
+pub bigint-impl-MontCtx-mont_mul-loop-j2-preserved {𝓁} : bigint-impl-MontCtx-mont_mul-loop-j2-preserved-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-j2-preserved k =
+    let inv = k.loop-j2.invariant in
+    let j = k.loop-j2.j2 in
+    let i = j - 1 in
+    let L = k.loop-j2.t in
+    let O = k.after-if-k1-len.t in
+    let M = k.args.self.now.m in
+    let P : ℕ = 4294967296 in
+    let x = k.element-value-4.value in
+    let b = k.element-value-5.value in
+    let a = k.u.result in
+    let c = k.loop-j2.c2 in
+    let v = k.wrapping_add-sum-then-j2-len.result in
+    let ji : j ≡ suc i = grind (inv.0) in
+    let l : i < length L = grind (k.if-j2-len.is, k.len-then-j2-k.ensures.value) in
+    let al : a < P = grind (k.u.is, k.wrapping_mul-2.range) in
+    let f = fits a b c x al k.ranges-value-5.value inv.3 k.ranges-value-4.value in
+    let m : k.wrapping_mul-then-j2-len.result ≡ a * b = grind (k.wrapping_mul-then-j2-len.ensures.value, f) in
+    let m2 : k.wrapping_add-then-j2-len.result ≡ x + a * b = grind (k.wrapping_add-then-j2-len.ensures.value, m, f) in
+    let vs : v ≡ x + a * b + c = grind (k.wrapping_add-sum-then-j2-len.ensures.value, m2, f) in
+    let ga : get_or O j 0 ≡ x = sym (inv.4 j (le_refl j)) ∙ grind (elem-get k.deref-then-j2-len.result.now j x k.element-value-4.is, k.deref-then-j2-len.ensures.value) in
+    let gb : get_or M j 0 ≡ b = grind (elem-get k.deref-then-j2-len-2.result.now j b k.element-value-5.is, k.deref-then-j2-len-2.ensures.value) in
+    let s : k.saturating_add-j2.result ≡ suc j = grind (k.saturating_add-j2.ensures.value, k.if-j2-k.is, k.ranges.self-k, k.target-width) in
+    let n : k.borrow-deref_mut-then-j2-len.new ≡ set L i (v % P) = grind (and32 v, k.end-value, k.deref_mut-then-j2-len.ensures.before, k.deref_mut-then-j2-len.ensures.after) in
+    let d : v % P + v / P * P ≡ v = omega in
+    let w : low (set L i (v % P)) j ≡ low L i + (v % P) * weight i = ap (λ y. low (set L i (v % P)) y) ji ∙ low-write L i (v % P) l in
+    let wj : weight j ≡ weight i * P = ap weight ji ∙ weight-suc i in
+    (grind (s), grind (s, k.if-j2-k.is), rw n (length-set L i (v % P) ∙ inv.2), grind (k.c2-2.is, vs, f),
+     λ y h. rw n (grind (set-at L i y (v % P) l, inv.4 y (grind (h, s)), h, s, ji)),
+     λ h. rw (n, s, k.c2-2.is) (grind (w, wj, ap (λ y. y * weight j) d, ap (λ y. y * weight j) vs, inv.5 h, low-suc O j, low-suc M j, weight-suc j, ga, gb)))
+
+-- ---- After the second pass
+
+pub shift-top : (L T : List ℕ) (i c s h V : ℕ) → length L ≡ suc i + 2 → s ≡ get_or L (suc i) 0 + c
+    → T ≡ set (set (set L i (s % 4294967296)) (suc i) (h + s / 4294967296)) (suc (suc i)) 0
+    → low L i * 4294967296 + c * weight (suc i) ≡ V
+    → (length T ≡ suc i + 2) × (get_or T (suc (suc i)) 0 ≡ 0)
+      × (low T (suc (suc i)) * 4294967296 ≡ V + get_or L (suc i) 0 * weight (suc i) + h * weight (suc (suc i)))
+shift-top L T i c s h V l e t v =
+    let P : ℕ = 4294967296 in
+    let lo = s % P in
+    let up = h + s / P in
+    let A = set L i lo in
+    let B = set A (suc i) up in
+    let la : length A ≡ suc i + 2 = length-set L i lo ∙ l in
+    let lb : length B ≡ suc i + 2 = length-set A (suc i) up ∙ la in
+    let ia : i < length L = grind (l) in
+    let ib : suc i < length A = grind (la) in
+    let ic : suc (suc i) < length B = grind (lb) in
+    let g : (j : ℕ) → get_or T j 0 ≡ cond (eqb (suc (suc i)) j) 0 (cond (eqb (suc i) j) up (cond (eqb i j) lo (get_or L j 0))) =
+      λ j. rw t (grind (set-at B (suc (suc i)) j 0 ic, set-at A (suc i) j up ib, set-at L i j lo ia)) in
+    let x : low T i ≡ low L i = low-ext T L i (λ j y. grind (g j, y)) in
+    let gi : get_or T i 0 ≡ lo = grind (g i) in
+    let gs : get_or T (suc i) 0 ≡ up = grind (g (suc i)) in
+    let d : lo + s / P * P ≡ s = omega in
+    (rw t (length-set B (suc (suc i)) 0 ∙ lb), grind (g (suc (suc i))),
+     grind (low-suc T (suc i), low-suc T i, x, gi, gs, weight-suc i, weight-suc (suc i), ap (λ y. y * weight (suc i)) d, ap (λ y. y * weight (suc i)) e, v))
+
+pub bigint-impl-MontCtx-mont_mul-loop-i-preserved {𝓁} : bigint-impl-MontCtx-mont_mul-loop-i-preserved-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-loop-i-preserved k =
+    let n = k.args.self.now.k in
+    let M = k.args.self.now.m in
+    let B = k.args.b.now in
+    let T0 = k.loop-i.t in
+    let L = k.loop-j.t in
+    let T1 = k.after-if-k1-len.t in
+    let a = k.ai.result in
+    let P : ℕ = 4294967296 in
+    let ji = k.loop-j.invariant in
+    let j : k.loop-j.j ≡ n = elim k.not-then-j-k.branch [
+        inl b ↦ grind (b.if-j-k.is, ji.0)
+      | inr b ↦ elim b [
+          inl d ↦ absurd (grind (d.if-j-len.is, d.if-j-k.is, d.len-then-j-k.ensures.value, ji.1))
+        | inr d ↦ absurd (grind (d.if-j-len-then-j-len.is, d.if-j-k.is, d.len-then-j-len.ensures.value, k.if-len-k-else-len-k.is, k.len-else-len-k.ensures.value)) ] ] in
+    let k1 : k.saturating_add-k1.result ≡ n + 1 = grind (k.saturating_add-k1.ensures.value, k.if-len-k.is, k.len.ensures.value, k.ranges.a-length, k.target-width) in
+    let sk = get_or L n 0 + k.loop-j.c in
+    let gl : get_or L n 0 ≡ get_or T0 n 0 = ji.3 n (grind (j)) in
+    let lx : get_or L n 0 < P = limbs-of L k.ranges-loop-j.t-facts.1 n in
+    let hi : sk / P < 2 = omega (lx, ji.2) in
+    let t1 : T1 ≡ set (set L n (sk % P)) (n + 1) (sk / P) = elim k.after-if-k1-len.branch [
+        inl b ↦
+          let x : get_or L n 0 ≡ b.element-value.value = grind (elem-get b.deref-then-k-k1.result.now n b.element-value.value b.element-value.is, b.deref-then-k-k1.ensures.value) in
+          let v : b.wrapping_add-sk.result ≡ sk = grind (b.wrapping_add-sk.ensures.value, x, lx, ji.2) in
+          let e : b.borrow-deref_mut-then-k-k1.new ≡ set L n (sk % P) =
+            grind (and32 b.wrapping_add-sk.result, v, b.end-value, b.deref_mut-then-k-k1.ensures.before, b.deref_mut-then-k-k1.ensures.after) in
+          let h2 : bit_and (b.wrapping_add-sk.result / 2 ^ 32) 4294967295 ≡ sk / P = and32 (b.wrapping_add-sk.result / 2 ^ 32) ∙ grind (v, hi) in
+          b.t-is ∙ grind (h2, e, k1, b.end-value-2, b.deref_mut-then-k-k1-2.ensures.before, b.deref_mut-then-k-k1-2.ensures.after)
+      | inr b ↦ elim b.not-then-k1-len.branch [
+          inl c ↦ absurd (grind (c.if-k1-len.is, k.len-2.ensures.value, k1, ji.1))
+        | inr c ↦ absurd (grind (c.if-k-k1.is, k1)) ] ] in
+    let V1 = low T0 n + a * low B n in
+    let up = top-up L T1 n k.loop-j.c sk V1 ji.1 refl t1 (subst (λ i. low L i + k.loop-j.c * weight i ≡ low T0 i + a * low B i) j ji.4) in
+    let x0 : get_or T1 0 0 ≡ k.element-value.value = grind (elem-get k.deref-2.result.now 0 k.element-value.value k.element-value.is, k.deref-2.ensures.value) in
+    let u : k.u.result ≡ (get_or T1 0 0 * k.args.self.now.n0_inv) % P = grind (k.u.is, k.wrapping_mul-2.ensures.value, x0) in
+    let inv = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let A = k.args.a.now in
+    let r = k.loop-j2.invariant in
+    let K = k.loop-j2.t in
+    let T2 = k.after-if-k1-len-2.t in
+    let p = n - 1 in
+    let np : n ≡ suc p = grind (k.if-k-eq0.is) in
+    let j2 : k.loop-j2.j2 ≡ n = elim k.not-then-j2-ge1.branch [
+        inl b ↦ absurd (grind (b.if-j2-ge1.is, r.0))
+      | inr b ↦ elim b [
+          inl d ↦ grind (d.if-j2-k.is, r.1)
+        | inr d ↦ elim d [
+            inl e ↦ absurd (grind (e.if-j2-len.is, e.if-j2-k.is, e.len-then-j2-k.ensures.value, r.2))
+          | inr e ↦ absurd (grind (e.if-j2-len-then-j2-len.is, e.if-j2-k.is, e.len-then-j2-len.ensures.value, k.if-len-k-else-len-k-2.is, k.len-else-len-k-2.ensures.value)) ] ] ] in
+    let s2 = get_or K n 0 + k.loop-j2.c2 in
+    let ky : get_or K n 0 < P = limbs-of K k.ranges-loop-j2.t-facts.1 n in
+    let kn : get_or K n 0 ≡ get_or T1 n 0 = r.4 n (grind (j2)) in
+    let kt : get_or K (n + 1) 0 ≡ sk / P = r.4 (n + 1) (grind (j2)) ∙ up.1 in
+    let h2 : s2 / P < 2 = omega (ky, r.3) in
+    let t2 : T2 ≡ set (set (set K (n - 1) (s2 % P)) n (sk / P + s2 / P)) (n + 1) 0 = elim k.after-if-k1-len-2.branch [
+        inl b ↦
+          let x : get_or K n 0 ≡ b.element-value-4.value = grind (elem-get b.deref-then-k-k1-2.result.now n b.element-value-4.value b.element-value-4.is, b.deref-then-k-k1-2.ensures.value) in
+          let v : b.wrapping_add-sk2.result ≡ s2 = grind (b.wrapping_add-sk2.ensures.value, x, ky, r.3) in
+          let N = set K (n - 1) (s2 % P) in
+          let e : b.borrow-deref_mut-then-k-k1-3.new ≡ N =
+            grind (and32 b.wrapping_add-sk2.result, v, b.end-value, b.deref_mut-then-k-k1-3.ensures.before, b.deref_mut-then-k-k1-3.ensures.after) in
+          let lk : n - 1 < length K = grind (r.2) in
+          let y : b.element-value-6.value ≡ sk / P =
+            grind (elem-get b.deref-then-k-k1-3.result.now k.saturating_add-k1.result b.element-value-6.value b.element-value-6.is, b.deref-then-k-k1-3.ensures.value, e, k1,
+              set-at K (n - 1) (n + 1) (s2 % P) lk, kt) in
+          let z : bit_and b.wrapping_add-then-k-k1.result 4294967295 ≡ sk / P + s2 / P = and32 b.wrapping_add-then-k-k1.result ∙ grind (b.wrapping_add-then-k-k1.ensures.value, y, v, hi, h2) in
+          let f : b.borrow-deref_mut-then-k-k1-4.new ≡ set N n (sk / P + s2 / P) =
+            grind (z, e, b.end-value-2, b.deref_mut-then-k-k1-4.ensures.before, b.deref_mut-then-k-k1-4.ensures.after) in
+          b.t-is ∙ grind (f, k1, b.end-value-3, b.deref_mut-then-k-k1-5.ensures.before, b.deref_mut-then-k-k1-5.ensures.after)
+      | inr b ↦ elim b.not-then-k1-len-2.branch [
+          inl c ↦ absurd (grind (c.if-k1-len-2.is, k.len-3.ensures.value, k1, r.2))
+        | inr c ↦ absurd (grind (c.if-k-k1-then-k1-len.is, k1)) ] ] in
+    let np1 : n + 1 ≡ suc (suc p) = grind (np) in
+    let t2' : T2 ≡ set (set (set K p (s2 % P)) (suc p) (sk / P + s2 / P)) (suc (suc p)) 0 =
+      t2 ∙ ap₂ (λ y z. set (set (set K p (s2 % P)) y (sk / P + s2 / P)) z 0) np np1 in
+    let sh = shift-top K T2 p k.loop-j2.c2 s2 (sk / P) (low K p * P + k.loop-j2.c2 * weight (suc p)) (grind (r.2, np)) (ap (λ y. get_or K y 0 + k.loop-j2.c2) np) t2' refl in
+    let s : k.saturating_add-i.result ≡ suc i = grind (k.saturating_add-i.ensures.value, k.loop-i-test.is, k.ranges.self-k, k.target-width) in
+    let ga = elem-get A i k.element-a.value k.element-a.is in
+    (grind (s, k.loop-i-test.is), grind (sh.0, np), ap (λ y. get_or T2 y 0) np1 ∙ sh.1, λ h.
+      let q = inv.3 h in
+      let ul : k.u.result < P = grind (u) in
+      let two : low K p * P + k.loop-j2.c2 * weight n ≡ low T1 n + k.u.result * low M n =
+        subst (λ y. low K (y - 1) * P + k.loop-j2.c2 * weight y ≡ low T1 y + k.u.result * low M y) j2 (r.5 h) in
+      let t2v : low T2 (n + 1) * P ≡ low T0 (n + 1) + a * low B n + k.u.result * low M n =
+        let c1 : low T2 (n + 1) * P ≡ low K p * P + k.loop-j2.c2 * weight n + get_or K n 0 * weight n + sk / P * weight (n + 1) =
+          ap (λ y. low T2 y * P) np1 ∙ sh.2 ∙ ap₂ (λ y z. low K p * P + k.loop-j2.c2 * weight y + get_or K y 0 * weight y + sk / P * weight z) (sym np) (sym np1) in
+        let e1 : n + 1 ≡ suc n = grind in
+        let b1 : low T1 (n + 1) ≡ low T1 n + get_or T1 n 0 * weight n = ap (λ y. low T1 y) e1 ∙ low-suc T1 n in
+        let b0 : low T0 (n + 1) ≡ low T0 n + get_or T0 n 0 * weight n = ap (λ y. low T0 y) e1 ∙ low-suc T0 n in
+        grind (c1, two, b1, b0, up.2, kn, ap (λ y. y * weight n) gl) in
+      let w = weight i in
+      let qb : q.0 + k.u.result * w < weight (suc i) = grind (q.1, mul-le-mul_right w ul, weight-suc i) in
+      (q.0 + k.u.result * w, rw s qb,
+       rw s (grind (ap (λ y. y * w) t2v, q.2, weight-suc i, low-suc A i, ga, k.ai.is))))
+
+-- ---- The end
+
+-- v w = a b + q m, for a below w, q below w and b below m: v is below 2 m.
+pub twice-most : (v w a b q m : ℕ) → v * w ≡ a * b + q * m → a < w → q < w → b < m → v < 2 * m
+twice-most v w a b q m e x y z =
+    let cases : (v < 2 * m) ⊎ (2 * m ≤ v) = omega in
+    elim cases [
+      inl l ↦ l
+    | inr l ↦
+        let xl : a ≤ w = omega (x) in
+        let f1 = mul-le-mul xl (le_refl b) in
+        let f2 = mul-le-mul_right w z in
+        let f3 = mul-le-mul_right m y in
+        let f4 = mul-le-mul_right w l in
+        absurd (grind (e, f1, f2, f3, f4)) ]
+
+pub product : (m k v p q : ℕ) → m % 2 ≡ 1 → v * weight k ≡ p + q * m → v % m ≡ residue m k p
+product m k v p q o e =
+    let s = slot m k in
+    let f : v * (weight k * s) ≡ p * s + (q * s) * m = grind (ap (λ x. x * s) e) in
+    ap (λ x. x % m) grind ∙ sym (mul-mod-mod v 1 m) ∙ ap (λ x. (v * x) % m) (sym (slot-is m k o))
+      ∙ mul-mod-mod v (weight k * s) m ∙ ap (λ x. x % m) f ∙ add-mul-mod_self_right (p * s) (q * s) m
+
+pub bigint-impl-MontCtx-mont_mul-returns {𝓁} : bigint-impl-MontCtx-mont_mul-returns-goal {𝓁}
+bigint-impl-MontCtx-mont_mul-returns k = λ c x y.
+    let inv = k.loop-i.invariant in
+    let A = k.args.a.now in
+    let B = k.args.b.now in
+    let T = k.loop-i.t in
+    let M = k.args.self.now.m in
+    let n = k.args.self.now.k in
+    let O = k.to_vec-res.result in
+    let i : k.loop-i.i ≡ n = grind (k.loop-i-test.is, inv.0) in
+    let ot : O ≡ take n T = clones-eq k.to_vec-res.ensures.value ∙ grind (k.index.ensures.value, k.deref-5.ensures.value) in
+    let o : length O ≡ n = grind (ot, length-take n T, inv.1) in
+    let ov : num O ≡ low T n = ap (λ j. low O j) o ∙ low-ext O T n (λ j h. rw ot (get_or-take n T j 0 h)) in
+    let q = inv.3 c.negated in
+    let V = low T (n + 1) in
+    let n1 : n + 1 ≡ suc n = grind in
+    let vo : num O + get_or T n 0 * weight n ≡ V = grind (ov, low-suc T n, ap (λ j. low T j) n1) in
+    let lA : low A n ≡ num A = ap (λ j. low A j) (sym x) in
+    let lB : low B n ≡ num B = ap (λ j. low B j) (sym y.0) in
+    let lM : low M n ≡ num M = ap (λ j. low M j) (sym c.size) in
+    let v : V * weight n ≡ num A * num B + q.0 * num M =
+      ap (λ j. V * weight j) (sym i) ∙ q.2 ∙ ap (λ j. low A j * low B n + q.0 * low M n) i
+        ∙ ap₂ (λ p r. p * low B n + q.0 * r) lA lM ∙ ap (λ p. num A * p + q.0 * num M) lB in
+    let ql : q.0 < weight n = subst (λ j. q.0 < weight j) i q.1 in
+    let mw : num M < weight n = subst (λ j. num M < weight j) c.size (low-lt M (length M) (limbs-of M k.ranges.self-m-facts.1)) in
+    let ow : num O < weight n = subst (λ j. num O < weight j) o (low-lt O (length O) (limbs-of O k.to_vec-res.range-facts.1)) in
+    let aw : num A < weight n = subst (λ j. num A < weight j) x (low-lt A (length A) (limbs-of A k.ranges.a-items)) in
+    let two : V < 2 * num M = twice-most V (weight n) (num A) (num B) q.0 (num M) v aw ql y.1 in
+    let pm : 0 < num M = omega (c.above) in
+    let lt = mod-lt V pm in
+    let fin : V % num M ≡ residue (num M) n (num A * num B) = product (num M) n V (num A * num B) q.0 c.odd v in
+    let top : (k.after-if-k-len.overflow ≡ true → 0 < get_or T n 0) × (k.after-if-k-len.overflow ≡ false → get_or T n 0 ≡ 0) =
+      elim k.after-if-k-len.branch [
+        inl b ↦
+          let g = elem-get b.deref-then-k-len.result.now n b.element-value.value b.element-value.is in
+          (λ h. grind (g, b.deref-then-k-len.ensures.value, b.if-deref-ne0.is), λ h. absurd (grind (h, b.overflow-is)))
+      | inr b ↦ (λ h. absurd (grind (h, b.overflow-is)), λ h. elim b.not-then-k-len.branch [
+          inl d ↦ absurd (grind (d.if-k-len.is, k.len-4.ensures.value, inv.1))
+        | inr d ↦
+            let g = elem-get d.deref-then-k-len.result.now n d.element-value.value d.element-value.is in
+            grind (g, d.deref-then-k-len.ensures.value, d.if-deref-ne0.is) ]) ] in
+    elim k.after-if-overflow.branch [
+      inl b ↦
+        let d : (0 < get_or T n 0) ⊎ (num M ≤ num O) = elim b.after-if-overflow-2.branch [
+            inl e ↦ inl (top.0 e.if-overflow.is)
+          | inr e ↦ inr (at-least e.cmp_limbs.result (num O) (num M)
+              (e.cmp_limbs.ensures.value (grind (e.as_slice.ensures.value, e.as_slice-else-overflow.ensures.value, o, c.size))
+                ∙ ap₂ (λ p q. order (num p) (num q)) e.as_slice.ensures.value e.as_slice-else-overflow.ensures.value) e.if-cmp_limbs-ge0.is) ] in
+        let sl = b.as_mut_slice.ensures.before in
+        let ms = b.as_slice-then-cmp_limbs-ge0.ensures.value in
+        let r = b.sub_limbs_inplace.ensures.value (grind (sl, ms, o, c.size)) in
+        let new : k.after-if-overflow.res ≡ b.borrow.new = b.res-is ∙ b.as_mut_slice.ensures.after ∙ b.end-value in
+        let e : num b.borrow.new ≡ V % num M =
+          r ∙ ap₂ (λ p q. wrap_sub (length p) (num p) (num q)) sl ms ∙ ap (λ j. (num O + weight j - num M) % weight j) o
+            ∙ less-m (num O) (get_or T n 0) (weight n) (num M) V vo two mw ow d in
+        rw new ((b.borrow.length ∙ ap length sl ∙ o, grind (e, lt)), e ∙ fin)
+    | inr b ↦
+        let l = below b.cmp_limbs.result (num O) (num M)
+              (b.cmp_limbs.ensures.value (grind (b.as_slice.ensures.value, b.as_slice-else-overflow.ensures.value, o, c.size))
+                ∙ ap₂ (λ p q. order (num p) (num q)) b.as_slice.ensures.value b.as_slice-else-overflow.ensures.value) b.if-cmp_limbs-ge0.is in
+        let e : num O ≡ V = grind (vo, top.1 b.if-overflow.is) in
+        rw b.res-is ((o, l), sym (ap (λ j. j % num M) (sym e) ∙ mod-eq_of_lt l) ∙ fin)
+    ]
