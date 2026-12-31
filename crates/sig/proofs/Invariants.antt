@@ -6,7 +6,17 @@ from native.List use get_or
 from Rattle.rattle_tls_sig.crate.given use bigint-impl-BigUint-trim-given, bigint-impl-BigUint-shl1_add_bit-given,
     bigint-impl-BigUint-sub_u-given, bigint-impl-BigUint-cmp_u-given, bigint-impl-BigUint-bit_len-given,
     bigint-impl-BigUint-from_be_bytes-given, bigint-impl-BigUint-rem_u-given
-from Rattle.rattle_tls_sig.specs use weight, low, num, trimmed, be, be_from
+from Rattle.rattle_tls_sig.crate.given use bigint-impl-MontCtx-mont_pow_raw-given,
+    bigint-pad_limbs-given,
+    bigint-sub_limbs_inplace-given,
+    bigint-impl-MontCtx-is_zero_mont-given,
+    bigint-impl-MontCtx-mont_add-given,
+    bigint-impl-MontCtx-mont_sub-given,
+    bigint-cmp_limbs-given,
+    bigint-inv_mod_2p32-given,
+    bigint-impl-MontCtx-new-given,
+    bigint-impl-MontCtx-mont_mul-given
+from Rattle.rattle_tls_sig.specs use weight, low, num, trimmed, be, be_from, residue, IsMont, IsBelow, pow
 
 abbrev pub bigint-impl-BigUint-trim {𝓁} : bigint-impl-BigUint-trim-given {𝓁, _}
 bigint-impl-BigUint-trim = record {
@@ -65,4 +75,100 @@ bigint-impl-BigUint-rem_u = record {
       × (trimmed now.args.m.now.limbs → 0 < num now.args.m.now.limbs → num now.args.self.now.limbs < 2 ^ now.i-initial
         → num now.rem.limbs ≡ num now.args.self.now.limbs / 2 ^ now.i % num now.args.m.now.limbs);
   loop-i-measure = λ now. now.i;
+}
+
+abbrev pub bigint-cmp_limbs {𝓁} : bigint-cmp_limbs-given {𝓁, _}
+bigint-cmp_limbs = record {
+  loop-i = λ now. (now.i ≤ length now.a.now)
+      × (length now.a.now ≡ length now.b.now → (j : ℕ) → now.i ≤ j → get_or now.a.now j 0 ≡ get_or now.b.now j 0);
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub bigint-sub_limbs_inplace {𝓁} : bigint-sub_limbs_inplace-given {𝓁, _}
+bigint-sub_limbs_inplace = record {
+  loop-i = λ now. (now.i ≤ length now.args.a.old) × (now.i ≤ length now.b.now) × (length now.a.old ≡ length now.args.a.old) × (now.borrow < 2)
+      × ((j : ℕ) → now.i ≤ j → get_or now.a.old j 0 ≡ get_or now.args.a.old j 0)
+      × (low now.a.old now.i + low now.b.now now.i ≡ low now.args.a.old now.i + now.borrow * weight now.i);
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub bigint-inv_mod_2p32 {𝓁} : bigint-inv_mod_2p32-given {𝓁, _}
+bigint-inv_mod_2p32 = record {
+  -- Each step doubles the number of bits that are right.
+  loop-i = λ now. (now.i ≤ 5) × (now.m0 % 2 ≡ 1 → (now.inv * now.m0) % 2 ^ (2 ^ now.i) ≡ 1);
+  loop-i-measure = λ now. 5 - now.i;
+}
+
+abbrev pub bigint-impl-MontCtx-new {𝓁} : bigint-impl-MontCtx-new-given {𝓁, _}
+bigint-impl-MontCtx-new = record {
+  loop-i = λ now. (now.i ≤ now.total_r) × trimmed now.acc.limbs
+      × (1 < num now.modulus.now.limbs → trimmed now.modulus.now.limbs → num now.acc.limbs ≡ 2 ^ now.i % num now.modulus.now.limbs);
+  loop-i-measure = λ now. now.total_r - now.i;
+  loop-j = λ now. (now.j ≤ now.total_r) × trimmed now.acc.limbs
+      × (1 < num now.modulus.now.limbs → trimmed now.modulus.now.limbs → num now.acc.limbs ≡ 2 ^ (now.total_r + now.j) % num now.modulus.now.limbs);
+  loop-j-measure = λ now. now.total_r - now.j;
+}
+
+abbrev pub bigint-impl-MontCtx-is_zero_mont {𝓁} : bigint-impl-MontCtx-is_zero_mont-given {𝓁, _}
+bigint-impl-MontCtx-is_zero_mont = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (low now.a.now now.i ≡ 0);
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub bigint-impl-MontCtx-mont_mul {𝓁} : bigint-impl-MontCtx-mont_mul-given {𝓁, _}
+bigint-impl-MontCtx-mont_mul = record {
+  loop-zi = λ now. (now.zi ≤ now.k + 2) × (length now.t ≡ now.zi) × ((j : ℕ) → get_or now.t j 0 ≡ 0);
+  loop-zi-measure = λ now. now.k + 2 - now.zi;
+  -- t is (a b + q m) / 2^(32 i), for the lowest i limbs of a.
+  loop-i = λ now. (now.i ≤ now.k) × (length now.t ≡ now.k + 2) × (get_or now.t (now.k + 1) 0 ≡ 0)
+      × ((now.self.now.n0_inv * get_or now.self.now.m 0 0 + 1) % 4294967296 ≡ 0 → (q : ℕ) × (q < weight now.i)
+        × (low now.t (now.k + 1) * weight now.i ≡ low now.a.now now.i * low now.b.now now.k + q * low now.self.now.m now.k));
+  loop-i-measure = λ now. now.k - now.i;
+  -- Adds a's limb times b.
+  loop-j = λ now. (now.j ≤ now.k) × (length now.t ≡ now.k + 2) × (now.c < 4294967296)
+      × ((n : ℕ) → now.j ≤ n → get_or now.t n 0 ≡ get_or now.t-initial n 0)
+      × (low now.t now.j + now.c * weight now.j ≡ low now.t-initial now.j + now.ai * low now.b.now now.j);
+  loop-j-measure = λ now. now.k - now.j;
+  -- Adds u m and drops the lowest limb, which is 0 then.
+  loop-j2 = λ now. (1 ≤ now.j2) × (now.j2 ≤ now.k) × (length now.t ≡ now.k + 2) × (now.c2 < 4294967296)
+      × ((n : ℕ) → now.j2 ≤ n → get_or now.t n 0 ≡ get_or now.t-initial n 0)
+      × ((now.self.now.n0_inv * get_or now.self.now.m 0 0 + 1) % 4294967296 ≡ 0
+        → low now.t (now.j2 - 1) * 4294967296 + now.c2 * weight now.j2 ≡ low now.t-initial now.j2 + now.u * low now.self.now.m now.j2);
+  loop-j2-measure = λ now. now.k - now.j2;
+}
+
+abbrev pub bigint-impl-MontCtx-mont_add {𝓁} : bigint-impl-MontCtx-mont_add-given {𝓁, _}
+bigint-impl-MontCtx-mont_add = record {
+  loop-i = λ now. (now.i ≤ now.k) × (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now) × (length now.out ≡ now.i) × (now.carry < 2)
+      × (num now.out + now.carry * weight now.i ≡ low now.a.now now.i + low now.b.now now.i);
+  loop-i-measure = λ now. now.k - now.i;
+}
+
+abbrev pub bigint-impl-MontCtx-mont_sub {𝓁} : bigint-impl-MontCtx-mont_sub-given {𝓁, _}
+bigint-impl-MontCtx-mont_sub = record {
+  loop-i = λ now. (now.i ≤ now.k) × (now.i ≤ length now.a.now) × (now.i ≤ length now.b.now) × (length now.out ≡ now.i) × (now.borrow < 2)
+      × (num now.out + low now.b.now now.i ≡ low now.a.now now.i + now.borrow * weight now.i);
+  loop-i-measure = λ now. now.k - now.i;
+  loop-j = λ now. (now.j ≤ now.k) × (now.j ≤ length now.out) × (now.j ≤ length now.self.now.m) × (length now.out ≡ length now.out-initial)
+      × (now.carry < 2) × ((n : ℕ) → now.j ≤ n → get_or now.out n 0 ≡ get_or now.out-initial n 0)
+      × (low now.out now.j + now.carry * weight now.j ≡ low now.out-initial now.j + low now.self.now.m now.j);
+  loop-j-measure = λ now. now.k - now.j;
+}
+
+abbrev pub bigint-impl-MontCtx-mont_pow_raw {𝓁} : bigint-impl-MontCtx-mont_pow_raw-given {𝓁, _}
+bigint-impl-MontCtx-mont_pow_raw = record {
+  -- The power for the bits of the exponent from i up.
+  loop-i = λ now. IsMont now.self.now.m now.self.now.k now.self.now.n0_inv now.self.now.r_mod now.self.now.r2
+      → IsBelow now.base_m.now now.self.now.k (num now.self.now.m) → length now.exp.now.limbs < 2 ^ 26
+      → IsBelow now.acc now.self.now.k (num now.self.now.m)
+        × ((n : ℕ) → num now.exp.now.limbs / 2 ^ now.i < 2 ^ n
+          → residue (num now.self.now.m) now.self.now.k (num now.acc)
+            ≡ pow (num now.self.now.m) (residue (num now.self.now.m) now.self.now.k (num now.base_m.now)) n (num now.exp.now.limbs / 2 ^ now.i));
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub bigint-pad_limbs {𝓁} : bigint-pad_limbs-given {𝓁, _}
+bigint-pad_limbs = record {
+  loop-i = λ now. (now.i ≤ now.k) × (length now.out ≡ now.i) × (num now.out ≡ low now.src.now now.i);
+  loop-i-measure = λ now. now.k - now.i;
 }

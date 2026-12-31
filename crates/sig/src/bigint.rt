@@ -187,8 +187,10 @@ impl BigUint {
     }
 }
 
-#[partial]
-fn cmp_limbs(a: &[u32], b: &[u32]) -> i32 {
+#[total]
+fn cmp_limbs(a: &[u32], b: &[u32]) -> i32
+    ensures { length a.now ≡ length b.now → result ≡ specs.order (specs.num a.now) (specs.num b.now) }
+{
     let mut i = a.len();
     while i > 0 {
         i = i.saturating_sub(1);
@@ -200,8 +202,10 @@ fn cmp_limbs(a: &[u32], b: &[u32]) -> i32 {
     0
 }
 
-#[partial]
-fn sub_limbs_inplace(a: &mut [u32], b: &[u32]) {
+#[total]
+fn sub_limbs_inplace(a: &mut [u32], b: &[u32])
+    ensures { length a.old ≡ length b.now → specs.num a.new ≡ specs.wrap_sub (length a.old) (specs.num a.old) (specs.num b.now) }
+{
     let mut borrow: u64 = 0;
     let mut i: usize = 0;
     while i < a.len() && i < b.len() {
@@ -219,8 +223,10 @@ fn sub_limbs_inplace(a: &mut [u32], b: &[u32]) {
     }
 }
 
-#[partial]
-fn inv_mod_2p32(m0: u32) -> u32 {
+#[total]
+fn inv_mod_2p32(m0: u32) -> u32
+    ensures { m0 % 2 ≡ 1 → (result * m0 + 1) % 2 ^ 32 ≡ 0 }
+{
     let mut inv: u32 = 1;
     let mut i: u8 = 0;
     while i < 5 {
@@ -241,8 +247,10 @@ pub struct MontCtx {
 }
 
 impl MontCtx {
-    #[partial]
-    pub fn new(modulus: &BigUint) -> Option<MontCtx> {
+    #[total]
+    pub fn new(modulus: &BigUint) -> Option<MontCtx>
+        ensures { elim result [ Some c ↦ (c.m ≡ modulus.now.limbs) × (1 < specs.num modulus.now.limbs → specs.trimmed modulus.now.limbs → length modulus.now.limbs < 2 ^ 26 → specs.IsMont c.m c.k c.n0_inv c.r_mod c.r2) | None ↦ specs.num modulus.now.limbs % 2 ≡ 0 ] }
+    {
         if modulus.limbs.is_empty() || (modulus.limbs[0] & 1) == 0 { return None; }
         let k = modulus.limbs.len();
         let m = modulus.limbs.clone();
@@ -267,14 +275,19 @@ impl MontCtx {
         Some(MontCtx { k, m, n0_inv, r_mod, r2 })
     }
 
-    pub fn zero_mont(&self) -> Vec<u32> { pad_limbs(&[], self.k) }
+    #[total]
+    pub fn zero_mont(&self) -> Vec<u32>
+        ensures { (length result ≡ self.now.k) × (specs.num result ≡ 0) }
+    { pad_limbs(&[], self.k) }
     #[total]
     pub fn one_mont(&self) -> Vec<u32>
         ensures exact { result ≡ self.now.r_mod }
     { self.r_mod.clone() }
 
-    #[partial]
-    pub fn is_zero_mont(&self, a: &[u32]) -> bool {
+    #[total]
+    pub fn is_zero_mont(&self, a: &[u32]) -> bool
+        ensures { result ≡ eqb (specs.num a.now) 0 }
+    {
         let mut i: usize = 0;
         while i < a.len() {
             if a[i] != 0 { return false; }
@@ -284,8 +297,10 @@ impl MontCtx {
     }
 
     /// CIOS Montgomery multiplication: returns `a * b * R^{-1} mod m` in `k` limbs (`< m`).
-    #[partial]
-    pub fn mont_mul(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+    #[total]
+    pub fn mont_mul(&self, a: &[u32], b: &[u32]) -> Vec<u32>
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → length a.now ≡ self.now.k → specs.IsBelow b.now self.now.k (specs.num self.now.m) → specs.IsBelow result self.now.k (specs.num self.now.m) × (specs.num result ≡ specs.residue (specs.num self.now.m) self.now.k (specs.num a.now * specs.num b.now)) }
+    {
         let k = self.k;
         if a.len() < k || b.len() < k || self.m.len() < k || k == 0 { return Vec::new(); }
         let mut t: Vec<u32> = Vec::with_capacity(k.saturating_add(2));
@@ -338,8 +353,10 @@ impl MontCtx {
         res
     }
 
-    #[partial]
-    pub fn mont_add(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+    #[total]
+    pub fn mont_add(&self, a: &[u32], b: &[u32]) -> Vec<u32>
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → specs.IsBelow a.now self.now.k (specs.num self.now.m) → specs.IsBelow b.now self.now.k (specs.num self.now.m) → specs.IsBelow result self.now.k (specs.num self.now.m) × (specs.num result ≡ specs.fa (specs.num self.now.m) (specs.num a.now) (specs.num b.now)) }
+    {
         let k = self.k;
         let mut out: Vec<u32> = Vec::with_capacity(k);
         let mut carry: u64 = 0;
@@ -356,8 +373,10 @@ impl MontCtx {
         out
     }
 
-    #[partial]
-    pub fn mont_sub(&self, a: &[u32], b: &[u32]) -> Vec<u32> {
+    #[total]
+    pub fn mont_sub(&self, a: &[u32], b: &[u32]) -> Vec<u32>
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → specs.IsBelow a.now self.now.k (specs.num self.now.m) → specs.IsBelow b.now self.now.k (specs.num self.now.m) → specs.IsBelow result self.now.k (specs.num self.now.m) × (specs.num result ≡ specs.fs (specs.num self.now.m) (specs.num a.now) (specs.num b.now)) }
+    {
         let k = self.k;
         let mut out: Vec<u32> = Vec::with_capacity(k);
         let mut borrow: u64 = 0;
@@ -388,16 +407,21 @@ impl MontCtx {
         out
     }
 
-    #[partial]
-    pub fn to_mont(&self, x: &BigUint) -> Vec<u32> {
+    #[total]
+    pub fn to_mont(&self, x: &BigUint) -> Vec<u32>
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → specs.trimmed x.now.limbs → length x.now.limbs < 2 ^ 26 → specs.IsBelow result self.now.k (specs.num self.now.m) × (specs.residue (specs.num self.now.m) self.now.k (specs.num result) ≡ specs.num x.now.limbs % specs.num self.now.m) }
+    {
         let m_big = BigUint { limbs: self.m.clone() };
         let xr = x.rem_u(&m_big);
         let xl = pad_limbs(&xr.limbs, self.k);
         self.mont_mul(xl.as_slice(), self.r2.as_slice())
     }
 
-    #[partial]
-    pub fn from_mont(&self, xm: &[u32]) -> BigUint {
+    #[total]
+    pub fn from_mont(&self, xm: &[u32]) -> BigUint
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → length xm.now ≡ self.now.k → specs.num result.limbs ≡ specs.residue (specs.num self.now.m) self.now.k (specs.num xm.now) }
+        ensures trim { specs.trimmed result.limbs }
+    {
         let mut one_l = pad_limbs(&[], self.k);
         if !one_l.is_empty() { one_l[0] = 1; }
         let raw = self.mont_mul(xm, one_l.as_slice());
@@ -406,8 +430,10 @@ impl MontCtx {
         out
     }
 
-    #[partial]
-    pub fn mont_pow_raw(&self, base_m: &[u32], exp: &BigUint) -> Vec<u32> {
+    #[total]
+    pub fn mont_pow_raw(&self, base_m: &[u32], exp: &BigUint) -> Vec<u32>
+        ensures { specs.IsMont self.now.m self.now.k self.now.n0_inv self.now.r_mod self.now.r2 → specs.IsBelow base_m.now self.now.k (specs.num self.now.m) → length exp.now.limbs < 2 ^ 26 → specs.IsBelow result self.now.k (specs.num self.now.m) × ((n : ℕ) → specs.num exp.now.limbs < 2 ^ n → specs.residue (specs.num self.now.m) self.now.k (specs.num result) ≡ specs.pow (specs.num self.now.m) (specs.residue (specs.num self.now.m) self.now.k (specs.num base_m.now)) n (specs.num exp.now.limbs)) }
+    {
         let mut acc = self.one_mont();
         let mut i = exp.bit_len();
         while i > 0 {
@@ -420,16 +446,19 @@ impl MontCtx {
         acc
     }
 
-    #[partial]
-    pub fn mod_pow(&self, base: &BigUint, exp: &BigUint) -> BigUint {
+    #[total]
+    pub fn mod_pow(&self, base: &BigUint, exp: &BigUint) -> BigUint
+    {
         let bm = self.to_mont(base);
         let rm = self.mont_pow_raw(bm.as_slice(), exp);
         self.from_mont(rm.as_slice())
     }
 }
 
-#[partial]
-pub fn pad_limbs(src: &[u32], k: usize) -> Vec<u32> {
+#[total]
+pub fn pad_limbs(src: &[u32], k: usize) -> Vec<u32>
+    ensures { (length result ≡ k) × (specs.num result ≡ specs.low src.now k) }
+{
     let mut out: Vec<u32> = Vec::with_capacity(k);
     let mut i: usize = 0;
     while i < k {

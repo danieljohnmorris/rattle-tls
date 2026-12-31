@@ -5,6 +5,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Vectors
 pub mod Numbers
 pub mod Big
+pub mod Mont
 from Rattle.core.specs.Lemmas.Auto use auto
 
 pub ruleset default_tactic = (auto)

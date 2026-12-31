@@ -39,9 +39,30 @@ be bs = be_from 0 bs
 abbrev pub order : ℕ → ℕ → ℤ
 order a b = cond (ltb a b) (negsuc 0) (cond (ltb b a) (pos 1) (pos 0))
 
--- Montgomery's form of x mod m is x * weight k mod m. This is x again: the inverse of 2 is (m + 1) / 2.
+-- Montgomery's form of x mod m is x * weight k mod m. `residue` leads back to x: the inverse of 2 is (m + 1) / 2.
 abbrev pub slot : ℕ → ℕ → ℕ
 slot m k = ((m + 1) / 2) ^ (32 * k)
 
 abbrev pub residue : ℕ → ℕ → ℕ → ℕ
 residue m k a = (a * slot m k) % m
+
+-- What a MontCtx holds for the odd modulus m, above 1 and on k limbs.
+pub record IsMont (m : List ℕ) (k n0 : ℕ) (r r2 : List ℕ) : Type 0 where
+  pub size : length m ≡ k
+  pub odd : num m % 2 ≡ 1
+  pub above : 1 < num m
+  pub trim : trimmed m
+  pub few : k < 2 ^ 26
+  pub negated : (n0 * get_or m 0 0 + 1) % 4294967296 ≡ 0
+  pub r_size : length r ≡ k
+  pub r_is : num r ≡ weight k % num m
+  pub r2_size : length r2 ≡ k
+  pub r2_is : num r2 ≡ weight (k + k) % num m
+
+-- k limbs, holding a number below m.
+abbrev pub IsBelow : List ℕ → ℕ → ℕ → Type 0
+IsBelow l k m = (length l ≡ k) × (num l < m)
+
+-- a - b, plus 2^(32 k) if that is below 0.
+abbrev pub wrap_sub : ℕ → ℕ → ℕ → ℕ
+wrap_sub k a b = (a + weight k - b) % weight k

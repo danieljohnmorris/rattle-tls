@@ -4,7 +4,7 @@ pub mod Numbers
 pub mod Ecdsa
 unfoldable pub from Rattle.rattle_tls_sig.specs.Numbers use weight, low, be_from
 unfoldable pub from Rattle.rattle_tls_sig.specs.Ecdsa use pow, joint
-pub from Rattle.rattle_tls_sig.specs.Numbers use num, limbs, trimmed, be, order, slot, residue
+pub from Rattle.rattle_tls_sig.specs.Numbers use num, limbs, trimmed, be, order, slot, residue, IsMont, IsBelow, wrap_sub
 pub from Rattle.rattle_tls_sig.specs.Ecdsa use
     fa, fs, fm, pow_step, inverse, Point, twice, thrice, double, add, pick, Curve, on_curve, x_is, sum_of, verify,
     int_ok, int_end, int_at, two_ints, der_sig, ecdsa, P384, ecdsa_p384
