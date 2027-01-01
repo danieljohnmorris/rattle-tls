@@ -67,6 +67,21 @@ jobs:
           free -h
           /usr/bin/time -v python3 scripts/prove_crypto.py --negative
 
+  p384-functional:
+    name: Production P-384 verification proof and 17 refusals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test verification failure paths
+        run: python3 scripts/test_prove_sig.py
+      - name: Install pinned Rattle and Bazel
+        run: bash scripts/setup_linux.sh
+      - name: Prove the library, refuse each mutation and restore
+        run: /usr/bin/time -v python3 scripts/prove_sig.py
+
   standalone-mlkem:
     name: Standalone ML-KEM library proofs and hybrid exchange
     runs-on: ubuntu-24.04

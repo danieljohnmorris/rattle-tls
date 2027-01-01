@@ -156,10 +156,10 @@ def mutate(source: str, mutation: tuple[str, str, str, str]) -> str:
     return source.replace(old, new, 1)
 
 
-def build(work: Path, bazel: Path, timeout: int) -> tuple[int, str]:
+def build(work: Path, bazel: Path, timeout: int, target: str = TARGET) -> tuple[int, str]:
     cmd = [bazel, "--batch", "--ignore_all_rc_files", f"--output_base={work.parent}/output",
            "build", "--define=checked=off", "--jobs=4", "--color=no", "--noshow_progress",
-           "--aspects=//:proof_policy.bzl%require_full_proof", TARGET]
+           "--aspects=//:proof_policy.bzl%require_full_proof", target]
     with subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, start_new_session=True) as proc:
         try:
@@ -176,15 +176,15 @@ def build(work: Path, bazel: Path, timeout: int) -> tuple[int, str]:
         return proc.returncode, output
 
 
-def require_proof(work: Path) -> None:
+def require_proof(work: Path, crate: str = "crypto") -> None:
     for step in ("theorem", "typing"):
-        artifact = work / "bazel-bin/crates/crypto" / f"rattle_tls_crypto.{step}"
+        artifact = work / f"bazel-bin/crates/{crate}" / f"rattle_tls_{crate}.{step}"
         if not artifact.is_file() or not artifact.stat().st_size:
             raise SystemExit(f"Missing or empty proof output: {artifact}")
         print(f"{step}: {artifact.stat().st_size} bytes", flush=True)
 
 
-def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
+def workspace(work: Path, rattle: Path, crates: list[str]) -> None:
     work.mkdir()
     (work / "MODULE.bazel").write_text(
         'bazel_dep(name = "rattle")\n'
@@ -192,8 +192,13 @@ def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
     )
     (work / "BUILD.bazel").touch()
     shutil.copyfile(ROOT / "scripts/proof_policy.bzl", work / "proof_policy.bzl")
+    for name in crates:
+        shutil.copytree(ROOT / "crates" / name, work / "crates" / name)
+
+
+def verify(work: Path, rattle: Path, bazel: Path, negative: bool) -> None:
+    workspace(work, rattle, ["crypto"])
     package = work / "crates/crypto"
-    shutil.copytree(CRATE, package)
     modules = {"sha256": "Lib", "curve25519": "Curve"}
 
     def positive(label: str) -> None:

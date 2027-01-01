@@ -1,0 +1,343 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The signature's bytes.
+from RattleGenerated.Prelude use ThisTarget
+mod Der ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, bit_and
+from RattleGenerated.Prelude use
+    ◌&&◌, ◌⊎◌, ◌≢◌, List, [], None, Option, Some, cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌≡◌, ◌≤◌, drop, take, true, false, Bool
+from native.List use get_or, drop-take
+from native.Bits use bit_and-div-two-pow, bit_and-two-pow
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.rattle_tls_sig.crate.needs use
+    ecdsa-decode_der_ecdsa_sig-returns-else-der-eq129-goal, ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-goal,
+    ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-goal, ecdsa-decode_der_ecdsa_sig-returns-then-der-ne2-2-goal,
+    ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-2-goal, ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-2-goal,
+    ecdsa-decode_der_ecdsa_sig-returns-goal
+from Rattle.rattle_tls_sig.crate.proofs.Numbers use elem-get, beyond, and1
+from Rattle.rattle_tls_sig.specs use num, trimmed, be, int_ok, int_end, int_at, two_ints, der_sig
+
+-- The top bit of a byte.
+pub high : (n : ℕ) → n < 256 → bit_and n 128 ≡ cond (ltb n 128) 0 128
+high n h =
+    let a : bit_and n 128 / 128 ≡ bit_and (n / 128) 1 = bit_and-div-two-pow 7 n 128 in
+    let b = bit_and-two-pow 7 n in
+    grind (a, b, and1 (n / 128), h)
+
+pub header : (d : List ℕ) (i q : ℕ) → get_or d 0 0 ≡ 48
+    → ((get_or d 1 0 < 128) × (i ≡ 2) × (q ≡ get_or d 1 0)) ⊎ ((get_or d 1 0 ≡ 129) × (127 < get_or d 2 0) × (i ≡ 3) × (q ≡ get_or d 2 0))
+    → i + q ≡ length d → der_sig d ≡ two_ints d i
+header d i q z c e = elim c [
+      inl a ↦ rw a.1 (grind (z, a, e))
+    | inr a ↦ rw a.2 (grind (z, a, e)) ]
+
+pub ecdsa-decode_der_ecdsa_sig-returns-else-der-eq129 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-else-der-eq129-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-else-der-eq129 k =
+    let D = k.args.der.now in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let h = high k.element-der-2.value k.ranges-der-2.value in
+    elim k.not-then-der-eq129.branch [
+      inl b ↦ grind (g1, h, k.if-der-eq0.is, b.if-der-eq129.is)
+    | inr b ↦ absurd (grind (b.if-len-ge3.is, b.len-then-der-eq129.ensures.value, k.if-len-lt8.is, k.len.ensures.value)) ]
+
+pub ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0 k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let no : int_ok D i ≡ false → der_sig D ≡ None = λ h. dd ∙ grind (h) in
+    elim k.after-if-rlen-eq0-2.branch [
+      inl b ↦ elim b.after-if-rlen-eq0-3.branch [
+        inl c ↦ elim c.after-if-rlen-eq0-4.branch [
+          inl y ↦ no (grind (r1, y.if-rlen-eq0.is))
+        | inr y ↦ no (grind (r1, y.if-rlen-ge128.is)) ]
+      | inr c ↦
+          let z : get_or D (int_end D i) 0 ≡ 0 = beyond D (int_end D i) (grind (ee, c.if-rend-end.is, en)) in
+          let n : int_ok D (int_end D i) ≡ false = grind (z) in
+          dd ∙ grind (n) ]
+    | inr b ↦
+        let r2 : get_or D (i + 2) 0 ≡ b.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result b.element-der-5.value b.element-der-5.is in
+        no (grind (r2, high b.element-der-5.value b.ranges-der-5.value, b.if-der-ne0.is)) ]
+
+pub ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0 k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let no : int_ok D i ≡ false → der_sig D ≡ None = λ h. dd ∙ grind (h) in
+    let r2 : get_or D (i + 2) 0 ≡ k.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result k.element-der-5.value k.element-der-5.is in
+    let r3 = high k.element-der-5.value k.ranges-der-5.value in
+    let i3 : k.saturating_add-then-der-eq0.result ≡ i + 3 = grind (k.saturating_add-then-der-eq0.ensures.value, i2, few, k.target-width) in
+    let r4 : get_or D (i + 3) 0 ≡ k.element-der-6.value = ap (λ j. get_or D j 0) (sym i3) ∙ elem-get D k.saturating_add-then-der-eq0.result k.element-der-6.value k.element-der-6.is in
+    no (grind (r1, r2, r4, high k.element-der-6.value k.ranges-der-6.value, k.if-rlen-gt1.is, k.if-der-eq0-then-rlen-gt1.is, k.if-der-eq0-then-der-eq0.is))
+
+pub ecdsa-decode_der_ecdsa_sig-returns-then-der-ne2-2 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-then-der-ne2-2-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-then-der-ne2-2 k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let r2 : get_or D (i + 2) 0 ≡ k.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result k.element-der-5.value k.element-der-5.is in
+    let r3 = high k.element-der-5.value k.ranges-der-5.value in
+    let el : e ≤ length D = grind (k.if-rend-end.is, en) in
+    let ds = k.ranges.der-length in
+    let ok1 : int_ok D i ≡ true = elim k.not-then-rlen-gt1.branch [
+        inl b ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, b.if-rlen-gt1.is)
+      | inr b ↦ elim b [
+          inl c ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-rlen-gt1.is, c.if-der-eq0-then-rlen-gt1.is)
+        | inr c ↦
+            let i3 : c.saturating_add-then-der-eq0.result ≡ i + 3 = grind (c.saturating_add-then-der-eq0.ensures.value, i2, few, k.target-width) in
+            let r4 : get_or D (i + 3) 0 ≡ c.element-der-6.value = ap (λ j. get_or D j 0) (sym i3) ∙ elem-get D c.saturating_add-then-der-eq0.result c.element-der-6.value c.element-der-6.is in
+            grind (t0, r1, r2, r3, r4, high c.element-der-6.value c.ranges-der-6.value, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-der-eq0-then-der-eq0.is) ] ] in
+    let no : int_ok D e ≡ false → der_sig D ≡ None = λ h.
+      let n : int_ok D (int_end D i) ≡ false = ap (λ j. int_ok D j) ee ∙ h in
+      dd ∙ grind (n) in
+    elim k.after-if-saturating_add-end-4.branch [
+      inl b ↦ no (grind (beyond D (e + 1) (grind (b.if-saturating_add-end-2.is, k.saturating_add-3.ensures.value, el, ds, en, k.target-width))))
+    | inr b ↦ no (grind (elem-get D e b.element-der-6.value b.element-der-6.is, b.if-der-ne2-else-saturating_add-end.is)) ]
+
+pub ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-2 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-2-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-then-der-ne0-2 k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let r2 : get_or D (i + 2) 0 ≡ k.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result k.element-der-5.value k.element-der-5.is in
+    let r3 = high k.element-der-5.value k.ranges-der-5.value in
+    let el : e ≤ length D = grind (k.if-rend-end.is, en) in
+    let ds = k.ranges.der-length in
+    let ok1 : int_ok D i ≡ true = elim k.not-then-rlen-gt1.branch [
+        inl b ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, b.if-rlen-gt1.is)
+      | inr b ↦ elim b [
+          inl c ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-rlen-gt1.is, c.if-der-eq0-then-rlen-gt1.is)
+        | inr c ↦
+            let i3 : c.saturating_add-then-der-eq0.result ≡ i + 3 = grind (c.saturating_add-then-der-eq0.ensures.value, i2, few, k.target-width) in
+            let r4 : get_or D (i + 3) 0 ≡ c.element-der-6.value = ap (λ j. get_or D j 0) (sym i3) ∙ elem-get D c.saturating_add-then-der-eq0.result c.element-der-6.value c.element-der-6.is in
+            grind (t0, r1, r2, r3, r4, high c.element-der-6.value c.ranges-der-6.value, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-der-eq0-then-der-eq0.is) ] ] in
+    let t1 : get_or D e 0 ≡ 2 = elem-get D e k.element-der-6.value k.element-der-6.is ∙ k.if-der-ne2-else-saturating_add-end.is in
+    let j1 : k.saturating_add-4.result ≡ e + 1 = grind (k.saturating_add-4.ensures.value, el, ds, k.target-width) in
+    let j2 : k.saturating_add-off-2.result ≡ e + 2 = grind (k.saturating_add-off-2.ensures.value, el, ds, k.target-width) in
+    let T = k.slen.result in
+    let s1 : get_or D (e + 1) 0 ≡ T = ap (λ j. get_or D j 0) (sym j1) ∙ elem-get D k.saturating_add-4.result k.element-der-7.value k.element-der-7.is ∙ sym k.slen.is in
+    let f = k.in_ok-send.field-0 in
+    let fi : f ≡ e + 2 + T = grind (k.checked_add-send.ensures.value, k.in_ok-send.is, j2) in
+    let ff : int_end D e ≡ f = grind (s1, fi) in
+    let no : int_ok D e ≡ false → der_sig D ≡ None = λ h.
+      let n : int_ok D (int_end D i) ≡ false = ap (λ j. int_ok D j) ee ∙ h in
+      dd ∙ grind (n) in
+    elim k.after-if-slen-eq0-2.branch [
+      inl b ↦ elim b.after-if-slen-eq0-3.branch [
+        inl c ↦ elim c.after-if-slen-eq0-4.branch [
+          inl y ↦ no (grind (s1, y.if-slen-eq0.is))
+        | inr y ↦ no (grind (s1, y.if-slen-ge128.is)) ]
+      | inr c ↦
+          let z : eqb (int_end D (int_end D i)) (length D) ≡ false = ap (λ j. eqb (int_end D j) (length D)) ee ∙ ap (λ j. eqb j (length D)) ff ∙ grind (c.if-send-end.is, en) in
+          dd ∙ grind (z) ]
+    | inr b ↦
+        let s2 : get_or D (e + 2) 0 ≡ b.element-der-8.value = ap (λ j. get_or D j 0) (sym j2) ∙ elem-get D k.saturating_add-off-2.result b.element-der-8.value b.element-der-8.is in
+        no (grind (s2, high b.element-der-8.value b.ranges-der-8.value, b.if-der-ne0-else-send-end.is)) ]
+
+pub ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-2 {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-2-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns-then-der-eq0-2 k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let r2 : get_or D (i + 2) 0 ≡ k.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result k.element-der-5.value k.element-der-5.is in
+    let r3 = high k.element-der-5.value k.ranges-der-5.value in
+    let el : e ≤ length D = grind (k.if-rend-end.is, en) in
+    let ds = k.ranges.der-length in
+    let ok1 : int_ok D i ≡ true = elim k.not-then-rlen-gt1.branch [
+        inl b ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, b.if-rlen-gt1.is)
+      | inr b ↦ elim b [
+          inl c ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-rlen-gt1.is, c.if-der-eq0-then-rlen-gt1.is)
+        | inr c ↦
+            let i3 : c.saturating_add-then-der-eq0.result ≡ i + 3 = grind (c.saturating_add-then-der-eq0.ensures.value, i2, few, k.target-width) in
+            let r4 : get_or D (i + 3) 0 ≡ c.element-der-6.value = ap (λ j. get_or D j 0) (sym i3) ∙ elem-get D c.saturating_add-then-der-eq0.result c.element-der-6.value c.element-der-6.is in
+            grind (t0, r1, r2, r3, r4, high c.element-der-6.value c.ranges-der-6.value, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-der-eq0-then-der-eq0.is) ] ] in
+    let t1 : get_or D e 0 ≡ 2 = elem-get D e k.element-der-6.value k.element-der-6.is ∙ k.if-der-ne2-else-saturating_add-end.is in
+    let j1 : k.saturating_add-4.result ≡ e + 1 = grind (k.saturating_add-4.ensures.value, el, ds, k.target-width) in
+    let j2 : k.saturating_add-off-2.result ≡ e + 2 = grind (k.saturating_add-off-2.ensures.value, el, ds, k.target-width) in
+    let T = k.slen.result in
+    let s1 : get_or D (e + 1) 0 ≡ T = ap (λ j. get_or D j 0) (sym j1) ∙ elem-get D k.saturating_add-4.result k.element-der-7.value k.element-der-7.is ∙ sym k.slen.is in
+    let f = k.in_ok-send.field-0 in
+    let fi : f ≡ e + 2 + T = grind (k.checked_add-send.ensures.value, k.in_ok-send.is, j2) in
+    let ff : int_end D e ≡ f = grind (s1, fi) in
+    let s2 : get_or D (e + 2) 0 ≡ k.element-der-8.value = ap (λ j. get_or D j 0) (sym j2) ∙ elem-get D k.saturating_add-off-2.result k.element-der-8.value k.element-der-8.is in
+    let s3 = high k.element-der-8.value k.ranges-der-8.value in
+    let no : int_ok D e ≡ false → der_sig D ≡ None = λ h.
+      let n : int_ok D (int_end D i) ≡ false = ap (λ j. int_ok D j) ee ∙ h in
+      dd ∙ grind (n) in
+    let fl : f ≡ length D = k.if-send-end.is ∙ en in
+    let j3 : k.saturating_add-then-der-eq0-2.result ≡ e + 3 = grind (k.saturating_add-then-der-eq0-2.ensures.value, j2, el, fl, fi, k.if-slen-gt1.is, ds, k.target-width) in
+    let s4 : get_or D (e + 3) 0 ≡ k.element-der-9.value = ap (λ j. get_or D j 0) (sym j3) ∙ elem-get D k.saturating_add-then-der-eq0-2.result k.element-der-9.value k.element-der-9.is in
+    no (grind (s1, s2, s4, high k.element-der-9.value k.ranges-der-9.value, k.if-slen-gt1.is, k.if-der-eq0-then-slen-gt1.is, k.if-der-eq0-then-der-eq0-2.is))
+
+pub ecdsa-decode_der_ecdsa_sig-returns {𝓁} : ecdsa-decode_der_ecdsa_sig-returns-goal {𝓁}
+ecdsa-decode_der_ecdsa_sig-returns k =
+    let D = k.args.der.now in
+    let i = k.if-der-eq0.value-field-1 in
+    let g0 = elem-get D 0 k.element-der.value k.element-der.is in
+    let g1 = elem-get D 1 k.element-der-2.value k.element-der-2.is in
+    let hd : ((get_or D 1 0 < 128) × (i ≡ 2) × (k.if-der-eq0.value-field-0 ≡ get_or D 1 0))
+        ⊎ ((get_or D 1 0 ≡ 129) × (127 < get_or D 2 0) × (i ≡ 3) × (k.if-der-eq0.value-field-0 ≡ get_or D 2 0)) =
+      elim k.if-der-eq0.branch [
+        inl b ↦ inl (grind (g1, high k.element-der-2.value k.ranges-der-2.value, b.if-der-eq0.is), b.value-field-1-is, b.value-field-0-is ∙ sym g1)
+      | inr b ↦
+          let g2 = elem-get D 2 b.element-der-3.value b.element-der-3.is in
+          inr (g1 ∙ b.if-der-eq129.is, grind (g2, b.v.is, b.if-v-lt128.is), b.value-field-1-is, grind (g2, b.v.is, b.value-field-0-is)) ] in
+    let few : i ≤ 3 = elim hd [ inl a ↦ grind (a.1) | inr a ↦ grind (a.2) ] in
+    let en : k.in_ok-end.field-0 ≡ length D = k.if-end-len.is ∙ k.len-2.ensures.value in
+    let is : i + k.if-der-eq0.value-field-0 ≡ length D = grind (k.checked_add-end.ensures.value, k.in_ok-end.is, en) in
+    let dd = header D i k.if-der-eq0.value-field-0 (g0 ∙ k.if-der-ne48.is) hd is in
+    let t0 : get_or D i 0 ≡ 2 = elem-get D i k.element-der-3.value k.element-der-3.is ∙ k.if-der-ne2.is in
+    let i1 : k.saturating_add-2.result ≡ i + 1 = grind (k.saturating_add-2.ensures.value, few, k.target-width) in
+    let i2 : k.saturating_add-off.result ≡ i + 2 = grind (k.saturating_add-off.ensures.value, few, k.target-width) in
+    let R = k.rlen.result in
+    let r1 : get_or D (i + 1) 0 ≡ R = ap (λ j. get_or D j 0) (sym i1) ∙ elem-get D k.saturating_add-2.result k.element-der-4.value k.element-der-4.is ∙ sym k.rlen.is in
+    let e = k.in_ok-rend.field-0 in
+    let ei : e ≡ i + 2 + R = grind (k.checked_add-rend.ensures.value, k.in_ok-rend.is, i2) in
+    let ee : int_end D i ≡ e = grind (r1, ei) in
+    let r2 : get_or D (i + 2) 0 ≡ k.element-der-5.value = ap (λ j. get_or D j 0) (sym i2) ∙ elem-get D k.saturating_add-off.result k.element-der-5.value k.element-der-5.is in
+    let r3 = high k.element-der-5.value k.ranges-der-5.value in
+    let el : e ≤ length D = grind (k.if-rend-end.is, en) in
+    let ds = k.ranges.der-length in
+    let ok1 : int_ok D i ≡ true = elim k.not-then-rlen-gt1.branch [
+        inl b ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, b.if-rlen-gt1.is)
+      | inr b ↦ elim b [
+          inl c ↦ grind (t0, r1, r2, r3, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-rlen-gt1.is, c.if-der-eq0-then-rlen-gt1.is)
+        | inr c ↦
+            let i3 : c.saturating_add-then-der-eq0.result ≡ i + 3 = grind (c.saturating_add-then-der-eq0.ensures.value, i2, few, k.target-width) in
+            let r4 : get_or D (i + 3) 0 ≡ c.element-der-6.value = ap (λ j. get_or D j 0) (sym i3) ∙ elem-get D c.saturating_add-then-der-eq0.result c.element-der-6.value c.element-der-6.is in
+            grind (t0, r1, r2, r3, r4, high c.element-der-6.value c.ranges-der-6.value, k.if-der-ne0.is, k.if-rlen-eq0.is, k.if-rlen-ge128.is, c.if-der-eq0-then-der-eq0.is) ] ] in
+    let t1 : get_or D e 0 ≡ 2 = elem-get D e k.element-der-6.value k.element-der-6.is ∙ k.if-der-ne2-else-saturating_add-end.is in
+    let j1 : k.saturating_add-4.result ≡ e + 1 = grind (k.saturating_add-4.ensures.value, el, ds, k.target-width) in
+    let j2 : k.saturating_add-off-2.result ≡ e + 2 = grind (k.saturating_add-off-2.ensures.value, el, ds, k.target-width) in
+    let T = k.slen.result in
+    let s1 : get_or D (e + 1) 0 ≡ T = ap (λ j. get_or D j 0) (sym j1) ∙ elem-get D k.saturating_add-4.result k.element-der-7.value k.element-der-7.is ∙ sym k.slen.is in
+    let f = k.in_ok-send.field-0 in
+    let fi : f ≡ e + 2 + T = grind (k.checked_add-send.ensures.value, k.in_ok-send.is, j2) in
+    let ff : int_end D e ≡ f = grind (s1, fi) in
+    let s2 : get_or D (e + 2) 0 ≡ k.element-der-8.value = ap (λ j. get_or D j 0) (sym j2) ∙ elem-get D k.saturating_add-off-2.result k.element-der-8.value k.element-der-8.is in
+    let s3 = high k.element-der-8.value k.ranges-der-8.value in
+    let fl : f ≡ length D = k.if-send-end.is ∙ en in
+    let ok2 : int_ok D e ≡ true = elim k.not-then-slen-gt1.branch [
+        inl b ↦ grind (t1, s1, s2, s3, k.if-der-ne0-else-send-end.is, k.if-slen-eq0.is, k.if-slen-ge128.is, b.if-slen-gt1.is)
+      | inr b ↦ elim b [
+          inl c ↦ grind (t1, s1, s2, s3, k.if-der-ne0-else-send-end.is, k.if-slen-eq0.is, k.if-slen-ge128.is, c.if-slen-gt1.is, c.if-der-eq0-then-slen-gt1.is)
+        | inr c ↦
+            let j3 : c.saturating_add-then-der-eq0-2.result ≡ e + 3 = grind (c.saturating_add-then-der-eq0-2.ensures.value, j2, el, fl, fi, c.if-slen-gt1.is, ds, k.target-width) in
+            let s4 : get_or D (e + 3) 0 ≡ c.element-der-9.value = ap (λ j. get_or D j 0) (sym j3) ∙ elem-get D c.saturating_add-then-der-eq0-2.result c.element-der-9.value c.element-der-9.is in
+            grind (t1, s1, s2, s3, s4, high c.element-der-9.value c.ranges-der-9.value, k.if-der-ne0-else-send-end.is, k.if-slen-eq0.is, k.if-slen-ge128.is, c.if-der-eq0-then-der-eq0-2.is) ] ] in
+    let x1 : k.index.result.now ≡ take (get_or D (i + 1) 0) (drop (i + 2) D) =
+      grind (k.index.ensures.value) ∙ drop-take k.saturating_add-off.result e D
+        ∙ ap (λ m. take m (drop k.saturating_add-off.result D)) {x = e - k.saturating_add-off.result} {y = get_or D (i + 1) 0} (grind (ei, i2, r1))
+        ∙ ap (λ j. take (get_or D (i + 1) 0) (drop j D)) i2 in
+    let x2 : k.index-2.result.now ≡ take (get_or D (e + 1) 0) (drop (e + 2) D) =
+      grind (k.index-2.ensures.value) ∙ drop-take k.saturating_add-off-2.result f D
+        ∙ ap (λ m. take m (drop k.saturating_add-off-2.result D)) {x = f - k.saturating_add-off-2.result} {y = get_or D (e + 1) 0} (grind (fi, j2, s1))
+        ∙ ap (λ j. take (get_or D (e + 1) 0) (drop j D)) j2 in
+    let n1 : num k.from_be_bytes-r.result.limbs ≡ int_at D i = k.from_be_bytes-r.ensures.value.0 ∙ ap (λ l. be l) x1 in
+    let n2 : num k.from_be_bytes-s.result.limbs ≡ int_at D (int_end D i) =
+      k.from_be_bytes-s.ensures.value.0 ∙ ap (λ l. be l) x2 ∙ ap (λ j. int_at D j) (sym ee) in
+    let o2 : int_ok D (int_end D i) ≡ true = ap (λ j. int_ok D j) ee ∙ ok2 in
+    let o3 : eqb (int_end D (int_end D i)) (length D) ≡ true = ap (λ j. eqb (int_end D j) (length D)) ee ∙ ap (λ j. eqb j (length D)) ff ∙ grind (fl) in
+    (dd ∙ grind (ok1, o2, o3, n1, n2), k.from_be_bytes-r.ensures.value.1, k.from_be_bytes-s.ensures.value.1)
+
