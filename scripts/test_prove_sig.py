@@ -47,6 +47,7 @@ class RefusalTests(unittest.TestCase):
             "as printed, the two types differ only where one has `1` (expected) and the other has `0` (found)",
             "computed as far as they go, the two indices are `1` (the constructor's) and `0` (the expected type's)",
             "list the hypothesis — under `only` the hypotheses are bound\n   --> crates/sig/proofs/Points.antt:2:9\n      `grind` found no proof.",
+            "`same_if_list_eq` was not used so far: take `only` out\n   --> crates/sig/proofs/Points.antt:2:9\n      under `only` the hypotheses are just those that the goal binds: `grind` found no proof.",
             "tactic failed\n   --> crates/sig/proofs/Points.antt:2:9\n      `cc`: the equations do not join",
         ):
             if "\n" in diag:

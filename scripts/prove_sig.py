@@ -74,11 +74,7 @@ def _is_proof_failure(block: str) -> bool:
         return True
     if diagnostic.startswith("expected type `") and "but this has type `" in block:
         return True
-    if "`grind` found no proof" in diagnostic:
-        return True
-    if "under `only`" in diagnostic and "`grind` found no proof" in details:
-        return True
-    if "`grind_qf` finds no proof" in diagnostic:
+    if "`grind` found no proof" in block or "`grind_qf` finds no proof" in block:
         return True
     if "`cc`: the equations do not join" in details:
         return True
