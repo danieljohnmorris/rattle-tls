@@ -109,7 +109,7 @@ into prompts, logs, fixtures or examples. Use synthetic test data.
 
 ## Sending a change
 
-- Keep the public API compatible. Discuss changes to signatures, dependencies or behaviour before reorganising a crate. Use `.rt` roots, pure Rattle, no C or unsafe pinning, and `poll_*` rather than `async fn` in traits. CI counts all `.rt` lines under each crate's `src/` against 1,000. Flag a tight budget early rather than compressing code.
+- Keep the public API compatible. Discuss changes to signatures, dependencies or behaviour before reorganising a crate. Use `.rt` roots, pure Rattle, no C or unsafe pinning, and `poll_*` rather than `async fn` in traits. CI counts all `.rt` lines under each crate's `src/` against 1,000 (1,500 for `crates/sig`). Flag a tight budget early rather than compressing code.
 - For a functional proof, identify the implementation under `crates/<name>/src/`, the definition it should match and any assumptions. Rattle looks for crate specifications in `specs/` and proof answers in `proofs/` beside `src/`. Keep existing vectors in `tests/`. Don't weaken a contract, add an axiom or leave holes to get a passing build. Include a negative control for new state-machine invariants in `scripts/prove.py`.
 - Link the relevant [claim](docs/claims.md). Include the commands, targets, results and checks you couldn't run. For transport changes, include the relevant `test_tls_async`, `test_tls_sim_chaos` and `bash scripts/test_openssl_interop.sh` results when available.
 - Identify any imported material, source revision, authors and terms. For MIT material, keep the original copyright and full permission notice with the imported files, including in distributed packages. Flag any exceptions to the project's [Apache-2.0 licence](LICENSE) in the PR.
