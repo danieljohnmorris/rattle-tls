@@ -48,6 +48,7 @@ class RefusalTests(unittest.TestCase):
             "computed as far as they go, the two indices are `1` (the constructor's) and `0` (the expected type's)",
             "list the hypothesis — under `only` the hypotheses are bound\n   --> crates/sig/proofs/Points.antt:2:9\n      `grind` found no proof.",
             "`same_if_list_eq` was not used so far: take `only` out\n   --> crates/sig/proofs/Points.antt:2:9\n      under `only` the hypotheses are just those that the goal binds: `grind` found no proof.",
+            "`rw`: no occurrence of the path's left endpoint in the goal.",
             "tactic failed\n   --> crates/sig/proofs/Points.antt:2:9\n      `cc`: the equations do not join",
         ):
             if "\n" in diag:

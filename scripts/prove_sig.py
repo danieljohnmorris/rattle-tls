@@ -70,6 +70,8 @@ def _is_proof_failure(block: str) -> bool:
         "computed as far as they go, the two ",
         "as printed, the two ",
         "unfolded, the two types ",
+        "`rw`: no occurrence",
+        "`rw`: no part of the goal",
     )):
         return True
     if diagnostic.startswith("expected type `") and "but this has type `" in block:
