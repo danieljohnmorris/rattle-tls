@@ -33,9 +33,28 @@ class RefusalTests(unittest.TestCase):
             self.REPORT.replace("found 1 error", ""),
             self.REPORT.replace("computed as far as they go", "record `k` has no field `m`"),
             self.REPORT.replace("computed as far as they go", "`grind` stopped at its own limit"),
+            self.REPORT.replace("computed as far as they go, the two types differ", "syntax error: unexpected token"),
+            self.REPORT.replace("computed as far as they go, the two types differ", "expected 2 arguments, found 3"),
             self.REPORT + "error: missing dependency\n",
         ):
             self.assertFalse(self.refused(1, output), output)
+
+        # Known AnTT proof-failure diagnostics at the named obligation must count as refusals.
+        for diag in (
+            "`grind` found no proof.",
+            "`grind_qf` finds no proof, but the goal may hold",
+            "list the hypothesis — under `only` the hypotheses are bound\n   --> crates/sig/proofs/Points.antt:2:9\n      `grind` found no proof.",
+            "tactic failed\n   --> crates/sig/proofs/Points.antt:2:9\n      `cc`: the equations do not join",
+        ):
+            if "\n" in diag:
+                rep = (
+                    f"ERROR: Checking the theorem of {proof.TARGET} failed: (Exit 1): rattle failed\n"
+                    f"error: {diag}\nfound 1 error\n"
+                    "ERROR: Build did NOT complete successfully\n"
+                )
+            else:
+                rep = self.REPORT.replace("computed as far as they go, the two types differ", diag)
+            self.assertTrue(self.refused(1, rep), rep)
 
     def test_each_mutation_has_one_site_and_a_proof(self):
         crate = proof.ROOT / "crates/sig"
