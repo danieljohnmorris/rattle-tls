@@ -43,6 +43,9 @@ class RefusalTests(unittest.TestCase):
         for diag in (
             "`grind` found no proof.",
             "`grind_qf` finds no proof, but the goal may hold",
+            "expected type `a ≡ b`\n   --> crates/sig/proofs/Points.antt:2:9\n      but this has type `a ≡ c`",
+            "as printed, the two types differ only where one has `1` (expected) and the other has `0` (found)",
+            "computed as far as they go, the two indices are `1` (the constructor's) and `0` (the expected type's)",
             "list the hypothesis — under `only` the hypotheses are bound\n   --> crates/sig/proofs/Points.antt:2:9\n      `grind` found no proof.",
             "tactic failed\n   --> crates/sig/proofs/Points.antt:2:9\n      `cc`: the equations do not join",
         ):

@@ -66,7 +66,13 @@ def declarations(crate: Path) -> dict[str, list[str]]:
 def _is_proof_failure(block: str) -> bool:
     """Return True only for known AnTT proof-failure diagnostics (not syntax/arg/scope errors)."""
     diagnostic, _, details = block.partition("\n")
-    if diagnostic.startswith("computed as far as they go, the two types "):
+    if diagnostic.startswith((
+        "computed as far as they go, the two ",
+        "as printed, the two ",
+        "unfolded, the two types ",
+    )):
+        return True
+    if diagnostic.startswith("expected type `") and "but this has type `" in block:
         return True
     if "`grind` found no proof" in diagnostic:
         return True
@@ -75,6 +81,8 @@ def _is_proof_failure(block: str) -> bool:
     if "`grind_qf` finds no proof" in diagnostic:
         return True
     if "`cc`: the equations do not join" in details:
+        return True
+    if "`omega`" in block and "found no proof" in block:
         return True
     return False
 
