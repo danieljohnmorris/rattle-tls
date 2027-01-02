@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Evidence that must not count as a refusal of the P-384 proof."""
+"""Evidence that must not count as a refusal of the ECDSA proof."""
 
 import unittest
 
@@ -64,8 +64,8 @@ class RefusalTests(unittest.TestCase):
     def test_each_mutation_has_one_site_and_a_proof(self):
         crate = proof.ROOT / "crates/sig"
         owners = {name for lines in proof.declarations(crate).values() for name in lines}
-        self.assertEqual(len({m[0] for m in proof.MUTATIONS}), 17)
-        self.assertEqual(len({m[1:4] for m in proof.MUTATIONS}), 17)
+        self.assertEqual(len({m[0] for m in proof.MUTATIONS}), 19)
+        self.assertEqual(len({m[1:4] for m in proof.MUTATIONS}), 19)
         for name, rel, old, new, obligation in proof.MUTATIONS:
             source = (crate / "src" / rel).read_text()
             self.assertNotEqual(mutate(source, (name, rel, old, new)), source)

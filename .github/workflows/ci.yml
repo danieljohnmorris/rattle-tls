@@ -67,8 +67,8 @@ jobs:
           free -h
           /usr/bin/time -v python3 scripts/prove_crypto.py --negative
 
-  p384-functional:
-    name: Production P-384 verification proof and 17 refusals
+  ecdsa-functional:
+    name: Production ECDSA verification proof and 19 refusals
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:

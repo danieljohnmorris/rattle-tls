@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
--- The specification, computed on the P-384 signature of "sample" with SHA-384 in RFC 6979 A.2.6.
+-- The specification, computed on the signatures of "sample" in RFC 6979: P-384 with SHA-384 (A.2.6)
+-- and P-256 with SHA-256 (A.2.5).
 from RattleGenerated.Prelude use ThisTarget
 mod Vectors ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌≡◌, refl, true, false
-from Rattle.rattle_tls_sig.specs use ecdsa_p384
+from Rattle.rattle_tls_sig.specs use ecdsa_p256, ecdsa_p384
 
 abbrev KEY : List ℕ
 KEY = [ 4, 236, 58, 78, 65, 91, 78, 25, 164, 86, 134, 24, 2, 159, 66, 127, 165, 218, 154, 139, 196, 174, 146, 224, 46, 6, 170, 229, 40, 107, 48, 12, 100, 222, 248, 240, 234, 144, 85, 134, 96, 100, 162, 84, 81, 84, 128, 188, 19, 128, 21, 217, 183, 45, 125, 87, 36, 78, 168, 239, 154, 192, 198, 33, 137, 103, 8, 165, 147, 103, 249, 223, 185, 245, 76, 168, 75, 63, 28, 157, 177, 40, 139, 35, 28, 58, 224, 212, 254, 115, 68, 253, 37, 51, 38, 71, 32 ]
@@ -19,3 +20,18 @@ p384-6979-sample = refl
 pub p384-6979-changed : ecdsa_p384 KEY HASH [ 48, 102, 2, 49, 0, 148, 237, 187, 146, 165, 236, 184, 170, 212, 115, 110, 86, 198, 145, 145, 107, 63, 136, 20, 6, 102, 206, 159, 167, 61, 100, 196, 234, 149, 173, 19, 60, 129, 166, 72, 21, 46, 68, 172, 249, 110, 54, 221, 30, 128, 250, 190, 70, 2, 49, 0, 153, 239, 74, 235, 21, 241, 120, 206, 161, 254, 64, 219, 38, 3, 19, 143, 19, 14, 116, 10, 25, 98, 69, 38, 32, 59, 99, 81, 208, 163, 169, 79, 163, 41, 193, 69, 120, 110, 103, 158, 123, 130, 199, 26, 56, 98, 138, 201 ] ≡ false
 unfolding Rattle.rattle_tls_sig.specs.be_from Rattle.rattle_tls_sig.specs.pow Rattle.rattle_tls_sig.specs.joint
 p384-6979-changed = refl
+
+abbrev KEY256 : List ℕ
+KEY256 = [ 4, 96, 254, 212, 186, 37, 90, 157, 49, 201, 97, 235, 116, 198, 53, 109, 104, 192, 73, 184, 146, 59, 97, 250, 108, 230, 105, 98, 46, 96, 242, 159, 182, 121, 3, 254, 16, 8, 184, 188, 153, 164, 26, 233, 233, 86, 40, 188, 100, 242, 241, 178, 12, 45, 126, 159, 81, 119, 163, 194, 148, 212, 70, 34, 153 ]
+
+abbrev HASH256 : List ℕ
+HASH256 = [ 175, 43, 219, 225, 170, 155, 110, 193, 226, 173, 225, 214, 148, 244, 31, 199, 26, 131, 29, 2, 104, 233, 137, 21, 98, 17, 61, 138, 98, 173, 209, 191 ]
+
+pub p256-6979-sample : ecdsa_p256 KEY256 HASH256 [ 48, 70, 2, 33, 0, 239, 212, 139, 42, 172, 182, 168, 253, 17, 64, 221, 156, 212, 94, 129, 214, 157, 44, 135, 123, 86, 170, 249, 145, 195, 77, 14, 168, 78, 175, 55, 22, 2, 33, 0, 247, 203, 28, 148, 45, 101, 124, 65, 212, 54, 199, 161, 182, 226, 159, 101, 243, 233, 0, 219, 185, 175, 244, 6, 77, 196, 171, 47, 132, 58, 205, 168 ] ≡ true
+unfolding Rattle.rattle_tls_sig.specs.be_from Rattle.rattle_tls_sig.specs.pow Rattle.rattle_tls_sig.specs.joint
+p256-6979-sample = refl
+
+-- The last bit of s changed.
+pub p256-6979-changed : ecdsa_p256 KEY256 HASH256 [ 48, 70, 2, 33, 0, 239, 212, 139, 42, 172, 182, 168, 253, 17, 64, 221, 156, 212, 94, 129, 214, 157, 44, 135, 123, 86, 170, 249, 145, 195, 77, 14, 168, 78, 175, 55, 22, 2, 33, 0, 247, 203, 28, 148, 45, 101, 124, 65, 212, 54, 199, 161, 182, 226, 159, 101, 243, 233, 0, 219, 185, 175, 244, 6, 77, 196, 171, 47, 132, 58, 205, 169 ] ≡ false
+unfolding Rattle.rattle_tls_sig.specs.be_from Rattle.rattle_tls_sig.specs.pow Rattle.rattle_tls_sig.specs.joint
+p256-6979-changed = refl

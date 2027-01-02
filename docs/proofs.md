@@ -62,28 +62,31 @@ the basepoint, ladder constant, zero-test mask, rejection branch and returned
 secret separately. Each change must fail at the corresponding proof declaration
 before the original library is checked again.
 
-## Production ECDSA P-384 verification
+## Production ECDSA verification
 
 The contracts in `crates/sig/src` say which signatures pass, in both directions.
 `ecdsa_p384_verify_hash` is `#[total]` and returns exactly
 `specs.ecdsa_p384 pubkey.now hash.now der_sig.now` for every public key slice,
-48-byte digest and signature slice. `ecdsa_p384_verify` returns the same with
-`sha384 msg.now` as the digest; it stays `#[partial]` because the production
-SHA-384 has no termination proof. No caller obligation is added.
+48-byte digest and signature slice. `ecdsa_p256_verify_hash` is the same for
+`specs.ecdsa_p256` and a 32-byte digest. `ecdsa_p256_verify` is `#[total]` too and
+returns that with `sha256 msg.now` as the digest. `ecdsa_p384_verify` does so with
+`sha384 msg.now`, but stays `#[partial]` because the production SHA-384 has no
+termination proof. No caller obligation is added.
 
 `crates/sig/specs/Ecdsa.antt` states [FIPS 186-5](https://doi.org/10.6028/NIST.FIPS.186-5)
 §6.4.2 on natural numbers, without limbs or Montgomery form:
 
 - the DER form of the signature: `SEQUENCE` of two minimal non-negative `INTEGER`s and no trailing bytes
-- an uncompressed 97-byte key with both coordinates below `p` that satisfies the curve equation
+- an uncompressed key (65 bytes for P-256, 97 for P-384) with both coordinates below `p` that satisfies the curve equation
 - `r` and `s` from 1 to `n - 1`, `u1 = e / s`, `u2 = r / s`, and the `x` of `u1 G + u2 Q` equal to `r` modulo `n`
-- the P-384 constants of SP 800-186, compared with the bytes in the code
+- the P-256 and P-384 constants of SP 800-186, compared with the bytes in the code
 
 The proofs cover `BigUint`, Montgomery setup, multiplication, sums and powers, the
 point operations, the joint double-and-add loop and the DER reader. Contracts on
 the internal functions are conditional (`IsMont → …`), so RSA calls get no new
-obligation. The specification itself is computed on the RFC 6979 A.2.6 `sample`
-signature, and on the same signature with its last bit changed.
+obligation. The specification itself is computed on the RFC 6979 `sample`
+signatures of A.2.5 (P-256, SHA-256) and A.2.6 (P-384, SHA-384), and on each with
+its last bit changed.
 
 What this does **not** establish:
 
@@ -91,11 +94,11 @@ What this does **not** establish:
   are the group law of the curve is not proved.
 - Division modulo `p` or `n` is written as the power `m - 2`. That `p` and `n` are prime, which makes
   this the inverse, is not proved.
-- Nothing is claimed about P-256 or RSA results, side channels or the strength of ECDSA. The code
+- Nothing is claimed about RSA results, side channels or the strength of ECDSA. The code
   and trust assumptions listed for SHA-256 apply here too.
 
 `python3 scripts/prove_sig.py` builds the production proof with the pinned tools,
-then makes seventeen changes one at a time (a lost Montgomery carry, a skipped
+then makes nineteen changes one at a time (a lost Montgomery carry, a skipped
 range check, a wrong curve constant and so on). Each must fail in the
 declaration named in the script, not through a missing name or a search limit,
 before the original is checked again.

@@ -13,14 +13,14 @@ from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_e
 from Rattle.rattle_tls_sig.crate.needs use
     ecdsa-ecdsa_verify_curve-returns-then-cmp_u-ge0-goal, ecdsa-ecdsa_verify_curve-returns-then-not-eq-goal,
     ecdsa-ecdsa_verify_curve-returns-then-is_zero_mont-goal, ecdsa-ecdsa_verify_curve-returns-goal,
-    ecdsa-ecdsa_p384_verify_hash-returns-goal
+    ecdsa-ecdsa_p256_verify_hash-returns-goal, ecdsa-ecdsa_p384_verify_hash-returns-goal
 from Rattle.rattle_tls_sig.crate.proofs.Numbers use
     elem-get, weight-pos, weight-is, weight-mono, low-suc, low-mod, low-top, limbs-of, low-zero, weight-zero
 from Rattle.rattle_tls_sig.crate.proofs.Mont use one-two, residue-mod, slot-is
 from Rattle.rattle_tls_sig.crate.proofs.Points use mulR, addR, subR, residue-same, zero-is
 from Rattle.rattle_tls_sig.specs use
     weight, num, low, limbs, trimmed, be, be_from, residue, IsMont, IsBelow, AreBelow, jac, fa, fs, fm, thrice, pow, inverse, joint,
-    Point, Curve, IsCurve, on_curve, x_is, sum_of, verify, der_sig, ecdsa, P384, ecdsa_p384
+    Point, Curve, IsCurve, on_curve, x_is, sum_of, verify, der_sig, ecdsa, P256, ecdsa_p256, P384, ecdsa_p384
 
 -- ---- Lengths and equal numbers
 
@@ -519,6 +519,27 @@ ecdsa-ecdsa_verify_curve-returns k = λ c C hl.
       sym (to ∙ rw k.if-inf.is (ap (λ b. cond b false (eqb (fm c.p (R (num T.x)) (inverse E c.p (fm c.p (R (num T.z)) (R (num T.z)))) % c.n) (num Rn))) z
         ∙ ap₂ (λ a b. eqb (fm a (R (num T.x)) (inverse E a (fm a (R (num T.z)) (R (num T.z)))) % c.n) (num Rn)) (sym mp) mp ∙ ap (λ a. eqb a (num Rn)) (sym v1))) in
     grind (k.cmp_u-3.ensures.value (k.rem_u-v.ensures.trim k.from_mont-x_aff.ensures.trim) d.1) ∙ fin
+
+pub ecdsa-ecdsa_p256_verify_hash-returns {𝓁} : ecdsa-ecdsa_p256_verify_hash-returns-goal {𝓁}
+unfolding Rattle.rattle_tls_sig.specs.be_from
+ecdsa-ecdsa_p256_verify_hash-returns k = k.ecdsa_verify_curve.ensures.value P256 (record {
+  size_is = grind;
+  few = grind;
+  p_is = refl;
+  n_is = refl;
+  b_is = refl;
+  gx_is = refl;
+  gy_is = refl;
+  p_odd = grind;
+  n_odd = grind;
+  p_above = grind;
+  n_above = grind;
+  p_fits = grind;
+  n_fits = grind;
+  b_below = grind;
+  gx_below = grind;
+  gy_below = grind;
+}) (grind)
 
 pub ecdsa-ecdsa_p384_verify_hash-returns {𝓁} : ecdsa-ecdsa_p384_verify_hash-returns-goal {𝓁}
 unfolding Rattle.rattle_tls_sig.specs.be_from
