@@ -63,6 +63,28 @@ def declarations(crate: Path) -> dict[str, list[str]]:
     return result
 
 
+def _is_proof_failure(block: str) -> bool:
+    """Return True only for known AnTT proof-failure diagnostics (not syntax/arg/scope errors)."""
+    diagnostic, _, details = block.partition("\n")
+    if diagnostic.startswith((
+        "computed as far as they go, the two ",
+        "as printed, the two ",
+        "unfolded, the two types ",
+        "`rw`: no occurrence",
+        "`rw`: no part of the goal",
+    )):
+        return True
+    if diagnostic.startswith("expected type `") and "but this has type `" in block:
+        return True
+    if "`grind` found no proof" in block or "`grind_qf` finds no proof" in block:
+        return True
+    if "`cc`: the equations do not join" in details:
+        return True
+    if "`omega`" in block and "found no proof" in block:
+        return True
+    return False
+
+
 def rejected(status: int, output: str, obligation: str, owners: dict[str, list[str]]) -> bool:
     if status != 1:
         return False
@@ -81,6 +103,8 @@ def rejected(status: int, output: str, obligation: str, owners: dict[str, list[s
             return False
         if "has goals that its tactic doesn't prove" in block or "`grind` stopped" in block or "its own limit" in block:
             continue
+        if not _is_proof_failure(block):
+            return False
         location = re.search(r"^\s*--> crates/sig/proofs/(\w+\.antt):(\d+):\d+$", block, re.M)
         if not location or not 1 <= int(location[2]) <= len(owners.get(location[1], [])):
             return False

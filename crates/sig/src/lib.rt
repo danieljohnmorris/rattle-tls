@@ -47,6 +47,38 @@ fn test_sig_decode_der_ecdsa_rejects_empty() {
 }
 
 #[test]
+fn test_sig_decode_der_ecdsa_valid_and_long_int_lengths() {
+    // Normal canonical DER signature: r = 0x05, s = 0x07
+    if let Some((r, s)) = decode_der_ecdsa_sig(&[0x30, 0x06, 0x02, 0x01, 0x05, 0x02, 0x01, 0x07]) {
+        assert_eq!(r.to_be_bytes_padded(1).as_slice(), &[0x05]);
+        assert_eq!(s.to_be_bytes_padded(1).as_slice(), &[0x07]);
+    } else {
+        assert!(false);
+    }
+
+    // rlen == 0x80 with matching outer SEQUENCE length (0x30, 0x81, 0x85):
+    // 2 (r tag+len) + 128 (r payload) + 3 (s tag+len+val) = 133 = 0x85
+    let mut bad_r = vec![0x30u8, 0x81, 0x85, 0x02, 0x80, 0x01];
+    let mut i: usize = 1;
+    while i < 128 {
+        bad_r.push(0x00);
+        i = i.saturating_add(1);
+    }
+    bad_r.extend_from_slice(&[0x02, 0x01, 0x01]);
+    assert!(decode_der_ecdsa_sig(bad_r.as_slice()).is_none());
+
+    // slen == 0x80 with matching outer SEQUENCE length (0x30, 0x81, 0x85):
+    // 3 (r tag+len+val) + 2 (s tag+len) + 128 (s payload) = 133 = 0x85
+    let mut bad_s = vec![0x30u8, 0x81, 0x85, 0x02, 0x01, 0x01, 0x02, 0x80, 0x01];
+    let mut j: usize = 1;
+    while j < 128 {
+        bad_s.push(0x00);
+        j = j.saturating_add(1);
+    }
+    assert!(decode_der_ecdsa_sig(bad_s.as_slice()).is_none());
+}
+
+#[test]
 fn test_sig_rsa_rejects_short_modulus() {
     let n = [0xffu8; 64];
     let e = [0x01u8, 0x00, 0x01];

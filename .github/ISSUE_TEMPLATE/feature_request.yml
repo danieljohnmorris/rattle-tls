@@ -6,6 +6,6 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      placeholder: Describe the capability and how it fits within the <= 1,000 LOC / crate budget.
+      placeholder: Describe the capability and how it fits within the crate LOC budget (<= 1,000 LOC, or <= 1,500 LOC for crates/sig).
     validations:
       required: true
