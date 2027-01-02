@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check the production signature library and its P-384 refusal cases."""
+"""Check the production signature library and its ECDSA refusal cases."""
 
 import argparse
 import os
@@ -46,6 +46,8 @@ MUTATIONS = [
     ("off-curve", "ecdsa.rt", "if lhs != rhs", "if lhs != lhs", "ecdsa-ecdsa_verify_curve-returns"),
     ("infinity", "ecdsa.rt", "if res.inf ||", "if q_pt.inf ||", "ecdsa-ecdsa_verify_curve-returns"),
     ("curve-constant", "ecdsa.rt", "0x36,0x17,0xde,0x4a", "0x36,0x17,0xde,0x4b", "ecdsa-ecdsa_p384_verify_hash-returns"),
+    ("curve-constant-p256", "ecdsa.rt", "0x4f,0xe3,0x42,0xe2", "0x4f,0xe3,0x42,0xe3", "ecdsa-ecdsa_p256_verify_hash-returns"),
+    ("curve-order-p256", "ecdsa.rt", "&P256_P, &P256_N,", "&P256_P, &P256_P,", "ecdsa-ecdsa_p256_verify_hash-returns"),
     ("swapped-scalars", "ecdsa.rt", "&g_pt, &u1, &q_pt, &u2", "&g_pt, &u2, &q_pt, &u1", "ecdsa-ecdsa_verify_curve-returns"),
 ]
 

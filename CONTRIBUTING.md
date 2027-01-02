@@ -45,10 +45,10 @@ checks the positive build. A timeout, crash or unexpected diagnostic is a failur
 Keep specifications in the crate's `specs/`, proofs and invariants in `proofs/`,
 and add targeted refusal cases with each new functional claim. See [scope](docs/proofs.md#production-sha-256).
 
-## Production P-384
+## Production ECDSA
 
 With the same setup, `python3 scripts/prove_sig.py` checks the signature library and its
-seventeen refusal cases. See [scope](docs/proofs.md#production-ecdsa-p-384-verification).
+nineteen refusal cases. See [scope](docs/proofs.md#production-ecdsa-verification).
 
 ## Reproduce CI
 

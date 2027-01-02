@@ -2,9 +2,13 @@
 
 All notable changes to `rattle-tls` are documented in this file.
 
+## Unreleased
+
+- Added functional contracts and a proof for ECDSA P-256 verification. `ecdsa_p256_verify_hash` and `ecdsa_p256_verify` are now total and return exactly what the specification says. `scripts/prove_sig.py` has two more refusal cases. See [proof scope](docs/proofs.md#production-ecdsa-verification).
+
 ## [0.5.12] - 2027-01-02
 
-- Added functional contracts and an AnTT proof for ECDSA P-384 verification, from the big number arithmetic to `ecdsa_p384_verify_hash`, with seventeen refusal cases in `scripts/prove_sig.py`. The DER reader now rejects an `INTEGER` length byte of 128 or more itself. Such a signature was already refused later. See [proof scope](docs/proofs.md#production-ecdsa-p-384-verification).
+- Added functional contracts and an AnTT proof for ECDSA P-384 verification, from the big number arithmetic to `ecdsa_p384_verify_hash`, with seventeen refusal cases in `scripts/prove_sig.py`. The DER reader now rejects an `INTEGER` length byte of 128 or more itself. Such a signature was already refused later. See [proof scope](docs/proofs.md#production-ecdsa-verification).
 - Synced workspace manifests and all twelve crate `Seed.toml` versions to `0.5.12`.
 
 - Check standalone proof suites and refusal identities before running. The client model now checks unexpected events through the CertificateVerify state. The loopback matrix reports the installed OpenSSL version.

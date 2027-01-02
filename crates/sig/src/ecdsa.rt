@@ -267,14 +267,16 @@ fn ecdsa_verify_curve(
 }
 
 /// Verify a DER signature with a 65-byte uncompressed P-256 point and an existing SHA-256 digest. No rehashing.
-#[partial]
-pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool {
+#[total]
+pub fn ecdsa_p256_verify_hash(pubkey: &[u8], hash: &[u8; 32], der_sig: &[u8]) -> bool
+    ensures { result ≡ specs.ecdsa_p256 pubkey.now hash.now der_sig.now } {
     ecdsa_verify_curve(&P256_P, &P256_N, &P256_B, &P256_GX, &P256_GY, pubkey, hash, der_sig)
 }
 
 /// Verify a DER signature over `msg` with a 65-byte uncompressed P-256 point. Hashes `msg` with SHA-256 (`0x0403`).
-#[partial]
-pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool {
+#[total]
+pub fn ecdsa_p256_verify(pubkey: &[u8], msg: &[u8], der_sig: &[u8]) -> bool
+    ensures { result ≡ specs.ecdsa_p256 pubkey.now (specs.sha256 msg.now) der_sig.now } {
     let h = sha256(msg);
     ecdsa_p256_verify_hash(pubkey, &h, der_sig)
 }

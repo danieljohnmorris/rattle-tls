@@ -55,7 +55,7 @@ python3 scripts/test_seed.py sig
 python3 scripts/verify_linux.py --library sig
 ```
 
-The first command builds the example and test as external Bazel consumers of separate `sig` and `crypto` modules. The second checks the production libraries, not the example. In these sources the two P-384 calls have a [functional contract](proofs.md#production-ecdsa-p-384-verification), and `python3 scripts/prove_sig.py` checks it with its refusal cases. The P-256 and RSA calls have no postcondition equating the result to verification. Neither the [standalone specifications nor the kernels](proofs.md) establish that equivalence.
+The first command builds the example and test as external Bazel consumers of separate `sig` and `crypto` modules. The second checks the production libraries, not the example. In these sources the four ECDSA calls have a [functional contract](proofs.md#production-ecdsa-verification), and `python3 scripts/prove_sig.py` checks it with its refusal cases. The RSA calls have no postcondition equating the result to verification. Neither the [standalone specifications nor the kernels](proofs.md) establish that equivalence.
 
 For an independent check, put OpenSSL on `PATH` and run `go run scripts/check_sig_vectors.go`. On macOS 26 with Go 1.22.2, use `go run -ldflags=-linkmode=external scripts/check_sig_vectors.go` to avoid a missing `LC_UUID` load command. The check wraps the same keys as SubjectPublicKeyInfo, checks the ECDSA digest bytes and sets MGF1 and the exact salt length for PSS. Neither tool is linked into the library.
 
