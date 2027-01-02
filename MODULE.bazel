@@ -1,6 +1,6 @@
 module(
     name = "rattle_tls13",
-    version = "0.5.11",
+    version = "0.5.12",
 )
 
 bazel_dep(name = "rattle")
